@@ -1,0 +1,9 @@
+id: example
+display_name: Example
+credentials:
+  - name: api_key
+    env_vars: [EXAMPLE_TOKEN]
+    stable_placeholder: true
+    refresh:
+      strategy: oauth2_refresh_token
+      token_url: https://auth.example.com/oauth/token

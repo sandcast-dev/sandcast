@@ -55,3 +55,15 @@ func TestPathSubtreeRequiresPathTemplate(t *testing.T) {
 	}
 	assert.Contains(t, msgs, "path_template is required for path_subtree auth")
 }
+
+func TestParseAuthURLAllowsCaretOutsideEffectivePath(t *testing.T) {
+	for _, raw := range []string{
+		"https://auth.example.com/oauth/token?x=a^b",
+		"https://auth.example.com/a/^/../token",
+	} {
+		_, err := parseAuthURL(raw)
+		assert.NoError(t, err, raw)
+	}
+	_, err := parseAuthURL("https://auth.example.com/a^b/token")
+	assert.Error(t, err)
+}

@@ -150,8 +150,9 @@ func lintProfile(p *Profile, source string, ids map[string]bool) []Diagnostic {
 	}
 
 	envVars := map[string]bool{}
+	coMinted := coMintedCredentialNames(p)
 	for i := range p.Credentials {
-		l.credential(&p.Credentials[i], envVars)
+		l.credential(&p.Credentials[i], envVars, coMinted)
 	}
 
 	credentialed := hasCredentialedEndpoints(p)
@@ -170,7 +171,23 @@ func lintProfile(p *Profile, source string, ids map[string]bool) []Diagnostic {
 
 // credential checks env vars, auth_style and the enums of the pass-through
 // refresh and token_grant blocks.
-func (l *linter) credential(c *Credential, envVars map[string]bool) {
+func (l *linter) credential(c *Credential, envVars map[string]bool, coMinted map[string]bool) {
+	// Each credential has one placeholder owner (v0.1.13): gateway-managed
+	// credentials, including co-minted outputs, derive their own handle.
+	if c.StablePlaceholder {
+		if refreshIsGatewayMintable(c.Refresh) || coMinted[c.Name] {
+			l.add("credentials.stable_placeholder",
+				"stable_placeholder is incompatible with gateway-managed credential refresh")
+		}
+		if len(c.EnvVars) == 0 {
+			l.add("credentials.stable_placeholder",
+				"stable_placeholder requires at least one environment variable")
+		}
+		if c.TokenGrant != nil {
+			l.add("credentials.stable_placeholder",
+				"stable_placeholder is incompatible with token_grant credentials")
+		}
+	}
 	for _, env := range c.EnvVars {
 		trimmed := strings.TrimSpace(env)
 		switch {
@@ -218,7 +235,10 @@ func (l *linter) credential(c *Credential, envVars map[string]bool) {
 			l.add("credentials.refresh.strategy", "refresh strategy is required")
 		case !refreshStrategies[normalized]:
 			l.add("credentials.refresh.strategy", "unsupported provider refresh strategy: "+strategy)
+		case normalized == "github_app_installation":
+			l.githubAppRefresh(c)
 		}
+		l.authURLCaret("credentials.refresh.token_url", c.Refresh, "token_url")
 	}
 	if c.TokenGrant != nil {
 		grantType, ok := mapString(c.TokenGrant, "grant_type")
@@ -229,7 +249,82 @@ func (l *linter) credential(c *Credential, envVars map[string]bool) {
 			l.add("credentials.token_grant.grant_type", "unsupported provider token grant type: "+grantType)
 		}
 		l.tokenGrantAudienceOverrides(c.TokenGrant)
+		l.authURLCaret("credentials.token_grant.token_endpoint", c.TokenGrant, "token_endpoint")
 	}
+}
+
+// githubAppRefresh checks a github_app_installation refresh block (v0.1.13).
+func (l *linter) githubAppRefresh(c *Credential) {
+	if len(c.EnvVars) == 0 {
+		l.add("credentials.env_vars", "github_app_installation requires at least one environment alias")
+	}
+	tokenURL, _ := mapString(c.Refresh, "token_url")
+	if err := validateGithubAppTemplate(tokenURL); err != nil {
+		l.add("credentials.refresh.token_url", "token_url "+err.Error())
+	}
+	if scopes, ok := lookupField(c.Refresh, "scopes"); ok {
+		if list, ok := scopes.([]any); ok && len(list) > 0 {
+			l.add("credentials.refresh.scopes", "github_app_installation uses permissions material instead of scopes")
+		}
+	}
+}
+
+// authURLCaret mirrors the validate_profile_set check (v0.1.13) that rejects a
+// refresh token_url or token_grant token_endpoint whose path holds a caret.
+func (l *linter) authURLCaret(field string, block yaml.MapSlice, key string) {
+	raw, ok := mapString(block, key)
+	if !ok || !strings.Contains(raw, "^") {
+		return
+	}
+	if _, err := parseAuthURL(raw); err != nil {
+		l.add(field, "URL "+err.Error())
+	}
+}
+
+// gatewayMintableStrategies mirrors is_gateway_mintable_strategy.
+var gatewayMintableStrategies = map[string]bool{
+	"oauth2_refresh_token":       true,
+	"oauth2_client_credentials":  true,
+	"google_service_account_jwt": true,
+	"aws_sts_assume_role":        true,
+	"github_app_installation":    true,
+}
+
+func refreshIsGatewayMintable(refresh yaml.MapSlice) bool {
+	if refresh == nil {
+		return false
+	}
+	strategy, _ := mapString(refresh, "strategy")
+	return gatewayMintableStrategies[normalizeEnum(strategy)]
+}
+
+// coMintedCredentialNames mirrors co_minted_credential_names: credentials that
+// a gateway-mintable refresh on another credential produces as
+// additional_outputs.
+func coMintedCredentialNames(p *Profile) map[string]bool {
+	names := map[string]bool{}
+	for i := range p.Credentials {
+		refresh := p.Credentials[i].Refresh
+		if !refreshIsGatewayMintable(refresh) {
+			continue
+		}
+		outputs, ok := lookupField(refresh, "additional_outputs")
+		if !ok {
+			continue
+		}
+		list, ok := outputs.([]any)
+		if !ok {
+			continue
+		}
+		for _, item := range list {
+			if raw, ok := lookupField(item, "credential"); ok {
+				if name, ok := raw.(string); ok {
+					names[name] = true
+				}
+			}
+		}
+	}
+	return names
 }
 
 // tokenGrantAudienceOverrides reports control characters in the host and path
@@ -523,7 +618,7 @@ func (l *linter) policyRules(index int, ep *Endpoint) {
 }
 
 // l7EndpointSemantics mirrors validate_l7_endpoint_semantics in
-// crates/openshell-policy/src/l7_validate.rs.
+// crates/openshell-core/src/policy_l7.rs.
 func l7EndpointSemantics(ep *Endpoint, allowAll bool) []string {
 	var errs []string
 	protocol := ep.Protocol
@@ -533,6 +628,10 @@ func l7EndpointSemantics(ep *Endpoint, allowAll bool) []string {
 	isJSONRPC := known && l7 == "json-rpc"
 	hasRules := len(ep.Rules) > 0
 	hasDenyRules := len(ep.DenyRules) > 0
+
+	if known && l7 == "rest" && ep.WebsocketCredentialRewrite {
+		errs = append(errs, "websocket_credential_rewrite is not supported for protocol rest; use protocol: websocket with explicit message rules")
+	}
 
 	if protocol != "" && !known && !explicitTCP {
 		errs = append(errs, fmt.Sprintf(

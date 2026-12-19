@@ -1,0 +1,9 @@
+id: example
+display_name: Example
+credentials:
+  - name: token
+    env_vars: [GITHUB_TOKEN]
+    refresh:
+      strategy: github_app_installation
+      token_url: https://api.github.com/app/installations/{installation_id}/access_tokens
+      scopes: [repo]

@@ -1,0 +1,13 @@
+id: example
+display_name: Example
+credentials:
+  - name: access_key_id
+    env_vars: [AWS_ACCESS_KEY_ID]
+    refresh:
+      strategy: aws_sts_assume_role
+      additional_outputs:
+        - output: secret_access_key
+          credential: secret_access_key
+  - name: secret_access_key
+    env_vars: [AWS_SECRET_ACCESS_KEY]
+    stable_placeholder: true

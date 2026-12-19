@@ -1,0 +1,5 @@
+id: example
+display_name: Example
+credentials:
+  - name: EXAMPLE_TOKEN
+    stable_placeholder: true
