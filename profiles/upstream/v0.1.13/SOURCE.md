@@ -5,12 +5,12 @@ They are not modified, including their header comments and SPDX lines.
 
 | Item | Value |
 |------|-------|
-| Repository | https://github.com/NVIDIA/OpenShell |
-| Tag | `v0.1.3` |
-| Commit | `e1f3c82caa3ed3b65de22889ae7ef32a774878ef` |
+| Repository | https://github.com/ai-openshell/openshell |
+| Tag | `v0.1.13` |
+| Commit | `18fae6bd0f145b6dcff94069478f2f5163e4f3de` |
 | Path | `providers/*.yaml` (the `README.md` there is not copied) |
-| Files | 17 |
-| Vendored | 2026-10-12 |
+| Files | 18 |
+| Vendored | 2026-12-19 |
 | License | Apache-2.0 (see the SPDX header of each file) |
 
 sandcast uses these files as the upstream profile tier and as the regression oracle for its built-in lint (`internal/profile`).

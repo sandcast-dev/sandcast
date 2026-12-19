@@ -38,16 +38,19 @@ type Profile struct {
 // writes them, checks only their enum values, and leaves the deep rules to
 // the gateway, which re-validates on import.
 type Credential struct {
-	Name         string        `yaml:"name"`
-	Description  string        `yaml:"description,omitempty"`
-	EnvVars      []string      `yaml:"env_vars,omitempty,flow"`
-	Required     bool          `yaml:"required,omitempty"`
-	AuthStyle    string        `yaml:"auth_style,omitempty"`
-	HeaderName   string        `yaml:"header_name,omitempty"`
-	QueryParam   string        `yaml:"query_param,omitempty"`
-	Refresh      yaml.MapSlice `yaml:"refresh,omitempty"`
-	PathTemplate string        `yaml:"path_template,omitempty"`
-	TokenGrant   yaml.MapSlice `yaml:"token_grant,omitempty"`
+	Name        string   `yaml:"name"`
+	Description string   `yaml:"description,omitempty"`
+	EnvVars     []string `yaml:"env_vars,omitempty,flow"`
+	Required    bool     `yaml:"required,omitempty"`
+	// StablePlaceholder keeps an issued workload reference across external
+	// value updates (added in OpenShell v0.1.13).
+	StablePlaceholder bool          `yaml:"stable_placeholder,omitempty"`
+	AuthStyle         string        `yaml:"auth_style,omitempty"`
+	HeaderName        string        `yaml:"header_name,omitempty"`
+	QueryParam        string        `yaml:"query_param,omitempty"`
+	Refresh           yaml.MapSlice `yaml:"refresh,omitempty"`
+	PathTemplate      string        `yaml:"path_template,omitempty"`
+	TokenGrant        yaml.MapSlice `yaml:"token_grant,omitempty"`
 }
 
 // Discovery lists the credentials a gateway may discover from the host.

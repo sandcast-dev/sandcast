@@ -9,9 +9,9 @@ var Version = "dev"
 const (
 	// OpenShellPin is the OpenShell release the vendored profiles, the lint
 	// rules and the default policy come from.
-	OpenShellPin = "v0.1.3"
+	OpenShellPin = "v0.1.13"
 	// OpenShellCommit is the commit of OpenShellPin.
-	OpenShellCommit = "e1f3c82caa3ed3b65de22889ae7ef32a774878ef"
+	OpenShellCommit = "18fae6bd0f145b6dcff94069478f2f5163e4f3de"
 	// MisePin is the mise release installed inside images.
 	MisePin = "v2026.10.4"
 	// MiseReleaseURL is the download location of the pinned mise binaries.

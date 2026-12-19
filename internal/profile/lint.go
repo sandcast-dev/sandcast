@@ -193,10 +193,10 @@ func (l *linter) credential(c *Credential, envVars map[string]bool) {
 		if strings.TrimSpace(c.HeaderName) == "" {
 			l.add("credentials.header_name", fmt.Sprintf("header_name is required for %s auth", authStyle))
 		}
-	case "path":
+	case "path", "path_subtree":
 		tmpl := strings.TrimSpace(c.PathTemplate)
 		if tmpl == "" {
-			l.add("credentials.path_template", "path_template is required for path auth")
+			l.add("credentials.path_template", fmt.Sprintf("path_template is required for %s auth", authStyle))
 		} else if n := strings.Count(tmpl, pathTemplatePlaceholder); n != 1 {
 			l.add("credentials.path_template", fmt.Sprintf(
 				"path_template should contain {credential} exactly once, %s contains {credential} %d times", tmpl, n))
@@ -268,6 +268,7 @@ var refreshStrategies = map[string]bool{
 	"oauth2_client_credentials":  true,
 	"google_service_account_jwt": true,
 	"aws_sts_assume_role":        true,
+	"github_app_installation":    true,
 }
 
 // endpoint checks one endpoint. tokenGrant reports whether any credential of

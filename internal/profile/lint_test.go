@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	upstreamDir = "../../profiles/upstream/v0.1.3"
+	upstreamDir = "../../profiles/upstream/v0.1.13"
 	overlayDir  = "../../profiles/overlay"
 	lintCorpus  = "testdata/lint"
 )
@@ -28,7 +28,7 @@ func loadShipped(t *testing.T) (upstream, overlay []Entry) {
 
 func TestShippedProfilesLintClean(t *testing.T) {
 	upstream, overlay := loadShipped(t)
-	require.Len(t, upstream, 17, "vendored upstream profiles")
+	require.Len(t, upstream, 18, "vendored upstream profiles")
 	require.Len(t, overlay, 5, "overlay profiles")
 
 	for _, e := range append(append([]Entry{}, upstream...), overlay...) {
