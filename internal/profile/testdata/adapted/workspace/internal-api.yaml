@@ -4,7 +4,7 @@
 # Upstream id:  internal-api
 # Source tier:  project
 # Source file:  .sandcast/profiles/internal-api.yaml
-# Schema pin:   OpenShell v0.1.3 (e1f3c82caa3ed3b65de22889ae7ef32a774878ef)
+# Schema pin:   OpenShell v0.1.13 (18fae6bd0f145b6dcff94069478f2f5163e4f3de)
 # Changed:      binaries (resolved in the built image)
 
 id: internal-api

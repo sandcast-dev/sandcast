@@ -1,14 +1,15 @@
-# OpenShell restrictive default sandbox policy, pinned to OpenShell v0.1.3.
+# OpenShell restrictive default sandbox policy, pinned to OpenShell v0.1.13.
 #
 # Source: crates/openshell-policy/src/lib.rs, restrictive_default_policy(),
-# lines 972-995 at tag v0.1.3 (commit e1f3c82caa3ed3b65de22889ae7ef32a774878ef).
+# lines 1266-1292 at tag v0.1.13 (commit 18fae6bd0f145b6dcff94069478f2f5163e4f3de).
 # List order follows the upstream source; sandcast sorts when it renders.
 #
 # Upstream sets process to None and leaves process identity to the compute
 # runtime, so this file has no process section. sandcast sets process from the
 # image's final user when it renders build/openshell/policy.yaml.
 #
-# Upstream network_policies and network_middlewares are empty: the default
+# Upstream network_policies, network_middlewares, provider_credential_rules
+# and endpoint_settings are empty and cedar_policy is unset: the default
 # policy blocks all network access. Endpoints come from provider profiles at
 # runtime and never from the image policy (FR-033).
 #
@@ -24,6 +25,7 @@ filesystem_policy:
     - /dev/urandom
     - /etc
     - /var/log
+    - /sys/fs/cgroup
   read_write:
     - /tmp
     - /dev/null
