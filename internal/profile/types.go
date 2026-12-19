@@ -35,8 +35,9 @@ type Profile struct {
 // Credential is one credential a provider profile declares.
 //
 // Refresh and TokenGrant are carried through unchanged (R-07): sandcast never
-// writes them, checks only their enum values, and leaves the deep rules to
-// the gateway, which re-validates on import.
+// writes them, checks their enum values, the github_app_installation rules and
+// the caret rule for token URLs, and leaves the remaining rules to the
+// gateway, which re-validates on import.
 type Credential struct {
 	Name        string   `yaml:"name"`
 	Description string   `yaml:"description,omitempty"`

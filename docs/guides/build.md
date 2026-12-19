@@ -288,6 +288,7 @@ filesystem_policy:
     - /opt/mise
     - /opt/sandcast
     - /proc
+    - /sys/fs/cgroup
     - /usr
     - /var/log
   read_write:

@@ -67,3 +67,21 @@ func TestParseAuthURLAllowsCaretOutsideEffectivePath(t *testing.T) {
 	_, err := parseAuthURL("https://auth.example.com/a^b/token")
 	assert.Error(t, err)
 }
+
+// v0.1.13 parses allowed_ips with parse_ip_net, which trims whitespace.
+func TestAllowedIPsEntryWithWhitespaceIsValid(t *testing.T) {
+	p, err := Parse([]byte("id: example\ndisplay_name: Example\nendpoints:\n  - host: api.example.com\n    port: 443\n    allowed_ips: [\" 10.0.0.0/8 \"]\n"), "ws.yaml")
+	require.NoError(t, err)
+	assert.Empty(t, Lint(p, "ws.yaml"))
+}
+
+func TestAllowedIPsBlockedEntryWithWhitespaceIsRejected(t *testing.T) {
+	p, err := Parse([]byte("id: example\ndisplay_name: Example\nendpoints:\n  - host: api.example.com\n    port: 443\n    allowed_ips: [\" 169.254.0.0/16\"]\n"), "ws.yaml")
+	require.NoError(t, err)
+	msgs := []string{}
+	for _, d := range Lint(p, "ws.yaml") {
+		msgs = append(msgs, d.Message)
+	}
+	require.Len(t, msgs, 1)
+	assert.Contains(t, msgs[0], "always-blocked allowed_ips entry")
+}

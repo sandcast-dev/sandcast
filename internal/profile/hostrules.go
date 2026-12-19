@@ -163,8 +163,10 @@ func isAlwaysBlockedPrefix(prefix netip.Prefix) bool {
 	return false
 }
 
-// parseAllowedIP parses an allowed_ips entry, a CIDR or a single address.
+// parseAllowedIP parses an allowed_ips entry, a CIDR or a single address,
+// with surrounding whitespace trimmed like parse_ip_net (v0.1.13).
 func parseAllowedIP(entry string) (netip.Prefix, bool) {
+	entry = strings.TrimSpace(entry)
 	if prefix, err := netip.ParsePrefix(entry); err == nil {
 		return prefix.Masked(), true
 	}

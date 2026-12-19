@@ -14,7 +14,7 @@ Profiles come from three tiers. A later tier overrides an earlier one with the s
 
 | Order | Tier | Location | Profiles |
 |-------|------|----------|----------|
-| 1 | `upstream` | `profiles/upstream/v0.1.13/`, embedded in the binary | The 18 example profiles of OpenShell v0.1.13, byte for byte: `anthropic`, `aws`, `aws-bedrock`, `aws-s3`, `claude-code`, `codex`, `copilot`, `cursor`, `deepinfra`, `github`, `google-cloud`, `google-vertex-ai`, `nvidia`, `oci-genai`, `openai`, `openrouter`, `pypi` |
+| 1 | `upstream` | `profiles/upstream/v0.1.13/`, embedded in the binary | The 18 example profiles of OpenShell v0.1.13, byte for byte: `anthropic`, `aws`, `aws-bedrock`, `aws-s3`, `claude-code`, `codex`, `copilot`, `cursor`, `deepinfra`, `github`, `github-app`, `google-cloud`, `google-vertex-ai`, `nvidia`, `oci-genai`, `openai`, `openrouter`, `pypi` |
 | 2 | `overlay` | `profiles/overlay/`, embedded in the binary | `npm`, `crates-io`, `go-proxy`, `gitlab`, `claude-code-subscription` |
 | 3 | `project` | `.sandcast/profiles/` in the project | Your own profiles |
 
@@ -63,13 +63,13 @@ sandcast lints profiles with rules built into the binary, so plan, build and exp
 In summary, the lint checks:
 
 - **Identity**: `id` is present, lowercase kebab-case and unique in the set, and `category` is one of `other`, `inference`, `agent`, `source_control`, `messaging`, `data` and `knowledge`.
-- **Credentials**: names are present and unique, environment variable names are unique and not reserved, discovery entries name declared credentials, and `auth_style` has its companion field (`header_name` for `bearer` and `header`, a `path_template` with one `{credential}` for `path`, `query_param` for `query`).
+- **Credentials**: names are present and unique, environment variable names are unique and not reserved, discovery entries name declared credentials, and `auth_style` has its companion field (`header_name` for `bearer` and `header`, a `path_template` with one `{credential}` for `path` and `path_subtree`, `query_param` for `query`), and `stable_placeholder` is only set on a credential with an environment variable, without `token_grant` and without gateway-managed refresh.
 - **Endpoints**: a host is present, ports are in range, `rules` and `access` are not combined, rule lists are not empty, and the `protocol`, `tls`, `enforcement` and `access` values are known. Credentialed profiles need a `protocol` on every endpoint.
 - **Binaries**: every entry is a non-empty path.
 - **Unknown fields**: rejected everywhere.
 - **Policy host rules** that OpenShell enforces only at sandbox start: no top-level-domain wildcards and no malformed wildcards, no loopback, link-local or cloud metadata hosts, no IP literals for `protocol: tcp`, and no control-plane ports (etcd 2379 and 2380, the Kubernetes API 6443, the kubelet 10250 and 10255). A profile that breaks one of them imports cleanly but never carries traffic, so sandcast reports it early.
 
-`refresh` and `token_grant` credential blocks are carried through unchanged and only checked for their enum values; the gateway validates them in full on import.
+`refresh` and `token_grant` credential blocks are carried through unchanged. sandcast checks their enum values, the `github_app_installation` rules (an environment alias, the installation `token_url` template, no `scopes`) and rejects a `token_url` or `token_endpoint` whose path holds a literal caret; the gateway validates the rest on import.
 
 ```console
 $ sandcast profiles lint bad.yaml

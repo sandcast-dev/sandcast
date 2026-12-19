@@ -31,7 +31,7 @@ func parseDoc(t *testing.T, data []byte) document {
 
 func TestLoadDefaultsRealFile(t *testing.T) {
 	d := upstreamDefaults(t)
-	// restrictive_default_policy() at v0.1.13, crates/openshell-policy/src/lib.rs:1266-1292.
+	// restrictive_default_policy() at v0.1.13, crates/openshell-policy/src/lib.rs:1266-1293.
 	assert.Equal(t, &Defaults{
 		IncludeWorkdir:        true,
 		ReadOnly:              []string{"/bin", "/usr", "/lib", "/proc", "/dev/urandom", "/etc", "/var/log", "/sys/fs/cgroup"},

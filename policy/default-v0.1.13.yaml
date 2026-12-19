@@ -1,7 +1,7 @@
 # OpenShell restrictive default sandbox policy, pinned to OpenShell v0.1.13.
 #
 # Source: crates/openshell-policy/src/lib.rs, restrictive_default_policy(),
-# lines 1266-1292 at tag v0.1.13 (commit 18fae6bd0f145b6dcff94069478f2f5163e4f3de).
+# lines 1266-1293 at tag v0.1.13 (commit 18fae6bd0f145b6dcff94069478f2f5163e4f3de).
 # List order follows the upstream source; sandcast sorts when it renders.
 #
 # Upstream sets process to None and leaves process identity to the compute

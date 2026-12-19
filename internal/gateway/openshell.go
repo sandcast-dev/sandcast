@@ -100,9 +100,10 @@ func RequiredVersion() string { return strings.TrimPrefix(version.OpenShellPin, 
 func RequiredLine() string { return minorLine(version.OpenShellPin) }
 
 // CheckVersion fails unless "openshell --version" reports a release on the
-// pinned minor line, for example any 0.1.x for a v0.1.13 pin. Patch releases on
-// that line keep the vendored profile and policy contract, so they are accepted
-// without a re-pin; a different major or minor is rejected. A pre-release or
+// pinned minor line, for example any 0.1.x for a v0.1.13 pin; a different
+// major or minor is rejected. Patch releases on the line can still change the
+// profile schema and the default policy (v0.1.3 to v0.1.13 did), so the pin is
+// refreshed deliberately, not inferred from the CLI version. A pre-release or
 // build suffix (0.1.3-dev.102) is treated as its base version. It runs before
 // any gateway call (R-11).
 func (c *Client) CheckVersion(ctx context.Context) error {
