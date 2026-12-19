@@ -228,7 +228,7 @@ targets:
 	assert.Empty(t, pwned(), "the pty login exec runs no workspace startup or logout file")
 }
 
-// TestGatewaySession covers FR-025 and SC-003 against a real v0.1.3
+// TestGatewaySession covers FR-025 and SC-003 against a real v0.1.13
 // gateway: a sandbox started from the zsh session image resolves every
 // component binary through openshell sandbox exec (bash -lc), and an
 // interactive terminal session switches to zsh, resolves the mise tools and

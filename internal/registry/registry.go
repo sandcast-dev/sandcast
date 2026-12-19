@@ -47,7 +47,7 @@ type Entry struct {
 	// this entry, and the path it treats as the home the workspace volume
 	// is mounted over: nothing sandcast bakes may lie under it (spec 003).
 	// The OpenShell podman driver mounts the workspace at the image
-	// WORKDIR; the Kubernetes driver of v0.1.3 always mounts at /sandbox,
+	// WORKDIR; the Kubernetes driver of v0.1.13 always mounts at /sandbox,
 	// so another value only holds with the podman driver, and the plan says
 	// so. Optional, for openshell entries only; empty means /sandbox, the
 	// home of the OpenShell sandbox base images. See CheckOvermountHome.

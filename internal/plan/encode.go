@@ -152,7 +152,7 @@ func SessionPathDirsFor(p *Plan) []string {
 	return sessionPathDirs(p.ImageFacts.Path, OvermountPrefix(p))
 }
 
-// OpenShellDefaultPath is the PATH OpenShell v0.1.3 gives a session.
+// OpenShellDefaultPath is the PATH OpenShell v0.1.13 gives a session.
 var OpenShellDefaultPath = []string{"/usr/local/bin", "/usr/bin", "/bin"}
 
 // plainDirRe matches a directory the session script can name without

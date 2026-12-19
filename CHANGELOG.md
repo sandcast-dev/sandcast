@@ -5,6 +5,24 @@ Changing a pin below requires an entry in this file.
 
 ## Unreleased
 
+### Pins
+
+- OpenShell v0.1.3 (commit e1f3c82c) to v0.1.13 (commit 18fae6bd, repository `ai-openshell/openshell`). The vendored example profiles move to `profiles/upstream/v0.1.13/` and add `github-app.yaml` (18 profiles). The `make test-gateway` image moves to `quay.io/ai-openshell/gateway:0.1.13`.
+
+### Known limitations
+
+- `make test-gateway` does not start a v0.1.13 gateway: since v0.1.13 the gateway image contains only `openshell-gateway`, and the compute drivers live in the `ai-openshell/desktop` repository, which publishes no driver binaries. The gateway container exits with "compute driver binary openshell-driver-podman not found". The import and sandbox checks need a gateway with a podman driver until the harness can provide one.
+
+### OpenShell v0.1.13 profile schema and lint
+
+- Profiles accept the credential field `stable_placeholder`, the refresh strategy `github_app_installation` and the auth style `path_subtree`.
+- New lint rules with the upstream messages: `stable_placeholder` is rejected on a credential with gateway-managed refresh (including a co-minted output), without an environment variable, or with `token_grant`; a `github_app_installation` refresh needs an environment alias, a `token_url` ending in `/app/installations/{installation_id}/access_tokens` with an allowed scheme and authority, and no `scopes`; a refresh `token_url` or `token_grant.token_endpoint` with a literal caret in its path is rejected; `websocket_credential_rewrite` is rejected on a `rest` endpoint.
+- The always-blocked address checks for endpoint hosts and `allowed_ips` cover the NAT64 well-known prefix (`64:ff9b::/96`) in front of loopback, link-local and unspecified IPv4 addresses.
+
+### OpenShell v0.1.13 default policy
+
+- The image policy base adds `/sys/fs/cgroup` to the read-only paths, following `restrictive_default_policy()`. Validation limits and the image contract are unchanged.
+
 ## 0.1.0 (2026-10-25)
 
 The first release, published as a pre-release for real-world use. It covers features 001 (standalone build), 002 (field feedback fixes) and 003 (runtime home model and shell initialization).

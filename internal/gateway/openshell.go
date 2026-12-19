@@ -96,11 +96,11 @@ func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
 func RequiredVersion() string { return strings.TrimPrefix(version.OpenShellPin, "v") }
 
 // RequiredLine is the pinned major.minor line without the leading v, for
-// example "0.1" for a v0.1.3 pin.
+// example "0.1" for a v0.1.13 pin.
 func RequiredLine() string { return minorLine(version.OpenShellPin) }
 
 // CheckVersion fails unless "openshell --version" reports a release on the
-// pinned minor line, for example any 0.1.x for a v0.1.3 pin. Patch releases on
+// pinned minor line, for example any 0.1.x for a v0.1.13 pin. Patch releases on
 // that line keep the vendored profile and policy contract, so they are accepted
 // without a re-pin; a different major or minor is rejected. A pre-release or
 // build suffix (0.1.3-dev.102) is treated as its base version. It runs before

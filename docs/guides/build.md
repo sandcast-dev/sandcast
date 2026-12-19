@@ -183,7 +183,7 @@ Sections without content (no packages, no mise tools, no recipes) are left out.
 
 ### The home model and shell initialization
 
-On the OpenShell sandbox base images the final user's home is `/sandbox`, and the runtime mounts the workspace volume over it. A registry entry can name another path with `overmount_home` (see the [configuration reference](../configuration.md#the-user-registry-file)): it becomes the image `WORKDIR`, which the OpenShell podman driver mounts the workspace over, and the plan records the effective value as `base_image.overmount_home`. The Kubernetes driver of OpenShell v0.1.3 always mounts at `/sandbox` whatever the `WORKDIR`, so another value is for the podman driver only, and the plan says so in a notice. This guide writes `/sandbox` for it. The home is therefore shadowed, writable and tied to the workspace rather than the image. sandcast makes the interactive environment survive this by baking everything outside the home and pointing programs at it through environment variables, never by writing into the home.
+On the OpenShell sandbox base images the final user's home is `/sandbox`, and the runtime mounts the workspace volume over it. A registry entry can name another path with `overmount_home` (see the [configuration reference](../configuration.md#the-user-registry-file)): it becomes the image `WORKDIR`, which the OpenShell podman driver mounts the workspace over, and the plan records the effective value as `base_image.overmount_home`. The Kubernetes driver of OpenShell v0.1.13 always mounts at `/sandbox` whatever the `WORKDIR`, so another value is for the podman driver only, and the plan says so in a notice. This guide writes `/sandbox` for it. The home is therefore shadowed, writable and tied to the workspace rather than the image. sandcast makes the interactive environment survive this by baking everything outside the home and pointing programs at it through environment variables, never by writing into the home.
 
 - **zsh.** The global zshenv sets `ZDOTDIR=/opt/sandcast/zdotdir` (also set as image `ENV`, so every process inherits it). zsh reads its global zshenv first and unconditionally, before any `$HOME` file, so it reads its startup from the `ZDOTDIR` tree and never from a workspace `$HOME/.zshenv` or `$HOME/.zshrc`. The location of the global zshenv is a build option of zsh: Debian and Ubuntu read `/etc/zsh/zshenv` and never `/etc/zshenv`, other distributions read `/etc/zshenv`. sandcast writes the export to both, so the relocation holds even when a runtime clears the image `ENV` (OpenShell starts its shells with a cleared environment, and so do `su -l` and `env -i`). The curated configuration is baked at `/opt/sandcast/zdotdir/.zshrc`.
 - **bash.** bash has no `ZDOTDIR` equivalent, so sandcast bakes a launcher at `/opt/sandcast/shell-login` that runs `exec bash --noprofile --rcfile /opt/sandcast/bashrc "$@"`. `--noprofile` means bash reads none of `~/.bash_profile`, `~/.bash_login` and `~/.profile` in the workspace, and `--rcfile` makes the curated configuration replace `~/.bashrc`. The launcher deliberately does not pass `--norc`, because bash ignores `--rcfile` whenever `--norc` is set. Like the sh launcher below, it drops `-l` and `--login` from the options it forwards (`-ilc` becomes `-ic`): a login bash reads no rcfile, so the curated configuration would be lost, and an interactive login bash runs the workspace `~/.bash_logout` on exit. The system bashrc (`/etc/bash.bashrc` on Debian and Ubuntu) lies outside the home and is still read. The launcher is the final user's login shell and the image `CMD`.
@@ -202,7 +202,7 @@ The hooks and the launcher never resolve bash through the `PATH`: the hooks exec
 
 When the curated shell cannot be executed (a layered image removed it, or the runtime applies a filesystem policy stricter than the image policy, which grants `/opt/sandcast` read-only), an interactive session does not end with status 126: the hook prints one `sandcast:` line naming the target and the policy grant and starts `bash --noprofile --norc` instead, which reads no workspace file but has no curated configuration either. The command of a `bash -i -c` session still runs.
 
-These guarantees are verified by `make test-integration` (an OpenShell spawn simulation with planted workspace startup files under `env -i` and `script`) and `make test-gateway` (the same checks through a real OpenShell v0.1.3 gateway).
+These guarantees are verified by `make test-integration` (an OpenShell spawn simulation with planted workspace startup files under `env -i` and `script`) and `make test-gateway` (the same checks through a real OpenShell v0.1.13 gateway).
 
 **Known limitations.**
 
@@ -248,7 +248,7 @@ Because the shims are on the `PATH` through `ENV`, every process started with th
 
 ### The session environment
 
-OpenShell v0.1.3 starts its exec and terminal sessions with a cleared environment (the default agent inherits the image `ENV`). Such a session gets only `HOME`, `USER`, `TERM`, `SHELL`, the default `PATH` `/usr/local/bin:/usr/bin:/bin` and the variables of the sandbox spec, and it always starts bash: `openshell sandbox connect` runs an interactive `bash -i` and `openshell sandbox exec` runs `bash -lc '<command>'`. The `ENV` lines of the image never reach such a session, and `$SHELL` or the login shell in `/etc/passwd` are ignored. sandcast therefore sets up the session environment through one script that every entry point it controls sources before it replaces the shell:
+OpenShell v0.1.13 starts its exec and terminal sessions with a cleared environment (the default agent inherits the image `ENV`). Such a session gets only `HOME`, `USER`, `TERM`, `SHELL`, the default `PATH` `/usr/local/bin:/usr/bin:/bin` and the variables of the sandbox spec, and it always starts bash: `openshell sandbox connect` runs an interactive `bash -i` and `openshell sandbox exec` runs `bash -lc '<command>'`. The `ENV` lines of the image never reach such a session, and `$SHELL` or the login shell in `/etc/passwd` are ignored. sandcast therefore sets up the session environment through one script that every entry point it controls sources before it replaces the shell:
 
 | File | When | Content |
 |------|------|---------|
@@ -271,11 +271,11 @@ home-rc-path: image: /root/.bashrc resets PATH; bash sessions that read it lose 
 
 ### The image policy
 
-For the OpenShell target, `policy.yaml` is the sandbox policy the OpenShell supervisor reads from `/etc/openshell/policy.yaml`. It starts from the restrictive default policy of OpenShell v0.1.3 and adds the paths the components and harnesses need (`/opt/sandcast/claude-code` is read-write when Claude Code is baked):
+For the OpenShell target, `policy.yaml` is the sandbox policy the OpenShell supervisor reads from `/etc/openshell/policy.yaml`. It starts from the restrictive default policy of OpenShell v0.1.13 and adds the paths the components and harnesses need (`/opt/sandcast/claude-code` is read-write when Claude Code is baked):
 
 ```yaml
 # OpenShell sandbox policy generated by sandcast. Do not edit.
-# Base: OpenShell v0.1.3 restrictive_default_policy() plus component image needs.
+# Base: OpenShell v0.1.13 restrictive_default_policy() plus component image needs.
 # Network rules come from provider profiles at runtime, never from this file.
 version: 1
 filesystem_policy:
@@ -304,7 +304,7 @@ network_policies: {}
 
 The network section is always empty. Network access comes at runtime from the provider profiles attached to the sandbox, never from the image (see the [profiles guide](profiles.md)). `/opt/sandcast` is always added as read-only, because the baked shell configuration, the shell launchers and relocated dotfiles live there and the upstream default policy covers nothing under `/opt`; without it, landlock denies the sandbox user its own rc files and login shell. A harness that needs a writable subtree, such as `/opt/sandcast/claude-code`, lists it as read-write, and landlock grants the union of both rules there. `/opt/mise` is added as read-only whenever mise tools are installed, and component `read_only` and `read_write` paths are merged in. The `/opt/<key>` tree of every component installed from a stored fragment is added as read-only too, which is why a fragment unpacks its files into `/opt/<key>`.
 
-`run_as_group` follows the final user's primary group, but OpenShell v0.1.3 rejects group 0 (root). When the kept base user's primary group is GID 0 (the OpenShift style of a numeric non-root user with group root), `run_as_group` uses the user's UID instead, and the plan prints a notice to that effect. Files the image gives that user stay accessible through ownership.
+`run_as_group` follows the final user's primary group, but OpenShell v0.1.13 rejects group 0 (root). When the kept base user's primary group is GID 0 (the OpenShift style of a numeric non-root user with group root), `run_as_group` uses the user's UID instead, and the plan prints a notice to that effect. Files the image gives that user stay accessible through ownership.
 
 ### Two passes
 
@@ -312,7 +312,7 @@ The network section is always empty. Network access comes at runtime from the pr
 
 **Path resolution** then runs one container of the stage image as its final user. For every binary a mise component installs, sandcast asks `mise which <bin>` and follows symlinks with `readlink -f`, so a profile names the real binary and never a shim. For other components, and for mise components the base image already provided, it uses `command -v <bin>` plus `readlink -f`. In the example, `claude` resolved to `/usr/local/bin/claude` and `go` to `/opt/mise/installs/go/<version>/bin/go`.
 
-**Adaptation** copies every referenced provider profile, rewrites its `binaries` to the resolved paths plus the components' runtime globs, lints the result with the OpenShell v0.1.3 rules, and writes the set to `.sandcast/build/<target>/profiles/`. A profile with no resolved binary is kept with an empty list and flagged, because an unflagged inert profile would silently deny traffic. The [profiles guide](profiles.md#adaptation) has the details.
+**Adaptation** copies every referenced provider profile, rewrites its `binaries` to the resolved paths plus the components' runtime globs, lints the result with the OpenShell v0.1.13 rules, and writes the set to `.sandcast/build/<target>/profiles/`. A profile with no resolved binary is kept with an empty list and flagged, because an unflagged inert profile would silently deny traffic. The [profiles guide](profiles.md#adaptation) has the details.
 
 **Pass 2** builds `Containerfile.final`, a one-layer build from the stage image that copies the adapted profiles to `/usr/share/sandcast/profiles/`, under the final tag, with these labels:
 

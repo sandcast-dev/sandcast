@@ -220,7 +220,7 @@ endpoints:
       allow_all_known_mcp_methods: true
 `), "mcp-2026.yaml")
 	require.NoError(t, err)
-	assert.Empty(t, Lint(p, "mcp-2026.yaml"), "2026-07-28 is a supported MCP revision in v0.1.3")
+	assert.Empty(t, Lint(p, "mcp-2026.yaml"), "2026-07-28 is a supported MCP revision in v0.1.13")
 }
 
 func TestValidHost(t *testing.T) {

@@ -47,13 +47,13 @@ func TestCheckVersion(t *testing.T) {
 		err := c.CheckVersion(ctx)
 		require.ErrorIsf(t, err, ErrVersion, "version %s should be rejected", v)
 		assert.Contains(t, err.Error(), "requires an openshell 0.1.x release")
-		assert.Contains(t, err.Error(), "pinned to v0.1.3")
+		assert.Contains(t, err.Error(), "pinned to v0.1.13")
 	}
 
 	missing := &Client{Runner: &fakeRunner{err: &exec.Error{Name: "openshell", Err: exec.ErrNotFound}}}
 	err := missing.CheckVersion(ctx)
 	require.ErrorIs(t, err, ErrMissing)
-	assert.Contains(t, err.Error(), "v0.1.3")
+	assert.Contains(t, err.Error(), "v0.1.13")
 }
 
 func TestListProfiles(t *testing.T) {

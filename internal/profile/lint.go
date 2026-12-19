@@ -10,7 +10,7 @@ import (
 )
 
 // The rules below mirror validate_profile_set in
-// crates/openshell-providers/src/profiles.rs at OpenShell v0.1.3, including
+// crates/openshell-providers/src/profiles.rs at OpenShell v0.1.13, including
 // the checks upstream performs while deserializing (category, refresh
 // strategy and token grant type enums, MCP version lists). Messages keep the
 // upstream wording. Policy rules that upstream applies only at sandbox start
@@ -21,7 +21,7 @@ const (
 	mcpVersionRemediation   = "omit mcp.versions to use the pinned default revision; use an exact supported revision; or omit protocol and mcp for deliberate uninspected L4 passthrough only when that weaker boundary is acceptable"
 )
 
-// supportedMCPVersions are the MCP protocol revisions OpenShell v0.1.3 knows
+// supportedMCPVersions are the MCP protocol revisions OpenShell v0.1.13 knows
 // (McpProtocolVersion::ALL). The pinned default revision stays 2025-11-25;
 // 2026-07-28 is accepted when a profile names it explicitly.
 var supportedMCPVersions = map[string]bool{

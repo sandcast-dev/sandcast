@@ -27,7 +27,7 @@ func encodeOptions() []yaml.EncodeOption {
 }
 
 // profileObjectPaths are the schema-declared object positions where OpenShell
-// v0.1.3 rejects a null value ("null is not an object") before typed decoding.
+// v0.1.13 rejects a null value ("null is not an object") before typed decoding.
 // A '*' selects each sequence element or mapping value. Only positions sandcast
 // models with a typed schema are listed; the pass-through blocks (refresh,
 // token_grant, and the experimental files feature) are left to the gateway,

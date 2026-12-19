@@ -203,7 +203,7 @@ targets:
 }
 
 // sessionEnvArgs are the env(1) arguments that reproduce the environment
-// OpenShell v0.1.3 gives a session.
+// OpenShell v0.1.13 gives a session.
 var sessionEnvArgs = []string{"-i", "HOME=/sandbox", "USER=sandbox", "TERM=xterm-256color", "PATH=/usr/local/bin:/usr/bin:/bin"}
 
 // planBins returns every binary of every planned component of the target
