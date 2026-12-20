@@ -70,6 +70,11 @@ var (
 	// braced forms {env:NAME} and {file:PATH} (OpenCode configuration). NAME
 	// must look like an environment variable and PATH like an absolute or home
 	// path, so a random value behind such a prefix is still reported.
+	// callExprRe matches a value that starts like a function call in code,
+	// os.environ.get( or base64(: a lowercase, optionally dotted name and an
+	// opening parenthesis. Generated secrets mix case and digits, so a value
+	// such as Xk9(fT3)... is still reported.
+	callExprRe = regexp.MustCompile(`^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*\(`)
 	refValueRe = regexp.MustCompile(`^(?:env:[A-Z_][A-Z0-9_]*|file:(?:/|~/)\S+|\{env:[A-Z_][A-Z0-9_]*\}|\{file:(?:/|~/)[^}]+\})$`)
 	envRefRe   = regexp.MustCompile(`^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)(?::?[-=?+][^}]*)?\})$`)
 	digestRe   = regexp.MustCompile(`^sha(?:256|384|512):[0-9a-fA-F]+$`)
@@ -217,7 +222,8 @@ var patterns = []pattern{
 		excerpt: fixedPrefix("Authorization: "),
 		valid: func(text string, start, end int) bool {
 			secret := text[start:end]
-			return hasDigit(secret) && !strings.HasPrefix(secret, "$") && !strings.ContainsAny(secret, "{<") && strings.Trim(secret, "*") != ""
+			return hasDigit(secret) && !strings.HasPrefix(secret, "$") && !strings.ContainsAny(secret, "{<") &&
+				!callExprRe.MatchString(secret) && strings.Trim(secret, "*") != ""
 		},
 	},
 	{
@@ -695,7 +701,7 @@ func IsPathLike(v string) bool {
 
 // secretValue reports whether a value under a secret key is long enough and
 // is not a reference (including env:, file:, {env:} and {file:} references),
-// a placeholder, a path, a URL, a digest or a number.
+// a code expression, a placeholder, a path, a URL, a digest or a number.
 func secretValue(v string) bool {
 	switch {
 	case len(v) < MinKeyValueLength,
@@ -706,7 +712,8 @@ func secretValue(v string) bool {
 		digestRe.MatchString(v),
 		strings.HasPrefix(v, "<") && strings.HasSuffix(v, ">"),
 		strings.HasPrefix(v, "{{"),
-		refValueRe.MatchString(v):
+		refValueRe.MatchString(v),
+		callExprRe.MatchString(v):
 		return false
 	}
 	if IsPathLike(v) {

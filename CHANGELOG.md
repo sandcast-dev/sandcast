@@ -8,6 +8,7 @@ Changing a pin below requires an entry in this file.
 ### Credential detection
 
 - A value under a secret-looking key is no longer reported as a credential when it only names where the secret comes from: `env:NAME` and `file:PATH` (aprofile auth references) and `{env:NAME}` and `{file:PATH}` (OpenCode configuration). `NAME` must look like an environment variable (`[A-Z_][A-Z0-9_]*`) and `PATH` must start with `/` or `~/`, so a random value behind such a prefix is still reported. Fragments, manifests and harness configuration that carry such references can now be stored.
+- A value that starts like a function call in code (a lowercase, optionally dotted name followed by `(`, as in `os.environ.get(` or `base64(`) is no longer reported, neither under a secret-looking key nor in an `Authorization` header. Generated secrets mix case and digits, so a value such as `Xk9(fT3)...` is still reported.
 
 ## 0.1.0 (2026-10-25)
 
