@@ -37,6 +37,8 @@ func TestScanPositive(t *testing.T) {
 		excerpt string
 	}{
 		{"anthropic env", "ANTHROPIC_API_KEY=" + fakeAnthropic, KindAnthropic, "sk-ant-***"},
+		{"env prefix with a secret-like value", "api_key: env:aB3dE5gH7jK9mN1pQ3sT5vX7", KindKeyValue, "api_key: ***"},
+		{"file prefix without a path", "token: file:aB3dE5gH7jK9mN1pQ3sT5vX7", KindKeyValue, "token: ***"},
 		{"anthropic quoted", `"apiKey": "` + fakeAnthropic + `"`, KindAnthropic, "sk-ant-***"},
 		{"openai", "export OPENAI_API_KEY=" + fakeOpenAI, KindOpenAI, "sk-***"},
 		{"github classic", "token " + fakeGitHub, KindGitHub, "ghp_***"},
@@ -102,6 +104,11 @@ func TestScanNegative(t *testing.T) {
 		{"key value env reference", "token: ${GITHUB_TOKEN}"},
 		{"key value env reference with default", "token: ${GITHUB_TOKEN:-unset}"},
 		{"key value shell variable", "token: $GITHUB_TOKEN"},
+		{"key value env prefix reference", "ANTHROPIC_API_KEY: env:ENMAAS_API_KEY"},
+		{"key value env prefix reference under token", "CLAUDE_CODE_OAUTH_TOKEN: env:CLAUDE_SUBSCRIPTION_TOKEN"},
+		{"key value file prefix reference", "OPENAI_API_KEY: file:~/.config/enmaas/private.key"},
+		{"key value braced env reference", `"apiKey": "{env:ENMAAS_BEARER_TOKEN}"`},
+		{"key value braced file reference", `"apiKey": "{file:/run/secrets/enmaas-key}"`},
 		{"key value placeholder", "API_KEY=${SANDCAST_SECRET_1}"},
 		{"key value short", "password: hunter2"},
 		{"key value file", "password_file: /run/secrets/database-password"},

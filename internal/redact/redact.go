@@ -65,9 +65,15 @@ type Hit struct {
 
 var (
 	placeholderRe = regexp.MustCompile(`^\$\{SANDCAST_SECRET_[1-9][0-9]*\}$`)
-	envRefRe      = regexp.MustCompile(`^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)(?::?[-=?+][^}]*)?\})$`)
-	digestRe      = regexp.MustCompile(`^sha(?:256|384|512):[0-9a-fA-F]+$`)
-	keyValueRe    = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_.-]*)["']?[ \t]*([:=])[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"',;]+))`)
+	// refValueRe matches values that name where a secret comes from instead of
+	// holding it: env:NAME and file:PATH (aprofile auth references) and their
+	// braced forms {env:NAME} and {file:PATH} (OpenCode configuration). NAME
+	// must look like an environment variable and PATH like an absolute or home
+	// path, so a random value behind such a prefix is still reported.
+	refValueRe = regexp.MustCompile(`^(?:env:[A-Z_][A-Z0-9_]*|file:(?:/|~/)\S+|\{env:[A-Z_][A-Z0-9_]*\}|\{file:(?:/|~/)[^}]+\})$`)
+	envRefRe   = regexp.MustCompile(`^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)(?::?[-=?+][^}]*)?\})$`)
+	digestRe   = regexp.MustCompile(`^sha(?:256|384|512):[0-9a-fA-F]+$`)
+	keyValueRe = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_.-]*)["']?[ \t]*([:=])[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"',;]+))`)
 )
 
 // pattern is one credential shape. Submatch 1 of re is the secret.
@@ -688,7 +694,8 @@ func IsPathLike(v string) bool {
 }
 
 // secretValue reports whether a value under a secret key is long enough and
-// is not a reference, a placeholder, a path, a URL, a digest or a number.
+// is not a reference (including env:, file:, {env:} and {file:} references),
+// a placeholder, a path, a URL, a digest or a number.
 func secretValue(v string) bool {
 	switch {
 	case len(v) < MinKeyValueLength,
@@ -698,7 +705,8 @@ func secretValue(v string) bool {
 		strings.Contains(v, "://"),
 		digestRe.MatchString(v),
 		strings.HasPrefix(v, "<") && strings.HasSuffix(v, ">"),
-		strings.HasPrefix(v, "{{"):
+		strings.HasPrefix(v, "{{"),
+		refValueRe.MatchString(v):
 		return false
 	}
 	if IsPathLike(v) {
