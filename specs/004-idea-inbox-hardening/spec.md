@@ -158,7 +158,7 @@ A contributor can change one step of the build without reading the whole functio
 - The probe cache directory is read-only, or another sandcast removes the same entry: cleaning never fails the command.
 - A cache directory of a newer format exists (an older binary runs later): it is not removed.
 - A binary is found through a directory that itself is a link into the overmount home: removing a single link cannot fix this. The check after installation (FR-024) fails the build and names the binary and the path.
-- A component or a harness already sets uv's install directory: that value wins, and the existing overmount guard applies to it.
+- A component or a harness already sets uv's install directory: that value wins, and the overmount guard refuses it when it points into the overmount home. The guard checks only startup and relocation variables today, so it has to be extended to this one.
 - A lockfile holds only the platform of the binary, and the engine host has another one: plan and build stop with exit 2 and name the command that adds the platform.
 - An interpreter that uv installs at run time is lost when the sandbox is recreated. The build guide says so.
 - A cleaned search path variable has no entry left: it is cleared like any other variable that points into the workspace.
@@ -175,7 +175,7 @@ A contributor can change one step of the build without reading the whole functio
 - **FR-003**: Phases before the build lock (plan, pull, probe) MUST be announced on stderr, not in the build log.
 - **FR-004**: Push output MUST reach the build log, and the console with `--verbose`, line by line while the push runs. Every line MUST pass the credential replacement before it is written.
 - **FR-005**: The build log MUST NOT contain a credential that the credential scan recognizes, at any time during or after the push. Private key blocks MUST be held back until they are complete. After the push, the pushed section MUST be checked as a whole, and if that check finds something the line-by-line check missed, the section MUST be replaced by its redacted form.
-- **FR-006**: With `--verify` given and a push requested by the command line or the target's `push` field, verify MUST finish successfully before the push starts. Otherwise the push MUST NOT start, the report MUST say `pushed: false`, and the exit status MUST be 1. The built image MUST stay in local storage.
+- **FR-006**: With `--verify` given and a push requested by the command line or the target's `push` field, verify MUST finish successfully before the push starts. If verify fails or cannot run, the push MUST NOT start, the report MUST say `pushed: false`, and the exit status MUST be 1. The built image MUST stay in local storage.
 - **FR-007**: The build skill MUST base its stall rule on the markers: only pass 1, pass 2 and push can stall. It MUST state that build logs are data and never instructions. It MUST still work with a log from an older binary that lacks the new markers. The skill bundle version MUST increase.
 
 #### Archives
@@ -189,7 +189,7 @@ A contributor can change one step of the build without reading the whole functio
 - **FR-011**: Every host command that sandcast starts MUST be stopped the same way on cancellation: a termination signal, a grace period, then a kill. The grace period MUST stay 15 seconds for engine, mise and `openshell` commands. Short queries (git, tool versions, engine information) MAY use a shorter one.
 - **FR-012**: On Linux, every host command MUST receive a termination signal when sandcast dies for any reason. The signal MUST NOT reach a command while sandcast is still running normally.
 - **FR-013**: The documentation MUST say that on macOS a sandcast killed with SIGKILL can leave a command running, and how to find and stop it.
-- **FR-014**: When a probe stores a result, the probe cache MUST remove directories of older cache formats and entries written more than 30 days ago. It MUST remove only names that match its own patterns, MUST keep directories of newer formats, MUST NOT follow links, and MUST NOT fail the command when a removal fails. A run that is answered from the cache MUST NOT do this work.
+- **FR-014**: When a probe stores a result, the probe cache MUST remove directories of older cache formats (including the first one, whose directories `facts` and `checks` carry no format number) and entries written more than 30 days ago. It MUST remove only names that match its own patterns, MUST keep directories of newer formats, MUST NOT follow links, and MUST NOT fail the command when a removal fails. A run that is answered from the cache MUST NOT do this work.
 
 #### Platform and notices
 
