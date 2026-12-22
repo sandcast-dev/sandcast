@@ -21,10 +21,10 @@ func (r *run) buildFinal(ctx context.Context, labelJSON string) error {
 	if err := fsutil.AtomicWriteFile(finalPath, []byte(final), 0o644); err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(r.log, "### sandcast pass 2: %s\n", r.res.Image)
+	r.Log.Phase(PhasePass2, r.res.Image)
 	if err := r.Engine.Build(ctx, engine.BuildSpec{
 		ContextDir: r.Dir, Containerfile: finalPath, Tags: []string{r.res.Image},
-		Platform: r.Plan.Platform.Value, Log: r.log,
+		Platform: r.Plan.Platform.Value, Log: r.Log,
 		Labels: map[string]string{
 			LabelVersion:       version.Version,
 			LabelManifestName:  r.ManifestName,
@@ -41,7 +41,7 @@ func (r *run) buildFinal(ctx context.Context, labelJSON string) error {
 // build.log. It never leaves an image that failed the scan under the release
 // tag, nor a kept stage image, which holds the same content.
 func (r *run) scanOutputs(ctx context.Context) error {
-	if err := r.logFile.Sync(); err != nil {
+	if err := r.Log.file.Sync(); err != nil {
 		return err
 	}
 	err := RedactPass(r.Dir, LockFileName, verify.FileName)

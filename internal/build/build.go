@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -66,8 +65,10 @@ type Options struct {
 	KeepStage bool
 	// Push pushes the final image.
 	Push bool
-	// Progress receives the engine output while building (may be nil).
-	Progress io.Writer
+	// Log receives the phase markers and the engine output. The caller opens
+	// it (OpenLog), writes the marker of the scan context phase before it
+	// writes the plan outputs, and finishes and closes the log.
+	Log *Log
 	// AfterResolve runs after the profile set is written, e.g. to write the
 	// container target's allowed-domains file.
 	AfterResolve func(set *profile.AdaptedSet) error
@@ -99,11 +100,6 @@ func (o Options) Ref() string {
 type run struct {
 	Options
 	res *Result
-	// log receives the markers and the engine output: build.log and, when
-	// asked, the progress writer.
-	log io.Writer
-	// logFile is build.log.
-	logFile *os.File
 	// stage is the per-invocation tag of the pass-1 image.
 	stage string
 }
@@ -120,7 +116,7 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 	r := &run{Options: o, res: &Result{
 		Image:         o.Ref(),
 		Containerfile: filepath.Join(o.Dir, ContainerfileName),
-		BuildLog:      filepath.Join(o.Dir, BuildLogName),
+		BuildLog:      o.Log.Path(),
 	}}
 	if err := r.prepareContext(); err != nil {
 		return nil, err
@@ -128,18 +124,6 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 	if err := r.scanContext(); err != nil {
 		return r.res, err
 	}
-	// build.log is truncated in place, so a symlink there is refused rather
-	// than followed: the engine output must never land outside Dir.
-	logFile, err := openNoFollow(r.res.BuildLog, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
-	if err != nil {
-		return nil, fmt.Errorf("create build log: %w", err)
-	}
-	defer func() { _ = logFile.Close() }()
-	r.logFile, r.log = logFile, logFile
-	if o.Progress != nil {
-		r.log = io.MultiWriter(logFile, o.Progress)
-	}
-
 	if err := r.buildStage(ctx); err != nil {
 		return r.res, err
 	}
@@ -151,6 +135,7 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 		return r.res, r.keepDebugImage(ctx, err)
 	}
 	r.cleanupStage(ctx)
+	r.Log.DirPhase(PhaseOutputs)
 	if err := r.scanOutputs(ctx); err != nil {
 		return r.res, err
 	}

@@ -16,6 +16,7 @@ import (
 // profile set adapted to them, runs AfterResolve and scans what pass 2 adds
 // to the image. It returns the value of the profiles index label.
 func (r *run) adaptProfiles(ctx context.Context) (string, error) {
+	r.Log.Phase(PhaseResolve, r.stage)
 	p := r.Plan
 	resolutions, err := Resolve(ctx, r.Engine, r.stage, p.Platform.Value, p)
 	if err != nil {

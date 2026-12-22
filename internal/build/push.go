@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/rhuss/sandcast/internal/redact"
@@ -18,8 +19,9 @@ func (r *run) push(ctx context.Context) error {
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	_, _ = fmt.Fprintf(r.log, "### sandcast push: %s\n%s", r.res.Image, text)
-	_ = r.logFile.Sync()
+	r.Log.Phase(PhasePush, r.res.Image)
+	_, _ = io.WriteString(r.Log, text)
+	_ = r.Log.file.Sync()
 	if err != nil {
 		msg, _ := redact.Replace(err.Error())
 		return fmt.Errorf("push %s: %s", r.res.Image, msg)

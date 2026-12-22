@@ -19,10 +19,10 @@ func (r *run) buildStage(ctx context.Context) error {
 		return err
 	}
 	r.stage = stage
-	_, _ = fmt.Fprintf(r.log, "### sandcast pass 1: %s\n", stage)
+	r.Log.Phase(PhasePass1, stage)
 	if err := r.Engine.Build(ctx, engine.BuildSpec{
 		ContextDir: r.Dir, Containerfile: r.res.Containerfile, Tags: []string{stage},
-		Platform: r.Plan.Platform.Value, NoCache: r.NoCacheLayers, Log: r.log,
+		Platform: r.Plan.Platform.Value, NoCache: r.NoCacheLayers, Log: r.Log,
 	}); err != nil {
 		return fmt.Errorf("%w (pass 1): %w; see %s", ErrBuildFailed, err, r.res.BuildLog)
 	}
@@ -55,14 +55,14 @@ func (r *run) cleanupStage(ctx context.Context) {
 		r.res.StageImage = r.stage
 		kept := r.Image + ":" + StageTag
 		if err := r.Engine.Tag(ctx, r.stage, kept); err != nil {
-			_, _ = fmt.Fprintf(r.log, "warning: could not tag %s as %s: %v\n", r.stage, kept, err)
+			_, _ = fmt.Fprintf(r.Log, "warning: could not tag %s as %s: %v\n", r.stage, kept, err)
 		} else {
 			r.res.StageImage = kept
 		}
 	}
 	if r.res.StageImage != r.stage {
 		if err := r.Engine.RemoveImage(ctx, r.stage); err != nil {
-			_, _ = fmt.Fprintf(r.log, "warning: could not remove %s: %v\n", r.stage, err)
+			_, _ = fmt.Fprintf(r.Log, "warning: could not remove %s: %v\n", r.stage, err)
 		}
 	}
 	debug := r.Image + ":" + DebugTag

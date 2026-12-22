@@ -39,7 +39,7 @@ func testOptions(t *testing.T, eng engine.Engine) Options {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "policy.yaml"), []byte("version: 1\n"), 0o644))
 	return Options{
 		Dir: dir, Plan: testPlan(t), Engine: eng, Image: "localhost/demo", ManifestName: "demo",
-		Profiles: testProfiles(t),
+		Profiles: testProfiles(t), Log: openTestLog(t, dir, nil),
 	}
 }
 
@@ -292,37 +292,6 @@ func TestRunLeavesTheLockToTheCaller(t *testing.T) {
 	defer unlock()
 	_, err = Run(context.Background(), o)
 	require.NoError(t, err)
-}
-
-// A committed symlink at build.log must not make the build truncate the
-// link target and stream the engine log into it.
-func TestRunRefusesSymlinkedBuildLog(t *testing.T) {
-	eng := fakeEngine()
-	eng.BuildFunc = func(spec engine.BuildSpec) error {
-		_, _ = io.WriteString(spec.Log, "attacker-controlled output\n")
-		return nil
-	}
-	o := testOptions(t, eng)
-	victim := filepath.Join(t.TempDir(), "bashrc")
-	require.NoError(t, os.WriteFile(victim, []byte("keep\n"), 0o644))
-	require.NoError(t, os.Symlink(victim, filepath.Join(o.Dir, BuildLogName)))
-
-	_, err := Run(context.Background(), o)
-	require.Error(t, err)
-	assert.ErrorContains(t, err, BuildLogName+" is a symlink")
-	data, rerr := os.ReadFile(victim)
-	require.NoError(t, rerr)
-	assert.Equal(t, "keep\n", string(data), "the link target is neither truncated nor written")
-	assert.Zero(t, eng.CountOp("build"), "nothing is built")
-
-	// A dangling link must not create its target either.
-	missing := filepath.Join(t.TempDir(), "created")
-	require.NoError(t, os.Remove(filepath.Join(o.Dir, BuildLogName)))
-	require.NoError(t, os.Symlink(missing, filepath.Join(o.Dir, BuildLogName)))
-	_, err = Run(context.Background(), o)
-	require.ErrorContains(t, err, BuildLogName+" is a symlink")
-	_, serr := os.Lstat(missing)
-	assert.ErrorIs(t, serr, os.ErrNotExist)
 }
 
 // A dangling symlink at .lock must not make LockDir create a file at the

@@ -1,7 +1,6 @@
 package build
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -21,19 +20,18 @@ import (
 // The tests in this file run one step of a build each. The order of the
 // steps and what a failure leaves behind are covered in build_test.go.
 
-func testRun(t *testing.T, eng engine.Engine) (*run, *bytes.Buffer) {
+func testRun(t *testing.T, eng engine.Engine) *run {
 	t.Helper()
 	o := testOptions(t, eng)
-	log := &bytes.Buffer{}
-	return &run{Options: o, log: log, stage: "localhost/demo:sandcast-stage-test", res: &Result{
+	return &run{Options: o, stage: "localhost/demo:sandcast-stage-test", res: &Result{
 		Image:         o.Ref(),
 		Containerfile: filepath.Join(o.Dir, ContainerfileName),
-		BuildLog:      filepath.Join(o.Dir, BuildLogName),
-	}}, log
+		BuildLog:      o.Log.Path(),
+	}}
 }
 
 func TestStepPrepareContext(t *testing.T) {
-	r, _ := testRun(t, fakeEngine())
+	r := testRun(t, fakeEngine())
 	stale := filepath.Join(r.Dir, HarnessContextDir, "old")
 	require.NoError(t, os.MkdirAll(stale, 0o755))
 	require.NoError(t, r.prepareContext())
@@ -46,7 +44,7 @@ func TestStepPrepareContext(t *testing.T) {
 }
 
 func TestStepScanContextLeavesOutEarlierOutputs(t *testing.T) {
-	r, _ := testRun(t, fakeEngine())
+	r := testRun(t, fakeEngine())
 	secret := []byte("token ghp_" + strings.Repeat("x", 36) + "\n")
 	for _, f := range []string{BuildLogName, verify.FileName, FinalContainerfileName, ProfilesDirName + "/x.yaml"} {
 		p := filepath.Join(r.Dir, f)
@@ -63,10 +61,10 @@ func TestStepScanContextLeavesOutEarlierOutputs(t *testing.T) {
 
 func TestStepBuildStage(t *testing.T) {
 	eng := fakeEngine()
-	r, log := testRun(t, eng)
+	r := testRun(t, eng)
 	r.NoCacheLayers = true
 	require.NoError(t, r.buildStage(context.Background()))
-	assert.Equal(t, "### sandcast pass 1: "+r.stage+"\nfake build ok\n", log.String())
+	assert.Equal(t, "### sandcast pass 1: "+r.stage+"\nfake build ok\n", readLog(t, r.Log))
 	spec := eng.Calls()[0].Build
 	assert.Equal(t, []string{r.stage}, spec.Tags)
 	assert.Equal(t, r.res.Containerfile, spec.Containerfile)
@@ -74,7 +72,7 @@ func TestStepBuildStage(t *testing.T) {
 }
 
 func TestStepAdaptProfiles(t *testing.T) {
-	r, _ := testRun(t, fakeEngine())
+	r := testRun(t, fakeEngine())
 	stale := filepath.Join(r.Dir, ProfilesDirName, "stale.yaml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(stale), 0o755))
 	require.NoError(t, os.WriteFile(stale, []byte("x: 1\n"), 0o644))
@@ -99,9 +97,9 @@ func TestStepAdaptProfiles(t *testing.T) {
 
 func TestStepBuildFinal(t *testing.T) {
 	eng := fakeEngine()
-	r, log := testRun(t, eng)
+	r := testRun(t, eng)
 	require.NoError(t, r.buildFinal(context.Background(), `{"ids":[]}`))
-	assert.True(t, strings.HasPrefix(log.String(), "### sandcast pass 2: localhost/demo:latest\n"))
+	assert.True(t, strings.HasPrefix(readLog(t, r.Log), "### sandcast pass 2: localhost/demo:latest\n"))
 	spec := eng.Calls()[0].Build
 	assert.Equal(t, `{"ids":[]}`, spec.Labels[LabelProfilesIndex])
 	text, err := os.ReadFile(spec.Containerfile)
@@ -110,9 +108,9 @@ func TestStepBuildFinal(t *testing.T) {
 }
 
 func TestStepCleanupStageNotesFailures(t *testing.T) {
-	r, log := testRun(t, &tagFailEngine{Fake: &enginetest.Fake{}})
+	r := testRun(t, &tagFailEngine{Fake: &enginetest.Fake{}})
 	r.KeepStage = true
 	r.cleanupStage(context.Background())
 	assert.Equal(t, r.stage, r.res.StageImage, "the tag that still exists is reported")
-	assert.Contains(t, log.String(), "warning: could not tag "+r.stage)
+	assert.Contains(t, readLog(t, r.Log), "warning: could not tag "+r.stage)
 }

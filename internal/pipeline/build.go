@@ -35,8 +35,9 @@ type Built struct {
 }
 
 // Build writes the plan outputs, builds the image in two passes and, when
-// asked, verifies it. A failed verify still returns the report.
-func Build(ctx context.Context, env Env, planned *Planned, opts BuildOptions) (*Built, error) {
+// asked, verifies it. A failed verify still returns the report. The phases
+// under the build lock are marked in build.log.
+func Build(ctx context.Context, env Env, planned *Planned, opts BuildOptions) (built *Built, err error) {
 	p := planned.Plan
 	t := env.Manifest.Target(p.Target)
 	out := &Built{}
@@ -53,6 +54,17 @@ func Build(ctx context.Context, env Env, planned *Planned, opts BuildOptions) (*
 		return nil, err
 	}
 	defer unlock()
+	// The log starts with the lock, so it never shows an earlier run while
+	// this one works.
+	log, err := build.OpenLog(planned.Dir, env.Layout.RelToRoot(planned.Dir), opts.Progress)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		log.Finish(ctx, err)
+		_ = log.Close()
+	}()
+	log.DirPhase(build.PhaseContext)
 	if err := writePlan(env, planned); err != nil {
 		return nil, err
 	}
@@ -73,7 +85,7 @@ func Build(ctx context.Context, env Env, planned *Planned, opts BuildOptions) (*
 		NoCacheLayers: opts.NoCacheLayers,
 		KeepStage:     opts.KeepStage,
 		Push:          resolvePush(opts.Push, t.Push),
-		Progress:      opts.Progress,
+		Log:           log,
 		AfterResolve:  after,
 	})
 	out.Build = res
@@ -81,6 +93,7 @@ func Build(ctx context.Context, env Env, planned *Planned, opts BuildOptions) (*
 		return out, err
 	}
 	if opts.Verify {
+		log.Phase(build.PhaseVerify, res.Image)
 		report, err := Verify(ctx, env, planned.Dir, res.Image, p.Platform.Value, planned)
 		out.Verify = report
 		if err != nil {
