@@ -15,7 +15,7 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Record the baseline on the unchanged branch: run `make verify`, note the known failure of `TestLoginHookRuns/-u` on a non-English system, and list the golden files (`git ls-files '*.golden' internal/profile/testdata/adapted`) that Phase 2 must not change
+- [X] T001 Record the baseline on the unchanged branch: run `make verify`, note the known failure of `TestLoginHookRuns/-u` on a non-English system, and list the golden files (`git ls-files '*.golden' internal/profile/testdata/adapted`) that Phase 2 must not change
 
 ---
 
@@ -25,7 +25,7 @@
 
 **Independent Test**: `make verify` passes with a non-English system language, and `git diff` of this phase shows no golden file.
 
-- [ ] T002 [US6] Set `LC_ALL=C` for every shell and host tool whose message a test compares, starting with `f.env()` in `internal/shell/hooks_test.go`; check the other tests that replace `cmd.Env` (`internal/plan/sessionenv_test.go`, `internal/shell/shell_test.go`, `internal/verify/verify_test.go`, `internal/build/*_test.go`, `internal/probe/*_test.go`) (FR-028)
+- [X] T002 [US6] Set `LC_ALL=C` for every shell and host tool whose message a test compares, starting with `f.env()` in `internal/shell/hooks_test.go`; check the other tests that replace `cmd.Env` (`internal/plan/sessionenv_test.go`, `internal/shell/shell_test.go`, `internal/verify/verify_test.go`, `internal/build/*_test.go`, `internal/probe/*_test.go`) (FR-028)
 - [ ] T003 [US6] Replace every sorted-keys helper and inline copy with `slices.Sorted(maps.Keys(m))` in `internal/manifest/manifest.go`, `internal/profile/lint.go`, `internal/profile/load.go`, `internal/profile/mcp.go`, `internal/plan/plan.go`, `internal/capture/pins.go`, `internal/engine/exec.go`, `internal/engine/fake.go`, `internal/component/tiers.go`, `internal/component/conflicts.go`, `internal/plan/delta.go`, `internal/profile/tiers.go`, `internal/profile/adapt.go`, `internal/mise/lockcmd.go`, `internal/verify/verify.go`, `internal/harness/adapter.go`, `internal/harness/discovery.go` and `internal/harness/claudecode/`, and delete the helpers; keep an empty list where a nil slice would change JSON or YAML output (FR-026, FR-027)
 - [ ] T004 [US6] Add `internal/binname/binname.go` with `Valid` and its test, and use it in `internal/component/load.go`, `internal/manifest/manifest.go` and `internal/probe` (`normalize`), without a change of what component and manifest accept (FR-026)
 - [ ] T005 [US6] Make `SkeletonOptions` a plain parameter of `manifest.Skeleton` in `internal/manifest/manifest.go` and update its callers in `internal/cli/init.go` and the tests (FR-026)

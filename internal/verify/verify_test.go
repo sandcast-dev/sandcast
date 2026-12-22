@@ -383,6 +383,7 @@ func TestRunSessionFailureFailsVerify(t *testing.T) {
 // bash: stderr output from the startup files fails it, and bash's own
 // notes about the missing terminal do not.
 func TestBashStartupCheckRunsLocally(t *testing.T) {
+	t.Setenv("LC_ALL", "C") // the check filters the shell's own English notes
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
 	}
@@ -407,6 +408,7 @@ func TestBashStartupCheckRunsLocally(t *testing.T) {
 // TestZshStartupCheckRunsLocally runs session.zsh.startup with the host's
 // zsh: the no-terminal zle note is ignored, other stderr output fails it.
 func TestZshStartupCheckRunsLocally(t *testing.T) {
+	t.Setenv("LC_ALL", "C") // the check filters the shell's own English notes
 	if _, err := exec.LookPath("zsh"); err != nil {
 		t.Skip("no zsh")
 	}
