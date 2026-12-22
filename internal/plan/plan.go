@@ -204,8 +204,12 @@ type Inputs struct {
 
 // LockError reports lockfile gaps for the selected platform; plan exits 2.
 type LockError struct {
+	// Platform is the mise platform name.
 	Platform string
 	Errors   []mise.ToolError
+	// Target is the build platform and Origin where it came from ("engine
+	// host", "sandcast binary") when nobody chose it. The pipeline sets them.
+	Target, Origin string
 }
 
 func (e *LockError) Error() string {
@@ -213,7 +217,12 @@ func (e *LockError) Error() string {
 	for _, te := range e.Errors {
 		parts = append(parts, te.Error())
 	}
-	return fmt.Sprintf("the lockfile does not cover %s:\n  %s", e.Platform, strings.Join(parts, "\n  "))
+	text := fmt.Sprintf("the lockfile does not cover %s:\n  %s", e.Platform, strings.Join(parts, "\n  "))
+	if e.Origin != "" {
+		text += fmt.Sprintf("\nthe platform %s was taken from the %s, because neither --platform nor the manifest names one; run \"sandcast lock --platform %s\" to add it to the lockfile",
+			e.Target, e.Origin, e.Target)
+	}
+	return text
 }
 
 // ReferenceError reports a component that references an unknown profile id.

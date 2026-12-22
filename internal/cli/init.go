@@ -54,7 +54,7 @@ func (a *App) initCommand() *cobra.Command {
 				}
 			}
 			if platform != "" {
-				if _, err := pipeline.SelectPlatform(platform, "", ""); err != nil {
+				if _, _, err := pipeline.SelectPlatform(platform, "", nil); err != nil {
 					return usageErr("--platform %q is not supported: use linux/amd64 or linux/arm64", platform)
 				}
 			}

@@ -45,10 +45,12 @@ func usage(format string, args ...any) error {
 
 // Env is the per-invocation environment of the pipeline.
 type Env struct {
-	Layout       fsutil.Layout
-	Manifest     *manifest.Manifest
-	Engine       engine.Engine
-	EngineSel    engine.Selection
+	Layout    fsutil.Layout
+	Manifest  *manifest.Manifest
+	Engine    engine.Engine
+	EngineSel engine.Selection
+	// HostPlatform is the platform of the sandcast binary, the default when
+	// the engine does not report the architecture of its host.
 	HostPlatform string
 	CacheDir     string
 	// Home is the host home directory; harness adapters resolve "~/"
@@ -152,21 +154,6 @@ func dirFS(dir string) fs.FS {
 		return os.DirFS(dir)
 	}
 	return nil
-}
-
-// SelectPlatform applies the precedence flag, manifest, host (FR-026a).
-func SelectPlatform(flag, manifestValue, host string) (plan.Selected, error) {
-	sel := plan.Selected{Value: host, Source: "host"}
-	switch {
-	case flag != "":
-		sel = plan.Selected{Value: flag, Source: "flag"}
-	case manifestValue != "":
-		sel = plan.Selected{Value: manifestValue, Source: "manifest"}
-	}
-	if _, err := mise.Platform(sel.Value); err != nil {
-		return sel, usage("platform %q (%s) is not supported: use linux/amd64 or linux/arm64", sel.Value, sel.Source)
-	}
-	return sel, nil
 }
 
 // ResolveBase resolves the manifest's base image for target. A name that is
@@ -326,6 +313,9 @@ func Plan(ctx context.Context, env Env, opts PlanOptions) (*Planned, error) {
 		var le *plan.LockError
 		var re *plan.ReferenceError
 		var be *plan.BinsError
+		if errors.As(err, &le) {
+			le.Target, le.Origin = platform.Value, probed.PlatformOrigin
+		}
 		if errors.As(err, &le) || errors.As(err, &re) || errors.As(err, &be) {
 			return nil, &UsageError{Err: err}
 		}

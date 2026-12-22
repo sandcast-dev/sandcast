@@ -39,7 +39,8 @@ type App struct {
 	MiseRunner mise.Runner
 	// Gateway runs the openshell CLI.
 	Gateway GatewayRunner
-	// HostPlatform returns the default target platform (linux/<arch>).
+	// HostPlatform returns the platform of the sandcast binary
+	// (linux/<arch>), the default when no engine reports its architecture.
 	HostPlatform func() string
 	// Getenv reads environment variables.
 	Getenv func(string) string
