@@ -263,7 +263,7 @@ func convertServer(r rawServer, notes *[]string) (harness.MCPServer, bool) {
 // placeholder. Other headers are not baked and get a note.
 func headerEnv(server string, headers map[string]string, notes *[]string) map[string]string {
 	env := map[string]string{}
-	for _, h := range manifest.SortedKeys(headers) {
+	for _, h := range slices.Sorted(maps.Keys(headers)) {
 		if !strings.EqualFold(h, "Authorization") {
 			*notes = append(*notes, fmt.Sprintf(
 				"MCP server %s: header %s is not baked; the image sends only a bearer Authorization header", server, h))

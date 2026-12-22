@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -130,14 +131,12 @@ func ExportFromImage(ctx context.Context, eng engine.Engine, image, platform, di
 	if _, ok := files[IndexFile]; !ok {
 		return nil, fmt.Errorf("%s has no %s/%s; was it built by sandcast?", image, build.ProfilesPath, IndexFile)
 	}
-	names := make([]string, 0, len(files))
-	for name := range files {
+	names := slices.Sorted(maps.Keys(files))
+	for _, name := range names {
 		if !profileFileName(name) {
 			return nil, fmt.Errorf("%s lists %q in %s; each profile file must be a plain file name ending in .yaml; nothing written", image, name, build.ProfilesPath)
 		}
-		names = append(names, name)
 	}
-	sort.Strings(names)
 	raw, err := os.MkdirTemp("", "sandcast-export-*")
 	if err != nil {
 		return nil, err

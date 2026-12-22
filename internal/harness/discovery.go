@@ -2,11 +2,12 @@ package harness
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
-	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/redact"
 )
 
@@ -147,7 +148,7 @@ func (d *Redactor) Server(s *MCPServer) []Redaction {
 		s.Command[i] = a
 	}
 
-	for _, k := range manifest.SortedKeys(s.Env) {
+	for _, k := range slices.Sorted(maps.Keys(s.Env)) {
 		path := base + ".env." + k
 		v, hits := d.Text(s.Env[k])
 		for _, h := range hits {

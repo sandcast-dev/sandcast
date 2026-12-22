@@ -3,6 +3,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -831,7 +832,7 @@ func imageSetupOf(installed []*component.Component) ImageSetup {
 		}
 	}
 	setup.Env = sortedEnv(env)
-	for _, k := range sortedKeys(dirs) {
+	for _, k := range slices.Sorted(maps.Keys(dirs)) {
 		setup.Dirs = append(setup.Dirs, Dir{Path: k, Owner: dirs[k]})
 	}
 	return setup
@@ -863,7 +864,7 @@ func mergeHarnessNeeds(setup *ImageSetup, harnesses []Harness) {
 	}
 	setup.Env = sortedEnv(env)
 	setup.Dirs = []Dir{}
-	for _, k := range sortedKeys(dirs) {
+	for _, k := range slices.Sorted(maps.Keys(dirs)) {
 		setup.Dirs = append(setup.Dirs, Dir{Path: k, Owner: dirs[k]})
 	}
 }
@@ -882,19 +883,10 @@ func envMap(env []EnvVar) map[string]string {
 // env merge (components, harnesses, relocation) ends with it.
 func sortedEnv(m map[string]string) []EnvVar {
 	out := make([]EnvVar, 0, len(m))
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		out = append(out, EnvVar{Name: k, Value: m[k]})
 	}
 	return out
-}
-
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // checkPlatformEntries fails for mise components whose lock entry exists
@@ -945,11 +937,10 @@ func profilesOf(installed []*component.Component, set profile.Set) ([]Profile, e
 		}
 	}
 	out := make([]Profile, 0, len(ids))
-	for id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
 		e := set[id]
 		out = append(out, Profile{ID: id, Tier: string(e.Tier), SourceFile: e.SourceFile, AdaptedID: id})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
 }
 

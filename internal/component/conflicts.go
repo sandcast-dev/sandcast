@@ -1,6 +1,10 @@
 package component
 
-import "sort"
+import (
+	"maps"
+	"slices"
+	"sort"
+)
 
 // Conflict is one binary provided by more than one component.
 type Conflict struct {
@@ -26,12 +30,7 @@ func Conflicts(comps []*Component) []Conflict {
 		if len(keys) < 2 {
 			continue
 		}
-		list := make([]string, 0, len(keys))
-		for k := range keys {
-			list = append(list, k)
-		}
-		sort.Strings(list)
-		out = append(out, Conflict{Binary: bin, Components: list})
+		out = append(out, Conflict{Binary: bin, Components: slices.Sorted(maps.Keys(keys))})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Binary < out[j].Binary })
 	return out

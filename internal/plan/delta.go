@@ -2,6 +2,7 @@ package plan
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -244,11 +245,7 @@ func packageProblem(c *component.Component, packageManager string) string {
 		return "the base image has no supported package manager (apt-get, dnf, yum, apk)"
 	}
 	if len(c.Installer.Package.Packages[packageManager]) == 0 {
-		var known []string
-		for pm := range c.Installer.Package.Packages {
-			known = append(known, pm)
-		}
-		slices.Sort(known)
+		known := slices.Sorted(maps.Keys(c.Installer.Package.Packages))
 		return fmt.Sprintf("no %s packages defined for %s (defined for: %v)", packageManager, c.Key, known)
 	}
 	return ""

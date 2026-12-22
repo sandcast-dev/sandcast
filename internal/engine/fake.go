@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"sort"
+	"slices"
 	"sync"
 )
 
@@ -284,12 +284,7 @@ func (f *Fake) HostArch(ctx context.Context) (string, error) {
 func (f *Fake) ImageNames() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := make([]string, 0, len(f.images()))
-	for k := range f.images() {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(f.images()))
 }
 
 var _ Engine = (*Fake)(nil)

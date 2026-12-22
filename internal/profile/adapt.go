@@ -3,9 +3,11 @@ package profile
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -75,11 +77,7 @@ func Adapt(set Set, binaries map[string][]string, opts AdaptOptions) (*AdaptedSe
 	}
 	suffix := opts.Suffix || scope == ScopePlatform
 
-	ids := make([]string, 0, len(binaries))
-	for id := range binaries {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	ids := slices.Sorted(maps.Keys(binaries))
 
 	out := &AdaptedSet{
 		Index: Index{

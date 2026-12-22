@@ -5,11 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -408,12 +409,7 @@ func mergeLock(produced, previous []byte, revert map[string]bool) []byte {
 		}
 		done[b.tool] = true
 	}
-	missing := make([]string, 0, len(revert))
-	for tool := range revert {
-		missing = append(missing, tool)
-	}
-	sort.Strings(missing)
-	for _, tool := range missing {
+	for _, tool := range slices.Sorted(maps.Keys(revert)) {
 		if done[tool] || prev[tool] == "" {
 			continue
 		}

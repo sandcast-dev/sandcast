@@ -460,7 +460,7 @@ func mcpServerEntry(s manifest.MCPServer) (mcpEntry, error) {
 		e := mcpEntry{Type: "stdio", Command: s.Command[0], Args: s.Command[1:]}
 		if len(s.Env) > 0 {
 			e.Env = map[string]string{}
-			for _, k := range manifest.SortedKeys(s.Env) {
+			for _, k := range slices.Sorted(maps.Keys(s.Env)) {
 				e.Env[k] = envReference(k, s.Env[k])
 			}
 		}

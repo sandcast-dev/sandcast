@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"regexp"
@@ -260,12 +261,7 @@ func runArgs(spec RunSpec, withInit bool) []string {
 	if spec.User != "" {
 		args = append(args, "--user", spec.User)
 	}
-	keys := make([]string, 0, len(spec.Env))
-	for k := range spec.Env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(spec.Env)) {
 		args = append(args, "--env", k+"="+spec.Env[k])
 	}
 	args = append(args, spec.Image)
@@ -297,12 +293,7 @@ func buildArgs(spec BuildSpec) []string {
 	for _, t := range spec.Tags {
 		args = append(args, "-t", t)
 	}
-	keys := make([]string, 0, len(spec.Labels))
-	for k := range spec.Labels {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(spec.Labels)) {
 		args = append(args, "--label", k+"="+spec.Labels[k])
 	}
 	if spec.NoCache {

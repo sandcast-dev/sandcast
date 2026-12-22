@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"unicode"
 
@@ -607,17 +606,6 @@ func parentPath(p string) string {
 		return p[:i]
 	}
 	return ""
-}
-
-// SortedKeys returns the keys of a string map in order; used by renderers
-// that iterate maps from the manifest.
-func SortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // Skeleton returns the manifest sandcast init writes.
