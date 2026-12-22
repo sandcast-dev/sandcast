@@ -193,12 +193,13 @@ provides: [sctool]
 		assert.Contains(t, got["perl"], "Can't locate ScPlanted.pm", name)
 	}
 
-	// uv can install an interpreter in a session: the directory is writable.
-	out, err = runEngine(t, engine, "run", "--rm", "-v", ws+":/sandbox:ro", "--entrypoint", "/bin/bash", image, "-lc",
-		`echo "DIR=$UV_PYTHON_INSTALL_DIR"; touch "$UV_PYTHON_INSTALL_DIR/x" && echo WRITABLE`)
+	// uv installs an interpreter in a session and finds it afterwards. The
+	// home is a writable, empty workspace, as uv also writes its cache there.
+	out, err = runEngine(t, engine, "run", "--rm", "--tmpfs", "/sandbox:rw,mode=1777", "--entrypoint", "/bin/bash", image, "-lc",
+		`echo "DIR=$UV_PYTHON_INSTALL_DIR"; cd /tmp && uv python install 3.12 && echo "FOUND=$(uv python find --managed-python 3.12)"`)
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "DIR=/opt/sandcast/uv/python")
-	assert.Contains(t, out, "WRITABLE")
+	assert.Contains(t, out, "FOUND=/opt/sandcast/uv/python/cpython-3.12")
 	_, err = exec.Command(engine, "image", "exists", "localhost/sandcast-it-linked:sandcast-stage").Output()
 	assert.Error(t, err, "no stage image is left")
 }
