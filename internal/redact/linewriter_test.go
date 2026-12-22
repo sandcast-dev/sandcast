@@ -131,7 +131,6 @@ func TestLineWriterFailingTarget(t *testing.T) {
 	n, err := w.Write([]byte("two\nthree\n"))
 	require.NoError(t, err, "the producer never sees the error, so the push goes on")
 	assert.Equal(t, 10, n)
-	assert.EqualError(t, w.Err(), "no space left on device")
 	assert.EqualError(t, w.Close(), "no space left on device")
 	assert.Equal(t, []string{"one\n", "two\n", "three\n"}, f.got, "one write per line")
 	assert.Equal(t, []string{"one", "two", "three"}, w.Tail())

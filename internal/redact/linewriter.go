@@ -38,7 +38,7 @@ var (
 // found by a scan of the whole text afterwards.
 //
 // Write never fails, so a full disk does not stop the program whose output
-// is written; Err returns the first error of the target.
+// is written; Close returns the first error of the target.
 type LineWriter struct {
 	r   *Replacer
 	out io.Writer
@@ -120,9 +120,6 @@ func (w *LineWriter) Close() error {
 	}
 	return w.err
 }
-
-// Err returns the first error of the target.
-func (w *LineWriter) Err() error { return w.err }
 
 // Tail returns the last redacted lines that hold any text, at most five.
 func (w *LineWriter) Tail() []string { return w.tail }
@@ -257,14 +254,29 @@ func (w *LineWriter) emit(text string) {
 	if _, err := io.WriteString(w.out, text+"\n"); err != nil && w.err == nil {
 		w.err = err
 	}
-	if strings.TrimSpace(text) == "" {
-		return
+	w.tail = appendTail(w.tail, text)
+}
+
+// Tail returns the last lines of a redacted text that hold any text, at most
+// five, like LineWriter.Tail.
+func Tail(text string) []string {
+	var tail []string
+	for line := range strings.Lines(text) {
+		tail = appendTail(tail, strings.TrimRight(line, "\r\n"))
 	}
-	if len(text) > tailLineLen {
-		text = strings.ToValidUTF8(text[:tailLineLen], "") + "..."
+	return tail
+}
+
+func appendTail(tail []string, line string) []string {
+	if strings.TrimSpace(line) == "" {
+		return tail
 	}
-	w.tail = append(w.tail, text)
-	if len(w.tail) > tailLines {
-		w.tail = w.tail[1:]
+	if len(line) > tailLineLen {
+		line = strings.ToValidUTF8(line[:tailLineLen], "") + "..."
 	}
+	tail = append(tail, line)
+	if len(tail) > tailLines {
+		tail = tail[1:]
+	}
+	return tail
 }

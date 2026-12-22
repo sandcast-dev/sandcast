@@ -29,20 +29,32 @@ func Push(ctx context.Context, eng engine.Engine, log *Log, res *Result) error {
 	secrets := redact.NewReplacer(1)
 	out := redact.NewLineWriter(secrets, log)
 	digest, pushErr := eng.Push(ctx, res.Image, out)
-	if werr := out.Close(); werr != nil {
+	werr := out.Close()
+	if werr != nil {
 		res.notice("the output could not be written: " + werr.Error())
 	}
+	section, err := log.redactFrom(start, secrets)
 	if pushErr == nil {
 		res.Pushed, res.Digest = true, digest
 	} else {
+		// The error quotes the end of the checked section. One line does not
+		// show every credential, so lines that are not checked as a whole
+		// are quoted only when the log has lost some.
+		tail := redact.Tail(section)
+		switch {
+		case err != nil:
+			tail = nil
+		case werr != nil:
+			text, _ := secrets.Replace(strings.Join(out.Tail(), "\n"))
+			tail = redact.Tail(text)
+		}
 		msg, _ := secrets.Replace(pushErr.Error())
-		if tail := out.Tail(); len(tail) > 0 {
+		if len(tail) > 0 {
 			msg += ": " + strings.Join(tail, "\n")
 		}
 		pushErr = fmt.Errorf("push %s: %s", res.Image, msg)
 	}
-
-	if err := log.redactFrom(start, secrets); err != nil {
+	if err != nil {
 		if rerr := os.Remove(log.Path()); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
 			return errors.Join(pushErr, fmt.Errorf("%s holds a credential of the push output and could not be removed; remove it by hand: %w", log.Path(), rerr))
 		}
@@ -68,32 +80,33 @@ func (l *Log) size() (int64, error) {
 
 // redactFrom scans the log from offset start on and, on a finding, replaces
 // that part by its redacted form. The credential leaves the file before the
-// new text is written, so no reader ever sees it afterwards. An error means
-// that the part may still hold a credential.
-func (l *Log) redactFrom(start int64, secrets *redact.Replacer) error {
+// new text is written, so no reader ever sees it afterwards. It returns the
+// part as it is in the file now. An error means that it may still hold a
+// credential.
+func (l *Log) redactFrom(start int64, secrets *redact.Replacer) (string, error) {
 	end, err := l.size()
 	if err != nil {
-		return err
+		return "", err
 	}
 	data, err := io.ReadAll(io.NewSectionReader(l.file, start, end-start))
 	if err != nil {
-		return err
+		return "", err
 	}
 	text, hits := secrets.Replace(string(data))
 	if len(hits) == 0 {
-		return nil
+		return text, nil
 	}
 	if len(redact.Scan(text)) > 0 {
-		return errors.New("the replaced text still looks like a credential")
+		return "", errors.New("the replaced text still looks like a credential")
 	}
 	if err := l.file.Truncate(start); err != nil {
-		return err
+		return "", err
 	}
 	if _, err := l.file.Seek(start, io.SeekStart); err != nil {
-		return err
+		return "", err
 	}
 	if _, err := io.WriteString(l.file, text); err != nil {
-		return err
+		return "", err
 	}
-	return l.file.Sync()
+	return text, l.file.Sync()
 }

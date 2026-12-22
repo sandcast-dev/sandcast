@@ -89,6 +89,23 @@ func TestPushFailureCarriesTheRedactedTail(t *testing.T) {
 	assert.Contains(t, readLog(t, l), "unauthorized for ${SANDCAST_SECRET_1}\n")
 }
 
+// A failed push is checked as a whole too, and its error quotes the lines
+// after that check, also when they no longer show why one holds a credential.
+func TestPushFailureHidesSecretsAcrossLines(t *testing.T) {
+	for name, more := range map[string]string{"with its context": "", "without its context": "2\n3\n4\n"} {
+		l, res, err := pushWith(t, nil, func(l *Log, out io.Writer) (string, error) {
+			_, _ = pushSplitSecret(l, out)
+			write(t, out, more)
+			return "", errors.New("denied")
+		})
+		require.ErrorContains(t, err, "denied", name)
+		assert.Contains(t, err.Error(), "\"${SANDCAST_SECRET_2}\")\ndone", name)
+		assert.NotContains(t, err.Error(), splitSecret, name)
+		assert.NotContains(t, readLog(t, l), splitSecret, name)
+		assert.False(t, res.Pushed, name)
+	}
+}
+
 // A log that cannot be written does not stop the push or fail the build.
 func TestPushReportsAWriteError(t *testing.T) {
 	_, res, err := pushWith(t, nil, func(l *Log, out io.Writer) (string, error) {
