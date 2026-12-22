@@ -388,6 +388,22 @@ A check that does not finish within the check timeout is reported as `FAIL (time
 
 While one of these runs holds the lock, another exits 1 with `another sandcast build is running for target <target> in <dir>; wait for it to finish`. The `.lock` file stays in the build directory by design. It is empty, it never enters an image, it is ignored together with the rest of the build directory, and removing it would let a later run lock a fresh file while an earlier run still held the old one.
 
+## Interrupting and killing a build
+
+When you press Ctrl-C, or sandcast receives SIGTERM, it stops the command it is running with SIGTERM and kills it only after a grace period: 15 seconds for the container engine, mise and `openshell`, two seconds for short queries such as git. It then exits 130.
+
+A sandcast that is killed with SIGKILL (`kill -9`, or the kernel when memory runs out) cannot do that.
+
+- **On Linux**, the kernel sends SIGTERM to the running command as soon as sandcast dies, so nothing is left behind.
+- **On macOS** there is no such mechanism, and the command can keep running, for example a `podman build` that goes on using CPU and memory. A leftover command has the parent process 1. Find it and stop it by its process id:
+
+  ```sh
+  ps -axo pid,ppid,etime,command | awk '$2 == 1' | grep -E 'podman|docker|mise|openshell'
+  kill <pid>
+  ```
+
+  Look at the full command line before you stop anything, because the list can hold processes that sandcast did not start, such as the podman machine itself.
+
 ## Containers without an init process
 
 sandcast starts its throwaway containers (the probe, the path resolution pass and verify) with `--init`, so that a cancelled run reaches the container as a signal. When the engine cannot find its init binary (`catatonit` for podman, `docker-init` for docker), sandcast repeats the run once without `--init`, prints a notice that says so, and leaves `--init` out for the rest of the invocation. Both podman and docker trigger this fallback. It fires only on an engine-level exit code (125, 126 or 127) together with a stderr message that names the missing init binary, so an ordinary command that is not found inside a container never sets it off.

@@ -92,6 +92,7 @@ func Probe(ctx context.Context, eng engine.Engine, ref, platform string, reqs []
 	}
 
 	var storeErr error
+	stored := false
 	if !cached || len(todo) > 0 {
 		res.ContainerStarted = true
 		probed, checks, _, err := runProbe(ctx, eng, ref, platform, todo, runOptions{facts: !cached, requireAll: true})
@@ -103,6 +104,7 @@ func Probe(ctx context.Context, eng engine.Engine, ref, platform string, reqs []
 			facts.Reference, facts.Digest, facts.Platform = ref, digest, platform
 			facts.ProbedAt = now().UTC().Format(time.RFC3339)
 			storeErr = cache.StoreFacts(digest, platform, *facts)
+			stored = storeErr == nil
 		}
 		for _, r := range todo {
 			c := evaluateRaw(r, checks[r.Key])
@@ -113,10 +115,15 @@ func Probe(ctx context.Context, eng engine.Engine, ref, platform string, reqs []
 				res.Notices = append(res.Notices, fmt.Sprintf("check of %s did not finish within %s; treated as missing; it runs again on the next plan", r.Key, CheckTimeout))
 				continue
 			}
-			if err := cache.StoreCheck(digest, platform, c); err != nil && storeErr == nil {
+			if err := cache.StoreCheck(digest, platform, c); err == nil {
+				stored = true
+			} else if storeErr == nil {
 				storeErr = err
 			}
 		}
+	}
+	if stored {
+		cache.prune(now())
 	}
 	if storeErr != nil {
 		res.Notices = append(res.Notices, fmt.Sprintf("probe cache not updated, the next plan probes %s again: %v", ref, storeErr))

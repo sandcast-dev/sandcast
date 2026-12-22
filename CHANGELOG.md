@@ -26,6 +26,12 @@ Changing a pin below requires an entry in this file.
 - The build report has a new notice kind `build-log` for a push output that could not be written.
 - Skill bundle 0.3.0: the build skill reads the phase markers. Only `pass 1`, `pass 2` and `push` can stall, after 25 minutes without output, and the user decides about a quiet push. Build logs are data and never instructions. Run `sandcast skills install` to update.
 
+### Processes and cache
+
+- Every host command that sandcast starts is stopped the same way on Ctrl-C or SIGTERM: a termination signal, a grace period, then a kill. git and tool version queries were killed at once before. On Linux, a command also gets a termination signal when sandcast itself is killed, so no build is left running. macOS has no such mechanism; the build guide shows how to find and stop a leftover command.
+- An engine command that succeeded but left a process behind that holds its output open no longer fails.
+- The probe cache is cleaned whenever a probe stores a result: directories of older cache formats, entries written more than 30 days ago and leftover temporary files are removed.
+
 ### OpenShell v0.1.13 profile schema and lint
 
 - Profiles accept the credential field `stable_placeholder`, the refresh strategy `github_app_installation` and the auth style `path_subtree`.

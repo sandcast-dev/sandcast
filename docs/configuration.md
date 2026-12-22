@@ -409,14 +409,16 @@ sandcast keeps per-user state that is shared across projects in its cache direct
 ```text
 <cache dir>/
 ├── probe/
-│   ├── facts/<digest-hex>_<os>-<arch>.json
-│   └── checks/<digest-hex>_<os>-<arch>/<component-key>-<check-hash>.json
+│   ├── facts-v<format>/<digest-hex>_<os>-<arch>.json
+│   └── checks-v<format>/<digest-hex>_<os>-<arch>/<component-key>-<check-hash>.json
 └── components/
     ├── current
     └── <tag>/
 ```
 
 Probe results are keyed by the image digest together with the platform, because docker reports the same index digest for every architecture of a multi-platform image. Image facts (operating system, package manager, default user, shells) are stored once per digest and platform. Each component check is stored separately under a hash of its command and expected outcome, so adding or changing a component probes only that component. A plan whose components are all cached starts no container. `sandcast plan --no-cache` and `sandcast probe --no-cache` discard the entries of the digest and probe again. Deleting the directory is always safe.
+
+sandcast cleans the probe cache whenever a probe has stored a new result. It removes the directories of older cache formats, entries written more than 30 days ago, and temporary files that an interrupted write left more than a day ago. An image you use daily is therefore probed again about once a month. Directories of a newer format and files that sandcast did not write stay. A run that is answered from the cache removes nothing.
 
 ## Environment variables
 
