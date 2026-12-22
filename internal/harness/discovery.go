@@ -379,7 +379,9 @@ func SplitUserinfo(raw string) (string, string, bool) {
 
 // Forceable reports whether v, found under a secret-looking name, is treated
 // as a credential: it is not empty, not a placeholder, does not reference an
-// environment variable, and is not a path, a URL or a boolean.
+// environment variable, and is not a path, a URL or a boolean. It is stricter
+// than the general scan: env:NAME and file:PATH count as credentials here,
+// because nothing resolves them in an MCP server entry.
 func Forceable(v string) bool {
 	t := strings.TrimSpace(v)
 	switch strings.ToLower(t) {
