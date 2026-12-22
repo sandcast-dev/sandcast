@@ -651,14 +651,14 @@ var uriScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
 // ENV instruction carries the result. A variable keeps its entries outside
 // the home in their order; a variable left without any is set to the empty
 // value (an image cannot unset an inherited variable; uv treats an empty
-// VIRTUAL_ENV as unset) and recorded in
-// setup.Cleared, which the session script unsets. A variable that a
-// component, harness or relocation sets, or that MiseEnv sets, keeps that
-// value. A search path variable (probe.SearchPaths) also drops its empty and
-// relative entries, even when none lies under the home (cleanSearchPath). A startup variable (BASH_ENV, ENV, ZDOTDIR) that
-// is not a plain absolute path outside the home, and a URI whose path lies
-// under it, are cleared as a whole. It returns one workspace-path notice
-// per changed variable.
+// VIRTUAL_ENV as unset) and recorded in setup.Cleared, which the session
+// script unsets. A variable that a component, harness or relocation sets, or
+// that MiseEnv sets, keeps that value. A search path variable
+// (probe.SearchPaths) also drops its empty and relative entries, even when
+// none lies under the home (cleanSearchPath). A startup variable (BASH_ENV,
+// ENV, ZDOTDIR) that is not a plain absolute path outside the home, and a
+// URI whose path lies under it, are cleared as a whole. It returns one
+// workspace-path notice per changed variable.
 func clearImageEnv(setup *ImageSetup, baseEnv []EnvVar, overmount string) []string {
 	if overmount == "" {
 		return nil

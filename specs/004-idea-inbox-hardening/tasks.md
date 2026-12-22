@@ -118,9 +118,9 @@
 
 ## Phase 7: Polish and cross-cutting checks
 
-- [ ] T044 Run the integration tests that the changes touch, one at a time, and remove their images: the tests for lockfile versions, two-pass build, overmount and workspace in `tests/integration/`
-- [ ] T045 Check that the commits before Phase 6 build and pass `make verify` without Phase 6 (NFR-004), in a separate temporary worktree that is removed afterwards
-- [ ] T046 Go through quickstart.md and the success criteria of spec.md, and compare `docs/` and `CHANGELOG.md` with contracts/ for wrong or missing statements
+- [X] T044 Run the integration tests that the changes touch, one at a time, and remove their images: the tests for lockfile versions, two-pass build, overmount and workspace in `tests/integration/`
+- [X] T045 Check that the commits before Phase 6 build and pass `make verify` without Phase 6 (NFR-004), in a separate temporary worktree that is removed afterwards
+- [X] T046 Go through quickstart.md and the success criteria of spec.md, and compare `docs/` and `CHANGELOG.md` with contracts/ for wrong or missing statements
 
 ---
 
