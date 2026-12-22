@@ -17,6 +17,7 @@ const (
 	NoticeEmulation      = "emulation"
 	NoticeGateway        = "gateway"
 	NoticeDockerHub      = "docker-hub"
+	NoticeBuildLog       = "build-log"
 )
 
 // NoticeSubjectImage is the subject of notices about the image as a whole.

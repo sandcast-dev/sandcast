@@ -350,13 +350,13 @@ func (e *Exec) Labels(ctx context.Context, ref string) (map[string]string, error
 // docker prints "digest: sha256:..." in its push output; without that line
 // the digest comes from the image's repository digests for the pushed
 // repository. The local image digest is no substitute: a registry may
-// store a recompressed manifest with a different digest.
+// store a recompressed manifest with a different digest. The error never
+// contains output, which may hold a credential: the caller redacts what it
+// takes from log.
 func (e *Exec) Push(ctx context.Context, ref string, log io.Writer) (string, error) {
 	if log == nil {
 		log = io.Discard
 	}
-	var output bytes.Buffer
-	out := io.MultiWriter(log, &output)
 	if e.Kind != Docker {
 		f, err := os.CreateTemp("", "sandcast-digest-*")
 		if err != nil {
@@ -365,8 +365,8 @@ func (e *Exec) Push(ctx context.Context, ref string, log io.Writer) (string, err
 		path := f.Name()
 		_ = f.Close()
 		defer func() { _ = os.Remove(path) }()
-		if _, _, err := e.exec(ctx, []string{"push", "--digestfile", path, ref}, out); err != nil {
-			return "", WithStderr(fmt.Errorf("%s push: %w", e.Bin, err), lastLines(output.Bytes(), 5))
+		if _, _, err := e.exec(ctx, []string{"push", "--digestfile", path, ref}, log); err != nil {
+			return "", fmt.Errorf("%s push: %w", e.Bin, err)
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -374,8 +374,9 @@ func (e *Exec) Push(ctx context.Context, ref string, log io.Writer) (string, err
 		}
 		return validDigest(strings.TrimSpace(string(data))), nil
 	}
-	if _, _, err := e.exec(ctx, []string{"push", ref}, out); err != nil {
-		return "", WithStderr(fmt.Errorf("%s push: %w", e.Bin, err), lastLines(output.Bytes(), 5))
+	var output bytes.Buffer
+	if _, _, err := e.exec(ctx, []string{"push", ref}, io.MultiWriter(log, &output)); err != nil {
+		return "", fmt.Errorf("%s push: %w", e.Bin, err)
 	}
 	if m := pushDigestRe.FindSubmatch(output.Bytes()); m != nil {
 		return string(m[1]), nil
@@ -436,15 +437,6 @@ func repoDigestFor(ref string, inspect []byte) string {
 		}
 	}
 	return ""
-}
-
-// lastLines returns the last n lines of out.
-func lastLines(out []byte, n int) []byte {
-	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return []byte(strings.Join(lines, "\n"))
 }
 
 // gracefulCancel makes a cancelled context stop the child with SIGTERM and

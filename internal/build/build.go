@@ -76,18 +76,22 @@ type Options struct {
 
 // Result describes a finished build.
 type Result struct {
-	Image         string                 `json:"image"`
-	StageImage    string                 `json:"stage_image,omitempty"`
-	Containerfile string                 `json:"containerfile"`
-	BuildLog      string                 `json:"build_log"`
-	Resolutions   []Resolution           `json:"resolutions"`
-	Profiles      *profile.AdaptedSet    `json:"-"`
-	Flagged       []profile.IndexProfile `json:"flagged"`
+	Image         string `json:"image"`
+	StageImage    string `json:"stage_image,omitempty"`
+	Containerfile string `json:"containerfile"`
+	// BuildLog is the path of build.log, "" when the push had to remove it.
+	BuildLog    string                 `json:"build_log"`
+	Resolutions []Resolution           `json:"resolutions"`
+	Profiles    *profile.AdaptedSet    `json:"-"`
+	Flagged     []profile.IndexProfile `json:"flagged"`
 	// Pushed is true once the push of Image succeeded.
 	Pushed bool `json:"pushed"`
 	// Digest is the registry digest of the pushed manifest, when the engine
 	// reported one.
 	Digest string `json:"digest,omitempty"`
+	// Notices are the remarks of the build itself, for the report only: they
+	// never enter the plan file.
+	Notices []string `json:"-"`
 }
 
 // Ref returns name:tag.
@@ -140,7 +144,7 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 		return r.res, err
 	}
 	if o.Push {
-		if err := r.push(ctx); err != nil {
+		if err := Push(ctx, o.Engine, o.Log, r.res); err != nil {
 			return r.res, err
 		}
 	}

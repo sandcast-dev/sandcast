@@ -50,6 +50,9 @@ type Fake struct {
 	Platforms map[string]string
 	// ImageLabels maps a reference to its labels.
 	ImageLabels map[string]map[string]string
+	// PushFunc answers Push calls; it may write to log. Without it Push
+	// writes one line and answers from PushErr and PushDigests.
+	PushFunc func(ref string, log io.Writer) (digest string, err error)
 	// PushDigests maps a pushed reference to the digest Push returns.
 	PushDigests map[string]string
 	// PushErr fails Push for the listed references.
@@ -256,11 +259,14 @@ func (f *Fake) Labels(ctx context.Context, ref string) (map[string]string, error
 	return out, nil
 }
 
-// Push implements Engine. It writes one line per push to log.
+// Push implements Engine.
 func (f *Fake) Push(ctx context.Context, ref string, log io.Writer) (string, error) {
 	f.record(Call{Op: "push", Args: []string{ref}})
 	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+	if f.PushFunc != nil {
+		return f.PushFunc(ref, log)
 	}
 	if log != nil {
 		_, _ = fmt.Fprintf(log, "Pushing %s\n", ref)

@@ -1,31 +1,99 @@
 package build
 
 import (
-	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
+	"github.com/rhuss/sandcast/internal/engine"
+	"github.com/rhuss/sandcast/internal/plan"
 	"github.com/rhuss/sandcast/internal/redact"
 )
 
-// push pushes the final image. Its output joins build.log after the
-// credential scan, so it passes through the same replacement first.
-func (r *run) push(ctx context.Context) error {
-	var out bytes.Buffer
-	digest, err := r.Engine.Push(ctx, r.res.Image, &out)
-	text, _ := redact.Replace(out.String())
-	if text != "" && !strings.HasSuffix(text, "\n") {
-		text += "\n"
-	}
-	r.Log.Phase(PhasePush, r.res.Image)
-	_, _ = io.WriteString(r.Log, text)
-	_ = r.Log.file.Sync()
+// Push pushes the image of res and records the outcome in res. The output of
+// the engine reaches log line by line while the push runs, redacted before
+// it is written, because the credential scan of the build outputs is over by
+// then. When the push has ended, its section of the log is checked as a
+// whole for credentials that a single line does not show.
+//
+// A log that cannot be written does not fail the push; res.Notices says so.
+func Push(ctx context.Context, eng engine.Engine, log *Log, res *Result) error {
+	log.Phase(PhasePush, res.Image)
+	start, err := log.size()
 	if err != nil {
-		msg, _ := redact.Replace(err.Error())
-		return fmt.Errorf("push %s: %s", r.res.Image, msg)
+		return fmt.Errorf("push %s: read build log: %w", res.Image, err)
 	}
-	r.res.Pushed, r.res.Digest = true, digest
-	return nil
+	secrets := redact.NewReplacer(1)
+	out := redact.NewLineWriter(secrets, log)
+	digest, pushErr := eng.Push(ctx, res.Image, out)
+	if werr := out.Close(); werr != nil {
+		res.notice("the output could not be written: " + werr.Error())
+	}
+	if pushErr == nil {
+		res.Pushed, res.Digest = true, digest
+	} else {
+		msg, _ := secrets.Replace(pushErr.Error())
+		if tail := out.Tail(); len(tail) > 0 {
+			msg += ": " + strings.Join(tail, "\n")
+		}
+		pushErr = fmt.Errorf("push %s: %s", res.Image, msg)
+	}
+
+	if err := log.redactFrom(start, secrets); err != nil {
+		if rerr := os.Remove(log.Path()); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+			return errors.Join(pushErr, fmt.Errorf("%s holds a credential of the push output and could not be removed; remove it by hand: %w", log.Path(), rerr))
+		}
+		res.BuildLog = ""
+		res.notice("the log was removed, because a credential in the push output could not be replaced: " + err.Error())
+	}
+	return pushErr
+}
+
+// notice adds a build-log notice about the push.
+func (r *Result) notice(message string) {
+	r.Notices = append(r.Notices, plan.Notice(plan.NoticeBuildLog, string(PhasePush), message))
+}
+
+// size returns the current size of the log file.
+func (l *Log) size() (int64, error) {
+	fi, err := l.file.Stat()
+	if err != nil {
+		return 0, err
+	}
+	return fi.Size(), nil
+}
+
+// redactFrom scans the log from offset start on and, on a finding, replaces
+// that part by its redacted form. The credential leaves the file before the
+// new text is written, so no reader ever sees it afterwards. An error means
+// that the part may still hold a credential.
+func (l *Log) redactFrom(start int64, secrets *redact.Replacer) error {
+	end, err := l.size()
+	if err != nil {
+		return err
+	}
+	data, err := io.ReadAll(io.NewSectionReader(l.file, start, end-start))
+	if err != nil {
+		return err
+	}
+	text, hits := secrets.Replace(string(data))
+	if len(hits) == 0 {
+		return nil
+	}
+	if len(redact.Scan(text)) > 0 {
+		return errors.New("the replaced text still looks like a credential")
+	}
+	if err := l.file.Truncate(start); err != nil {
+		return err
+	}
+	if _, err := l.file.Seek(start, io.SeekStart); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(l.file, text); err != nil {
+		return err
+	}
+	return l.file.Sync()
 }

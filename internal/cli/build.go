@@ -39,8 +39,8 @@ type buildReport struct {
 	AllowedDomains string             `json:"allowed_domains,omitempty"`
 	Verify         *verify.Report     `json:"verify,omitempty"`
 	Resolutions    []build.Resolution `json:"resolutions"`
-	// Notices repeats the plan notices, followed by runtime notices
-	// (FR-002, R-15).
+	// Notices repeats the plan notices, followed by the runtime notices and
+	// the notices of the build itself (FR-002, R-15).
 	Notices []string `json:"notices"`
 	Error   string   `json:"error,omitempty"`
 }
@@ -173,6 +173,7 @@ func buildReportOf(env pipeline.Env, planned *pipeline.Planned, built *pipeline.
 	b := built.Build
 	r.Image = b.Image
 	r.Pushed, r.Digest = b.Pushed, b.Digest
+	r.Notices = append(r.Notices, b.Notices...)
 	if ref, err := imageref.Normalize(b.Image); err == nil {
 		r.ImageRef = ref.String()
 		if planned != nil && planned.Plan != nil && planned.Plan.Target == manifest.TargetOpenShell {
@@ -185,7 +186,9 @@ func buildReportOf(env pipeline.Env, planned *pipeline.Planned, built *pipeline.
 	}
 	r.StageImage = b.StageImage
 	r.Containerfile = env.Layout.RelToRoot(b.Containerfile)
-	r.BuildLog = env.Layout.RelToRoot(b.BuildLog)
+	if b.BuildLog != "" {
+		r.BuildLog = env.Layout.RelToRoot(b.BuildLog)
+	}
 	if b.Profiles != nil {
 		r.Profiles = env.Layout.RelToRoot(strings.TrimSuffix(b.Containerfile, build.ContainerfileName) + build.ProfilesDirName)
 	}
@@ -225,7 +228,7 @@ func printBuildReport(a *App, r buildReport) {
 			"pushed", pushed,
 			"digest", orDash(r.Digest),
 			"containerfile", r.Containerfile,
-			"build log", r.BuildLog,
+			"build log", orDash(r.BuildLog),
 			"profiles", orDash(r.Profiles),
 		)
 		if r.SandboxCreate != "" {

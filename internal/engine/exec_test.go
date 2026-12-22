@@ -304,7 +304,7 @@ func TestExecPush(t *testing.T) {
 		{name: "docker push output", kind: Docker, ref: "docker.io/rhuss/demo:latest", cmd: &digestCmd{output: "latest: digest: " + dig + " size: 1234\n"}, want: dig, wantArgs: []string{"push", "docker.io/rhuss/demo:latest"}},
 		{name: "docker repo digests fallback", kind: Docker, ref: "rhuss/demo:latest", cmd: &digestCmd{output: "pushed\n", inspect: `["quay.io/x/demo@` + other + `","rhuss/demo@` + dig + `"]`}, want: dig},
 		{name: "docker no digest", kind: Docker, ref: "rhuss/demo", cmd: &digestCmd{output: "pushed\n", inspect: `[]`}, want: ""},
-		{name: "push fails", kind: Podman, ref: "quay.io/x/y", cmd: &digestCmd{fail: true, output: "Error: unauthorized: access denied\n"}, wantErr: "unauthorized"},
+		{name: "push fails", kind: Podman, ref: "quay.io/x/y", cmd: &digestCmd{fail: true, output: "Error: unauthorized: access denied\n"}, wantErr: "podman push: exit status 125"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -313,7 +313,8 @@ func TestExecPush(t *testing.T) {
 			got, err := e.Push(context.Background(), tt.ref, &log)
 			if tt.wantErr != "" {
 				require.Error(t, err)
-				assert.Contains(t, err.Error(), tt.wantErr)
+				assert.EqualError(t, err, tt.wantErr, "the output, which may hold a credential, stays out of the error")
+				assert.Equal(t, tt.cmd.output, log.String())
 				return
 			}
 			require.NoError(t, err)

@@ -33,6 +33,8 @@ const markerPrefix = "### sandcast "
 // and its report.
 type Log struct {
 	file *os.File
+	// out is file, except in tests that make writing fail.
+	out  io.Writer
 	path string
 	// name is the build directory as the markers show it.
 	name     string
@@ -53,7 +55,7 @@ func OpenLog(dir, name string, progress io.Writer) (*Log, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create build log: %w", err)
 	}
-	return &Log{file: f, path: path, name: name, progress: progress}, nil
+	return &Log{file: f, out: f, path: path, name: name, progress: progress}, nil
 }
 
 // Path returns the path of the log file.
@@ -68,7 +70,7 @@ func (l *Log) Write(p []byte) (int, error) {
 		_, _ = l.progress.Write(p)
 	}
 	l.midLine = p[len(p)-1] != '\n'
-	return l.file.Write(p)
+	return l.out.Write(p)
 }
 
 // DirPhase is Phase for a phase that works on the build directory.
