@@ -1,9 +1,14 @@
 #!/bin/sh
-# Start or stop a throwaway OpenShell v0.1.3 gateway with the podman driver
+# Start or stop a throwaway OpenShell v0.1.13 gateway with the podman driver
 # for make test-gateway (research R-19, upstream container-deployment.mdx).
 #
+# Known limitation: the default v0.1.13 image contains no compute driver, so
+# its gateway exits and "up" fails with the container log. Set
+# OPENSHELL_GATEWAY_IMAGE to an image that has openshell-driver-podman
+# (docs/pins.md, OpenShell step 11).
+#
 # Unlike the upstream recipe, XDG_STATE_HOME points into the state volume:
-# the v0.1.3 image's home (/app) is not writable and the gateway fails to
+# the v0.1.13 image's home (/app) is not writable and the gateway fails to
 # create its credential key otherwise. The container runs as its root user,
 # which rootless podman maps to the invoking user, so it can open the podman
 # socket; label separation is disabled for the socket mount.
@@ -20,7 +25,7 @@ name=sandcast-test-gateway
 volume=sandcast-test-gateway-state
 network=sandcast-test
 port=${SANDCAST_TEST_GATEWAY_PORT:-18180}
-image=${OPENSHELL_GATEWAY_IMAGE:-ghcr.io/nvidia/openshell/gateway:0.1.3}
+image=${OPENSHELL_GATEWAY_IMAGE:-quay.io/ai-openshell/gateway:0.1.13}
 endpoint=http://127.0.0.1:$port
 # The podman driver extracts the sandbox supervisor binary below
 # $XDG_DATA_HOME and asks podman to bind-mount it into each sandbox, so the
@@ -83,6 +88,11 @@ up)
   i=0
   until OPENSHELL_GATEWAY_ENDPOINT=$endpoint openshell status >/dev/null 2>&1; do
     i=$((i + 1))
+    if [ "$(podman inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != true ]; then
+      echo "gateway container exited; logs:" >&2
+      podman logs --tail 50 "$name" >&2 || true
+      exit 1
+    fi
     if [ "$i" -gt 60 ]; then
       echo "gateway did not become ready; logs:" >&2
       podman logs --tail 50 "$name" >&2 || true

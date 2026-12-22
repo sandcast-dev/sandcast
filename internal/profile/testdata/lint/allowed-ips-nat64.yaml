@@ -1,0 +1,6 @@
+id: example
+display_name: Example
+endpoints:
+  - host: api.example.com
+    port: 443
+    allowed_ips: [64:ff9b::7f00:1/128]

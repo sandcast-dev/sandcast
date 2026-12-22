@@ -130,13 +130,22 @@ type fakeOpenShell struct {
 	calls    [][]string
 	// failImport makes every "profile import" fail.
 	failImport bool
+	// version overrides the reported CLI version; failList makes "profile
+	// list" fail.
+	version  string
+	failList bool
 }
 
 func (f *fakeOpenShell) Run(_ context.Context, _ string, args []string) ([]byte, []byte, error) {
 	f.calls = append(f.calls, args)
 	switch {
 	case len(args) == 1 && args[0] == "--version":
+		if f.version != "" {
+			return []byte("openshell " + f.version), nil, nil
+		}
 		return []byte("openshell " + gateway.RequiredVersion()), nil, nil
+	case len(args) > 1 && args[1] == "list" && f.failList:
+		return nil, []byte("unknown flag"), errors.New("exit status 2")
 	case len(args) > 1 && args[1] == "list":
 		if f.existing != "" {
 			return []byte(`[{"id":"` + f.existing + `"}]`), nil, nil
@@ -153,6 +162,13 @@ func readIndex(t *testing.T, dir string) *profile.Index {
 	idx, err := profile.ReadIndex(filepath.Join(dir, IndexFile))
 	require.NoError(t, err)
 	return idx
+}
+
+func TestImportListErrorNamesAnOlderCLI(t *testing.T) {
+	gw := &fakeOpenShell{version: "0.1.3", failList: true}
+	_, err := Import(context.Background(), &gateway.Client{Runner: gw}, adaptedDir(t), ImportOptions{})
+	require.ErrorContains(t, err, "unknown flag")
+	assert.ErrorContains(t, err, "openshell 0.1.3 is older than the pinned v0.1.13")
 }
 
 func TestImportRecordsSuffixedIDsInTheBuildDirectory(t *testing.T) {

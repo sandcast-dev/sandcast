@@ -1,0 +1,6 @@
+id: example
+display_name: Example
+credentials:
+  - name: token
+    env_vars: [EXAMPLE_TOKEN]
+    required: null

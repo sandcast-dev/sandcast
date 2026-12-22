@@ -303,3 +303,13 @@ func TestProfilesImportGatewayWarning(t *testing.T) {
 	require.NoError(t, json.Unmarshal(ta.stdout.Bytes(), &rep))
 	assert.Empty(t, rep.Warnings, "a failed gateway lookup yields no warning")
 }
+
+// An openshell CLI on the pinned minor line but older than the pin imports
+// with a warning.
+func TestProfilesImportOlderCLIWarning(t *testing.T) {
+	ta := builtProject(t)
+	ta.gw.version = "0.1.3"
+	require.Equal(t, 0, ta.run("profiles", "import"), ta.stderr.String())
+	assert.Contains(t, ta.stdout.String(), "warning: openshell 0.1.3 is older than the pinned v0.1.13")
+	assert.Contains(t, ta.stdout.String(), "imported: ")
+}

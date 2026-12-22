@@ -27,7 +27,7 @@ func encodeOptions() []yaml.EncodeOption {
 }
 
 // profileObjectPaths are the schema-declared object positions where OpenShell
-// v0.1.3 rejects a null value ("null is not an object") before typed decoding.
+// v0.1.13 rejects a null value ("null is not an object") before typed decoding.
 // A '*' selects each sequence element or mapping value. Only positions sandcast
 // models with a typed schema are listed; the pass-through blocks (refresh,
 // token_grant, and the experimental files feature) are left to the gateway,
@@ -49,9 +49,23 @@ var profileObjectPaths = []string{
 	"endpoints.*.deny_rules.*.params",
 }
 
+// profileBoolPaths are the booleans where OpenShell v0.1.13 rejects an explicit
+// null; the YAML decoder here would read it as false. The mcp booleans are
+// optional upstream and accept null.
+var profileBoolPaths = []string{
+	"inference_capable",
+	"credentials.*.required",
+	"credentials.*.stable_placeholder",
+	"endpoints.*.allow_encoded_slash",
+	"endpoints.*.websocket_credential_rewrite",
+	"endpoints.*.request_body_credential_rewrite",
+	"endpoints.*.allow_uninspected_credentials",
+}
+
 // Parse decodes one provider profile document. source names the document in
 // error messages. Unknown fields, duplicate keys (both via yaml.Strict), null
-// at a schema-declared object path, and missing required fields are errors.
+// at a schema-declared object path or boolean, and missing required
+// fields are errors.
 func Parse(data []byte, source string) (*Profile, error) {
 	if err := rejectNullObjects(data); err != nil {
 		return nil, fmt.Errorf("parse provider profile %s: %w", source, err)
@@ -131,7 +145,9 @@ func isYAML(name string) bool {
 
 // rejectNullObjects mirrors reject_null_objects in
 // crates/openshell-policy-schema/src/yaml.rs: it rejects a null document and a
-// null value at any schema-declared object path (profileObjectPaths). It runs
+// null value at any schema-declared object path (profileObjectPaths). It also
+// rejects null booleans (profileBoolPaths), which upstream refuses in
+// its typed decode. It runs
 // before typed decoding so a null object fails the same way it does upstream
 // rather than silently decoding to a zero value. A syntax error is left for the
 // typed decode to report with its richer message.
@@ -140,11 +156,16 @@ func rejectNullObjects(data []byte) error {
 	if err := yaml.UnmarshalWithOptions(data, &root, yaml.UseOrderedMap()); err != nil {
 		return nil
 	}
-	if err := rejectNullAt(root, "", ""); err != nil {
+	if err := rejectNullAt(root, "", "", "an object"); err != nil {
 		return err
 	}
 	for _, p := range profileObjectPaths {
-		if err := rejectNullAt(root, p, ""); err != nil {
+		if err := rejectNullAt(root, p, "", "an object"); err != nil {
+			return err
+		}
+	}
+	for _, p := range profileBoolPaths {
+		if err := rejectNullAt(root, p, "", "a boolean"); err != nil {
 			return err
 		}
 	}
@@ -152,8 +173,9 @@ func rejectNullObjects(data []byte) error {
 }
 
 // rejectNullAt mirrors reject_null_at_path. remaining is the unconsumed object
-// path; location is the dotted/bracketed position reached so far, for messages.
-func rejectNullAt(value any, remaining, location string) error {
+// path; location is the dotted/bracketed position reached so far and want the
+// expected type, both for messages.
+func rejectNullAt(value any, remaining, location, want string) error {
 	if remaining == "" {
 		if value == nil {
 			loc := location
@@ -162,7 +184,7 @@ func rejectNullAt(value any, remaining, location string) error {
 			} else {
 				loc = boundProfilePath(loc)
 			}
-			return fmt.Errorf("%s: null is not an object", loc)
+			return fmt.Errorf("%s: null is not %s", loc, want)
 		}
 		return nil
 	}
@@ -171,19 +193,19 @@ func rejectNullAt(value any, remaining, location string) error {
 		switch v := value.(type) {
 		case yaml.MapSlice:
 			for _, item := range v {
-				if err := rejectNullAt(item.Value, rest, fmt.Sprintf("%s[%q]", location, fmt.Sprint(item.Key))); err != nil {
+				if err := rejectNullAt(item.Value, rest, fmt.Sprintf("%s[%q]", location, fmt.Sprint(item.Key)), want); err != nil {
 					return err
 				}
 			}
 		case map[string]any:
 			for _, k := range sortedKeys(v) {
-				if err := rejectNullAt(v[k], rest, fmt.Sprintf("%s[%q]", location, k)); err != nil {
+				if err := rejectNullAt(v[k], rest, fmt.Sprintf("%s[%q]", location, k), want); err != nil {
 					return err
 				}
 			}
 		case []any:
 			for i, child := range v {
-				if err := rejectNullAt(child, rest, fmt.Sprintf("%s[%d]", location, i)); err != nil {
+				if err := rejectNullAt(child, rest, fmt.Sprintf("%s[%d]", location, i), want); err != nil {
 					return err
 				}
 			}
@@ -198,7 +220,7 @@ func rejectNullAt(value any, remaining, location string) error {
 	if location != "" {
 		loc = location + "." + field
 	}
-	return rejectNullAt(child, rest, loc)
+	return rejectNullAt(child, rest, loc, want)
 }
 
 // boundProfilePath caps a path for an error message so a long or odd mapping

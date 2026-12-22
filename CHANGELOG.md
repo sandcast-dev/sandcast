@@ -5,6 +5,27 @@ Changing a pin below requires an entry in this file.
 
 ## Unreleased
 
+### Pins
+
+- OpenShell v0.1.3 (commit e1f3c82c) to v0.1.13 (commit 18fae6bd, repository `ai-openshell/openshell`). The vendored example profiles move to `profiles/upstream/v0.1.13/` and add `github-app.yaml` (18 profiles). The `make test-gateway` image moves to `quay.io/ai-openshell/gateway:0.1.13`.
+- The vendored `codex` profile now declares the request header of two credentials: `authorization` for `access_token` and `chatgpt-account-id` for `account_id`. An OpenShell v0.1.13 supervisor resolves a static credential without such a declaration only in the `Authorization` header, so rebuild the image with `sandcast build`, replace a `codex` profile imported earlier with `sandcast profiles import --update` (the import reads the profiles of the last build), and add `auth_style` and `header_name` to your own profiles whose client sends a credential in another header. The other existing profiles are unchanged or differ only in comments.
+
+### Known limitations
+
+- `make test-gateway` does not start a v0.1.13 gateway: since v0.1.13 the gateway image contains only `openshell-gateway`, and the compute drivers live in the `ai-openshell/desktop` repository, which publishes no driver binaries. The gateway container exits with "compute driver binary openshell-driver-podman not found". The import and sandbox checks last ran against v0.1.3; for v0.1.13 they need a gateway image with a podman driver, set with `OPENSHELL_GATEWAY_IMAGE`. The harness now stops as soon as the container exits, shows its log and removes what it created.
+
+### OpenShell v0.1.13 profile schema and lint
+
+- Profiles accept the credential field `stable_placeholder`, the refresh strategy `github_app_installation` and the auth style `path_subtree`.
+- New lint rules with the upstream messages: `stable_placeholder` is rejected on a credential with gateway-managed refresh (including a co-minted output), without an environment variable, or with `token_grant`; a `github_app_installation` refresh needs an environment alias, a `token_url` ending in `/app/installations/{installation_id}/access_tokens` with an allowed scheme and authority, and no `scopes`; a refresh `token_url` or `token_grant.token_endpoint` with a literal caret in its path is rejected; `websocket_credential_rewrite` is rejected on a `rest` endpoint.
+- A `null` value for a profile boolean, for example `required` or `stable_placeholder`, is rejected, as upstream does. The optional `mcp` booleans still accept it.
+- `sandcast profiles import` warns when the `openshell` CLI is on the 0.1.x line but older than the pin, because it may reject profiles that use newer schema fields, or drop those fields.
+- The always-blocked address checks for endpoint hosts and `allowed_ips` cover the NAT64 well-known prefix (`64:ff9b::/96`) in front of loopback, link-local and unspecified IPv4 addresses.
+
+### OpenShell v0.1.13 default policy
+
+- The image policy base adds `/sys/fs/cgroup` to the read-only paths, following `restrictive_default_policy()`. Validation limits and the image contract are unchanged.
+
 ### Credential detection
 
 - A value under a secret-looking key or in an `Authorization` header is no longer reported as a credential when it only names where the secret comes from: `env:NAME` and `file:PATH` (aprofile auth references) and `{env:NAME}` and `{file:PATH}` (OpenCode configuration). `NAME` must look like an environment variable (`[A-Z_][A-Z0-9_]*`) and `PATH` must start with `/` or `~/`, so a mixed-case value behind such a prefix is still reported. An upper-case value cannot be told from a variable name and is not reported. Fragments and manifest fields that carry such references can now be stored. MCP server entries still need a `${VAR}` reference or a placeholder, because nothing resolves the other forms there.

@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -12,7 +13,7 @@ import (
 )
 
 const (
-	upstreamDir = "../../profiles/upstream/v0.1.3"
+	upstreamDir = "../../profiles/upstream/v0.1.13"
 	overlayDir  = "../../profiles/overlay"
 	lintCorpus  = "testdata/lint"
 )
@@ -28,7 +29,7 @@ func loadShipped(t *testing.T) (upstream, overlay []Entry) {
 
 func TestShippedProfilesLintClean(t *testing.T) {
 	upstream, overlay := loadShipped(t)
-	require.Len(t, upstream, 17, "vendored upstream profiles")
+	require.Len(t, upstream, 18, "vendored upstream profiles")
 	require.Len(t, overlay, 5, "overlay profiles")
 
 	for _, e := range append(append([]Entry{}, upstream...), overlay...) {
@@ -68,6 +69,23 @@ var lintCases = map[string]string{
 	"access-unknown.yaml":                             "unknown access value 'read' (expected read-only, read-write, or full)",
 	"allowed-ips-blocked.yaml":                        "always-blocked allowed_ips entry '169.254.0.0/16'",
 	"allowed-ips-invalid.yaml":                        "allowed_ips entry 'not-an-ip' is not a valid IP address or CIDR",
+	"allowed-ips-nat64.yaml":                          "always-blocked allowed_ips entry '64:ff9b::7f00:1/128'",
+	"host-nat64-blocked.yaml":                         "endpoint host '64:ff9b::a9fe:a9fe' is an always-blocked address",
+	"stable-placeholder-gateway-refresh.yaml":         "stable_placeholder is incompatible with gateway-managed credential refresh",
+	"stable-placeholder-co-minted.yaml":               "stable_placeholder is incompatible with gateway-managed credential refresh",
+	"stable-placeholder-no-env.yaml":                  "stable_placeholder requires at least one environment variable",
+	"stable-placeholder-token-grant.yaml":             "stable_placeholder is incompatible with token_grant credentials",
+	"github-app-no-env.yaml":                          "github_app_installation requires at least one environment alias",
+	"github-app-token-url.yaml":                       "token_url must end with /app/installations/{installation_id}/access_tokens and contain one installation ID placeholder",
+	"github-app-scopes.yaml":                          "github_app_installation uses permissions material instead of scopes",
+	"refresh-token-url-caret.yaml":                    "URL contains a literal caret (^) in its path. Confirm the intended destination and reconfigure the URL",
+	"token-grant-endpoint-caret.yaml":                 "credentials.token_grant.token_endpoint: URL contains a literal caret (^) in its path",
+	"github-app-token-url-http.yaml":                  "token_url must use https, or http for a loopback host",
+	"github-app-token-url-userinfo.yaml":              "token_url must not include user information",
+	"auth-path-subtree-template-count.yaml":           "path_template should contain {credential} exactly once, /bot/ contains {credential} 0 times",
+	"null-stable-placeholder.yaml":                    "credentials[0].stable_placeholder: null is not a boolean",
+	"null-required.yaml":                              "credentials[0].required: null is not a boolean",
+	"rest-websocket-rewrite.yaml":                     "websocket_credential_rewrite is not supported for protocol rest; use protocol: websocket with explicit message rules",
 	"auth-bearer-no-header.yaml":                      "header_name is required for bearer auth",
 	"auth-path-no-template.yaml":                      "path_template is required for path auth",
 	"auth-path-template-count.yaml":                   "path_template should contain {credential} exactly once, /v1/{key}/resources contains {credential} 0 times",
@@ -209,7 +227,7 @@ endpoints:
       allow_all_known_mcp_methods: true
 `), "mcp-2026.yaml")
 	require.NoError(t, err)
-	assert.Empty(t, Lint(p, "mcp-2026.yaml"), "2026-07-28 is a supported MCP revision in v0.1.3")
+	assert.Empty(t, Lint(p, "mcp-2026.yaml"), "2026-07-28 is a supported MCP revision in v0.1.13")
 }
 
 func TestValidHost(t *testing.T) {
@@ -339,6 +357,16 @@ endpoints:
   - host: db.example.com
     port: 5432
     protocol: tcp
+`,
+		"credential rewrite on websocket": `
+id: example
+display_name: Example
+endpoints:
+  - host: ws.example.com
+    port: 443
+    protocol: websocket
+    access: read-write
+    websocket_credential_rewrite: true
 `,
 		"mcp with allow all": `
 id: example
@@ -538,10 +566,26 @@ func TestHostRulesHelpers(t *testing.T) {
 		"10.0.0.0/8":       false,
 		"203.0.113.0/24":   false,
 		"2001:db8::/32":    false,
+		// The NAT64 well-known prefix follows the embedded IPv4 range.
+		"64:ff9b::/96":           true,
+		"64:ff9b::7f00:0/104":    true,
+		"64:ff9b::a9fe:a9fe":     true,
+		"64:ff9b::":              true,
+		"64:ff9b::a00:0/104":     false,
+		"64:ff9b::cb00:7100/120": false,
 	} {
 		prefix, ok := parseAllowedIP(entry)
 		require.True(t, ok, entry)
 		assert.Equal(t, want, isAlwaysBlockedPrefix(prefix), entry)
+	}
+	for addr, want := range map[string]bool{
+		"64:ff9b::7f00:1":    true,
+		"64:ff9b::a9fe:a9fe": true,
+		"64:ff9b::":          true,
+		"64:ff9b::a00:5":     false,
+		"64:ff9b:1::7f00:1":  false,
+	} {
+		assert.Equal(t, want, isAlwaysBlockedAddr(netip.MustParseAddr(addr)), addr)
 	}
 	assert.True(t, isKnownMetadataHostname("Metadata.Google.Internal."))
 	assert.False(t, isKnownMetadataHostname("metadata.example.com"))

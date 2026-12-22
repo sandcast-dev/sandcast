@@ -1,0 +1,8 @@
+id: example
+display_name: Example
+credentials:
+  - name: token
+    env_vars: [EXAMPLE_TOKEN]
+    token_grant:
+      grant_type: client_credentials
+      token_endpoint: https://auth.example.com/a^b/token

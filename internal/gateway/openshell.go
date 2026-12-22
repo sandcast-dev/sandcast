@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/rhuss/sandcast/internal/component"
 	"github.com/rhuss/sandcast/internal/version"
 )
 
@@ -96,33 +97,39 @@ func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
 func RequiredVersion() string { return strings.TrimPrefix(version.OpenShellPin, "v") }
 
 // RequiredLine is the pinned major.minor line without the leading v, for
-// example "0.1" for a v0.1.3 pin.
+// example "0.1" for a v0.1.13 pin.
 func RequiredLine() string { return minorLine(version.OpenShellPin) }
 
 // CheckVersion fails unless "openshell --version" reports a release on the
-// pinned minor line, for example any 0.1.x for a v0.1.3 pin. Patch releases on
-// that line keep the vendored profile and policy contract, so they are accepted
-// without a re-pin; a different major or minor is rejected. A pre-release or
-// build suffix (0.1.3-dev.102) is treated as its base version. It runs before
-// any gateway call (R-11).
-func (c *Client) CheckVersion(ctx context.Context) error {
+// pinned minor line, for example any 0.1.x for a v0.1.13 pin; a different
+// major or minor is rejected. Patch releases on the line can still change the
+// profile schema and the default policy (v0.1.3 to v0.1.13 did), so a CLI older
+// than the pin is accepted with a warning: it may reject a profile that uses
+// newer schema fields, or drop those fields. A pre-release or build suffix
+// (0.1.3-dev.102) is treated as its base version. It runs before any gateway
+// call (R-11).
+func (c *Client) CheckVersion(ctx context.Context) (warning string, err error) {
 	r := c.Runner
 	if r == nil {
 		r = ExecRunner{}
 	}
 	out, _, err := r.Run(ctx, c.bin(), []string{"--version"})
 	if err != nil {
-		return fmt.Errorf("%w (%v): the import step requires openshell %s", ErrMissing, err, version.OpenShellPin)
+		return "", fmt.Errorf("%w (%v): the import step requires openshell %s", ErrMissing, err, version.OpenShellPin)
 	}
 	got := strings.TrimSpace(string(out))
 	if f := strings.Fields(got); len(f) > 0 {
 		got = strings.TrimPrefix(f[len(f)-1], "v")
 	}
 	if !sameMinorLine(got, version.OpenShellPin) {
-		return fmt.Errorf("%w: found %s, the import step requires an openshell %s.x release (pinned to %s)",
+		return "", fmt.Errorf("%w: found %s, the import step requires an openshell %s.x release (pinned to %s)",
 			ErrVersion, got, RequiredLine(), version.OpenShellPin)
 	}
-	return nil
+	if component.Compare(got, version.OpenShellPin) < 0 {
+		return fmt.Sprintf("openshell %s is older than the pinned %s; it may reject profiles that use newer schema fields, or drop those fields",
+			got, version.OpenShellPin), nil
+	}
+	return "", nil
 }
 
 // minorLine returns the major.minor prefix of a version string, ignoring a

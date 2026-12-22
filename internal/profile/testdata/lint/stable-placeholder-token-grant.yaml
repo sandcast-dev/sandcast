@@ -1,0 +1,9 @@
+id: example
+display_name: Example
+credentials:
+  - name: api_key
+    env_vars: [EXAMPLE_TOKEN]
+    stable_placeholder: true
+    token_grant:
+      grant_type: client_credentials
+      token_endpoint: https://auth.example.com/oauth/token

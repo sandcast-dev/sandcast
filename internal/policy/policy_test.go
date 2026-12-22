@@ -31,10 +31,10 @@ func parseDoc(t *testing.T, data []byte) document {
 
 func TestLoadDefaultsRealFile(t *testing.T) {
 	d := upstreamDefaults(t)
-	// restrictive_default_policy() at v0.1.3, crates/openshell-policy/src/lib.rs:972-995.
+	// restrictive_default_policy() at v0.1.13, crates/openshell-policy/src/lib.rs:1266-1293.
 	assert.Equal(t, &Defaults{
 		IncludeWorkdir:        true,
-		ReadOnly:              []string{"/bin", "/usr", "/lib", "/proc", "/dev/urandom", "/etc", "/var/log"},
+		ReadOnly:              []string{"/bin", "/usr", "/lib", "/proc", "/dev/urandom", "/etc", "/var/log", "/sys/fs/cgroup"},
 		ReadWrite:             []string{"/tmp", "/dev/null"},
 		LandlockCompatibility: "best_effort",
 	}, d)
@@ -91,7 +91,7 @@ func TestRenderDeterministic(t *testing.T) {
 	second, err := Render(d, in)
 	require.NoError(t, err)
 	assert.Equal(t, string(first), string(second))
-	assert.Equal(t, []string{"/bin", "/usr", "/lib", "/proc", "/dev/urandom", "/etc", "/var/log"}, d.ReadOnly,
+	assert.Equal(t, []string{"/bin", "/usr", "/lib", "/proc", "/dev/urandom", "/etc", "/var/log", "/sys/fs/cgroup"}, d.ReadOnly,
 		"Render must not modify the defaults")
 }
 
@@ -177,9 +177,9 @@ func TestRenderLimits(t *testing.T) {
 		in      Input
 		wantErr string
 	}{
-		{"at path limit", sandbox(Input{ReadOnly: paths(MaxFilesystemPaths - 9)}), ""},
-		{"too many paths", sandbox(Input{ReadOnly: paths(MaxFilesystemPaths - 8)}), "too many filesystem paths (257 > 256)"},
-		{"duplicates do not count", sandbox(Input{ReadOnly: append(paths(MaxFilesystemPaths-9), paths(10)...)}), ""},
+		{"at path limit", sandbox(Input{ReadOnly: paths(MaxFilesystemPaths - 10)}), ""},
+		{"too many paths", sandbox(Input{ReadOnly: paths(MaxFilesystemPaths - 9)}), "too many filesystem paths (257 > 256)"},
+		{"duplicates do not count", sandbox(Input{ReadOnly: append(paths(MaxFilesystemPaths-10), paths(10)...)}), ""},
 		{"relative read-only", sandbox(Input{ReadOnly: []string{"opt/tools"}}), "path must be absolute (start with '/'): opt/tools"},
 		{"relative read-write", sandbox(Input{ReadWrite: []string{"./cache"}}), "path must be absolute (start with '/'): ./cache"},
 		{"empty path", sandbox(Input{ReadOnly: []string{""}}), "path must be absolute"},

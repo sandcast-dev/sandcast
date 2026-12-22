@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/rhuss/sandcast/internal/engine"
+	"github.com/rhuss/sandcast/internal/gateway"
 	"github.com/rhuss/sandcast/internal/profile"
 )
 
@@ -210,7 +211,7 @@ func newTestApp(t *testing.T) *testApp {
 	t.Setenv("OPENSHELL_GATEWAY_ENDPOINT", "")
 	t.Setenv("SANDCAST_CACHE_DIR", t.TempDir())
 	t.Setenv("SANDCAST_CONFIG_DIR", t.TempDir())
-	ta := &testApp{eng: newScriptedEngine(), gw: &fakeGateway{version: "0.1.3"}, dir: t.TempDir(), home: t.TempDir(), stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}
+	ta := &testApp{eng: newScriptedEngine(), gw: &fakeGateway{version: gateway.RequiredVersion()}, dir: t.TempDir(), home: t.TempDir(), stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}
 	app := NewApp(ta.stdout, ta.stderr, strings.NewReader(""))
 	app.NewEngine = func(string) engine.Engine { return ta.eng }
 	app.LookPath = func(file string) (string, error) {

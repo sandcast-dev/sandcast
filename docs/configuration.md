@@ -178,7 +178,7 @@ targets:
 | `ref` | Required. Image reference. |
 | `default` | At most one entry per target type in the file. |
 | `notes` | Free text, shown in the plan as base image notes. |
-| `overmount_home` | Optional, `openshell` entries only. The `WORKDIR` sandcast writes into images built from this entry, and the path it treats as the home that the workspace volume is mounted over. Default `/sandbox`, the home of the OpenShell sandbox base images. The OpenShell podman driver mounts the workspace at the image `WORKDIR`, so another value holds there; the Kubernetes driver of OpenShell v0.1.3 always mounts at `/sandbox` regardless of the `WORKDIR`, so use another value only with the podman driver. The plan prints a notice to that effect for any value other than `/sandbox`. It must be an absolute path of letters, digits, `.`, `_` and `-` without `.` or `..` segments, and neither a well-known system directory (`/`, `/etc`, `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/var`, `/opt`, `/root`, `/boot`, `/proc`, `/sys`, `/dev`, `/run`, `/tmp`, `/home`) nor a path below one (`/usr/local`, `/var/lib/work`), because the build gives the workspace directory to the final user; a subdirectory of `/home` (a user's home directory such as `/home/dev`) is accepted. The plan records the effective value as `base_image.overmount_home`, refuses anything it would bake or declare under it, and re-provisions a base-image tool found only there (see [the home model](guides/build.md#the-home-model-and-shell-initialization)). |
+| `overmount_home` | Optional, `openshell` entries only. The `WORKDIR` sandcast writes into images built from this entry, and the path it treats as the home that the workspace volume is mounted over. Default `/sandbox`, the home of the OpenShell sandbox base images. The OpenShell podman driver mounts the workspace at the image `WORKDIR`, so another value holds there; the Kubernetes driver of OpenShell v0.1.13 always mounts at `/sandbox` regardless of the `WORKDIR`, so use another value only with the podman driver. The plan prints a notice to that effect for any value other than `/sandbox`. It must be an absolute path of letters, digits, `.`, `_` and `-` without `.` or `..` segments, and neither a well-known system directory (`/`, `/etc`, `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/var`, `/opt`, `/root`, `/boot`, `/proc`, `/sys`, `/dev`, `/run`, `/tmp`, `/home`) nor a path below one (`/usr/local`, `/var/lib/work`), because the build gives the workspace directory to the final user; a subdirectory of `/home` (a user's home directory such as `/home/dev`) is accepted. The plan records the effective value as `base_image.overmount_home`, refuses anything it would bake or declare under it, and re-provisions a base-image tool found only there (see [the home model](guides/build.md#the-home-model-and-shell-initialization)). |
 
 The user file merges over the shipped registry by entry name, per target type:
 
@@ -327,7 +327,7 @@ OpenShell provider profiles come from three tiers. A later tier overrides an ear
 
 | Order | Tier | Location | Content |
 |-------|------|----------|---------|
-| 1 | `upstream` | `profiles/upstream/v0.1.3/`, embedded | The 17 example profiles of OpenShell v0.1.3, unmodified |
+| 1 | `upstream` | `profiles/upstream/v0.1.13/`, embedded | The 18 example profiles of OpenShell v0.1.13, unmodified |
 | 2 | `overlay` | `profiles/overlay/`, embedded | `npm`, `crates-io`, `go-proxy`, `gitlab`, `claude-code-subscription` |
 | 3 | `project` | `.sandcast/profiles/` in the project | Your own profiles in the same schema |
 

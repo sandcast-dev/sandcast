@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Host, address and port rules that OpenShell v0.1.3 enforces when a sandbox
+// Host, address and port rules that OpenShell v0.1.13 enforces when a sandbox
 // policy is loaded or a connection is made, not in profile lint. A profile
 // that breaks one of them imports cleanly but fails at sandbox start or never
 // carries traffic, so sandcast reports them at lint time.
@@ -121,8 +121,18 @@ func hostWildcardShapeInvalid(host string) bool {
 // unspecified addresses, including their IPv4-mapped IPv6 forms.
 func isAlwaysBlockedAddr(addr netip.Addr) bool {
 	a := addr.Unmap()
+	// A NAT64 address reaches its embedded IPv4 address (v0.1.13). Static
+	// lint knows only the well-known prefix; network-specific prefixes are
+	// learned at runtime.
+	if a.Is6() && nat64WellKnownPrefix.Contains(a) {
+		b := a.As16()
+		return isAlwaysBlockedAddr(netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}))
+	}
 	return a.IsLoopback() || a.IsLinkLocalUnicast() || a.IsUnspecified()
 }
+
+// nat64WellKnownPrefix is the RFC 6052 well-known NAT64 prefix.
+var nat64WellKnownPrefix = netip.MustParsePrefix("64:ff9b::/96")
 
 // alwaysBlockedPrefixes are the ranges is_always_blocked_net rejects in
 // allowed_ips entries.
@@ -136,6 +146,10 @@ var alwaysBlockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("::ffff:127.0.0.0/104"),
 	netip.MustParsePrefix("::ffff:169.254.0.0/112"),
 	netip.MustParsePrefix("::ffff:0.0.0.0/128"),
+	// The IPv4 ranges behind the NAT64 well-known prefix (v0.1.13).
+	netip.MustParsePrefix("64:ff9b::7f00:0/104"),
+	netip.MustParsePrefix("64:ff9b::a9fe:0/112"),
+	netip.MustParsePrefix("64:ff9b::/128"),
 }
 
 // isAlwaysBlockedPrefix reports whether prefix overlaps an always-blocked
@@ -149,8 +163,10 @@ func isAlwaysBlockedPrefix(prefix netip.Prefix) bool {
 	return false
 }
 
-// parseAllowedIP parses an allowed_ips entry, a CIDR or a single address.
+// parseAllowedIP parses an allowed_ips entry, a CIDR or a single address,
+// with surrounding whitespace trimmed like parse_ip_net (v0.1.13).
 func parseAllowedIP(entry string) (netip.Prefix, bool) {
+	entry = strings.TrimSpace(entry)
 	if prefix, err := netip.ParsePrefix(entry); err == nil {
 		return prefix.Masked(), true
 	}

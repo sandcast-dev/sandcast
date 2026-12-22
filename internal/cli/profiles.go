@@ -16,6 +16,7 @@ import (
 	"github.com/rhuss/sandcast/internal/pipeline"
 	"github.com/rhuss/sandcast/internal/plan"
 	"github.com/rhuss/sandcast/internal/profile"
+	"github.com/rhuss/sandcast/internal/version"
 )
 
 func (a *App) profilesCommand() *cobra.Command {
@@ -45,7 +46,7 @@ func (a *App) profilesLintCommand() *cobra.Command {
 	var target string
 	cmd := &cobra.Command{
 		Use:   "lint [<file|dir>]",
-		Short: "Lint profiles with the built-in OpenShell v0.1.3 rules (default: the adapted set)",
+		Short: "Lint profiles with the built-in OpenShell " + version.OpenShellPin + " rules (default: the adapted set)",
 		Args:  args(cobra.MaximumNArgs(1)),
 		RunE: func(cmd *cobra.Command, argv []string) error {
 			path := ""
@@ -185,10 +186,11 @@ func (a *App) profilesImportCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "import",
 		Short: "Import the adapted profile set into an OpenShell gateway through the openshell CLI",
-		Long: `import checks that the openshell CLI is ` + gateway.RequiredVersion() + `, lists the profiles at the chosen
-scope, imports every adapted profile whose id does not exist yet, and reports
-existing ids instead of overwriting them. Use --update to replace existing
-profiles, --suffix for image-specific ids, or another --scope. The gateway
+		Long: `import checks that the openshell CLI is on the ` + gateway.RequiredLine() + `.x line and warns when it
+is older than ` + gateway.RequiredVersion() + `. It then lists the profiles at the
+chosen scope, imports every adapted profile whose id does not exist yet, and
+reports existing ids instead of overwriting them. Use --update to replace
+existing profiles, --suffix for image-specific ids, or another --scope. The gateway
 is the one --gateway names, else whatever the openshell CLI selects from
 OPENSHELL_GATEWAY, OPENSHELL_GATEWAY_ENDPOINT or its active gateway.`,
 		Args: args(cobra.NoArgs),
