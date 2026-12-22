@@ -197,7 +197,7 @@ func (w *walker) archive(prefix, name string, data []byte, level int) error {
 		w.problem("unsupported format " + format)
 	default:
 		if isTar(data) {
-			used, err := w.tar(prefix, data, level, false)
+			used, err := w.tar(prefix, data, level, tarMode{counted: level > 1})
 			if err != nil || end < used {
 				// A zip that ends inside the tar is one of its entries.
 				return err
@@ -295,33 +295,40 @@ func entryName(name string) string { return strings.TrimPrefix(name, "./") }
 // file.
 func (w *walker) compressed(prefix, name, format string, data []byte, level int, more bool) error {
 	content, err := w.expand(format, data, more)
-	if err != nil && !errors.Is(err, errLimit) {
+	cut := errors.Is(err, errLimit)
+	if err != nil && !cut {
 		w.problem(ReasonDamaged)
 	}
 	if isTar(content) {
-		if _, terr := w.tar(prefix, content, level, true); terr != nil {
+		mode := tarMode{counted: true, stream: prefix + tarName(name), cut: cut}
+		if _, terr := w.tar(prefix, content, level, mode); terr != nil {
 			return terr
 		}
-		if errors.Is(err, errLimit) {
-			return err
+	} else if len(content) > 0 || err == nil {
+		if cerr := w.entry(); cerr != nil {
+			return cerr
 		}
-		return nil
-	}
-	if len(content) == 0 && err != nil {
-		if errors.Is(err, errLimit) {
-			return err
+		entry := prefix + strings.TrimSuffix(strings.TrimSuffix(name, ".gz"), ".bz2")
+		if cut {
+			w.visit(entry, content)
+		} else if cerr := w.content(entry, content, level); cerr != nil {
+			return cerr
 		}
-		return nil
 	}
-	if cerr := w.entry(); cerr != nil {
-		return cerr
-	}
-	entry := prefix + strings.TrimSuffix(strings.TrimSuffix(name, ".gz"), ".bz2")
-	if errors.Is(err, errLimit) {
-		w.visit(entry, content)
+	if cut {
 		return err
 	}
-	return w.content(entry, content, level)
+	return nil
+}
+
+// tarName returns the name of the tar inside the compressed file name.
+func tarName(name string) string {
+	for _, s := range []string{".tgz", ".tbz2", ".tbz"} {
+		if base, ok := strings.CutSuffix(name, s); ok {
+			return base + ".tar"
+		}
+	}
+	return strings.TrimSuffix(strings.TrimSuffix(name, ".gz"), ".bz2")
 }
 
 // expand returns the content of a compressed stream. more says that a zip
@@ -378,22 +385,45 @@ func isTar(data []byte) bool {
 	return sum == want
 }
 
+// tarMode says where the bytes of a tar come from.
+type tarMode struct {
+	// counted is set when the bytes count towards the limits already.
+	counted bool
+	// stream names a tar from a compressed stream. Its bytes are scanned
+	// nowhere else, so the text of its headers and what the tar reader does
+	// not reach are visited too, the latter under this name.
+	stream string
+	// cut is set when the stream was cut at a limit, so that its end is no
+	// damage.
+	cut bool
+}
+
 // tar walks a tar file and returns how many bytes of data belong to it.
-// headers says that the text of the headers is visited too, because the raw
-// bytes of data are not scanned elsewhere.
-func (w *walker) tar(prefix string, data []byte, level int, headers bool) (int, error) {
+func (w *walker) tar(prefix string, data []byte, level int, mode tarMode) (int, error) {
 	src := bytes.NewReader(data)
+	// tar.Reader reads whole blocks from src, so the position is exact.
 	used := func() int { return len(data) - src.Len() }
+	// rest visits what is left of a stream from position from on.
+	rest := func(from int) {
+		if left := data[from:]; mode.stream != "" && len(bytes.Trim(left, "\x00")) > 0 {
+			w.visit(mode.stream, left)
+		}
+	}
 	for {
-		// tar.Reader reads whole blocks from src, so used is exact.
 		r := tar.NewReader(src)
+		// next is where the header that is read next begins, or the padding
+		// before it.
+		next := used()
 		for {
 			h, err := r.Next()
 			if errors.Is(err, io.EOF) {
 				break
 			}
 			if err != nil && !errors.Is(err, tar.ErrInsecurePath) {
-				w.problem(ReasonDamaged)
+				if !mode.cut {
+					w.problem(ReasonDamaged)
+				}
+				rest(next)
 				return used(), nil
 			}
 			if err := w.entry(); err != nil {
@@ -401,27 +431,42 @@ func (w *walker) tar(prefix string, data []byte, level int, headers bool) (int, 
 			}
 			w.metadata(h.Name, h.Typeflag == tar.TypeDir)
 			entry := prefix + entryName(h.Name)
-			if headers {
+			if mode.stream != "" {
 				w.visit(entry, []byte(headerText(h)))
 			}
-			if h.Typeflag == tar.TypeDir || h.Size == 0 {
-				continue
+			if h.Typeflag != tar.TypeDir && h.Size > 0 {
+				content, err := w.tarContent(r, mode)
+				if err := w.member(entry, content, err, level); err != nil {
+					return used(), err
+				}
 			}
-			content, err := w.read(r)
-			if err := w.member(entry, content, err, level); err != nil {
-				return used(), err
-			}
+			next = used()
 		}
 		// Tars that were put one behind the other hold zero blocks between.
-		rest := data[used():]
-		for len(rest) >= tarBlock && len(bytes.Trim(rest[:tarBlock], "\x00")) == 0 {
-			rest = rest[tarBlock:]
+		at := used()
+		for at+tarBlock <= len(data) && len(bytes.Trim(data[at:at+tarBlock], "\x00")) == 0 {
+			at += tarBlock
 		}
-		if !isTar(rest) {
-			return used(), nil
+		if !isTar(data[at:]) {
+			end := used()
+			rest(end)
+			return end, nil
 		}
-		_, _ = src.Seek(int64(len(data)-len(rest)), io.SeekStart)
+		_, _ = src.Seek(int64(at), io.SeekStart)
 	}
+}
+
+// tarContent reads the content of a tar entry.
+func (w *walker) tarContent(r io.Reader, mode tarMode) ([]byte, error) {
+	if !mode.counted {
+		return w.read(r)
+	}
+	content, err := io.ReadAll(r)
+	if err != nil && mode.cut {
+		// The entry at the end of the cut stream.
+		err = errLimit
+	}
+	return content, err
 }
 
 // headerText returns what a tar header can hold besides the content.

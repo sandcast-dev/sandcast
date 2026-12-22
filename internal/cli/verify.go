@@ -113,7 +113,7 @@ func printVerify(a *App, r *verify.Report) {
 	}
 	tb := newTable(a.Stdout, "COMPONENT", "RESULT", "VERSION", "OUTPUT")
 	for _, res := range image {
-		tb.row(res.ComponentKey, verifyResult(res), orDash(res.Version), firstLine(res.Output))
+		tb.rowOutput(firstLine(res.Output), res.ComponentKey, verifyResult(res), orDash(res.Version))
 	}
 	_ = tb.flush()
 	if len(session) > 0 {
@@ -121,7 +121,7 @@ func printVerify(a *App, r *verify.Report) {
 		tb = newTable(a.Stdout, "CHECK", "CONDITION", "RESULT", "OUTPUT")
 		var notes []string
 		for _, res := range session {
-			tb.row(res.ComponentKey, res.Condition, verifyResult(res), firstLine(res.Output))
+			tb.rowOutput(firstLine(res.Output), res.ComponentKey, res.Condition, verifyResult(res))
 			// A note repeats for each session condition; it is printed
 			// once per component.
 			component := res.ComponentKey

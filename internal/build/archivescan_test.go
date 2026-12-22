@@ -101,6 +101,30 @@ func TestRedactPassFindsCredentialsInArchives(t *testing.T) {
 	require.ErrorContains(t, err, "a.zip (line 1): github-token")
 }
 
+// The raw bytes of an archive repeat what a stored entry holds, but another
+// credential of the same kind there is a finding of its own.
+func TestRedactPassTellsCredentialsApart(t *testing.T) {
+	other := "ghp_" + strings.Repeat("Y", 36)
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for _, method := range []uint16{zip.Store, zip.Deflate} {
+		e, err := w.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("%d.txt", method), Method: method})
+		require.NoError(t, err)
+		_, err = e.Write([]byte("t " + plantedToken + "\n"))
+		require.NoError(t, err)
+	}
+	require.NoError(t, w.SetComment("by "+other))
+	require.NoError(t, w.Close())
+	dir := t.TempDir()
+	writeFile(t, dir, "a.zip", buf.Bytes())
+	_, err := RedactPass(dir)
+	var se *SecretError
+	require.ErrorAs(t, err, &se)
+	require.Len(t, se.Findings, 3, "%v", se.Findings)
+	assert.Regexp(t, `^a\.zip \(line \d+\): github-token ghp_\*\*\*$`, se.Findings[0])
+	assert.Equal(t, []string{"a.zip!/0.txt (line 1): github-token ghp_***", "a.zip!/8.txt (line 1): github-token ghp_***"}, se.Findings[1:])
+}
+
 func TestRedactPassEscapesNamesInFindings(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "a.zip", zipBytes(t, "x\x1b[2J\ny.txt", strings.Repeat("a", 100)+" "+plantedToken+"\n"))

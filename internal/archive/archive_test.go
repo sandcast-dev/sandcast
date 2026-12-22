@@ -180,6 +180,24 @@ func TestWalkLimits(t *testing.T) {
 	_, reasons = walked("x.zip", zipOf(t, file{"n.gz", string(gzipOf(t, bytes.Repeat([]byte("x"), 500)))}), small)
 	assert.Equal(t, []string{"over the limit of 100 bytes of expanded content"}, reasons)
 
+	// In a compressed tar the content counts once, and what was read before
+	// the limit is visited, although the stream was cut there.
+	roomy := Limits{Entries: 10, Bytes: 10000, Levels: 3}
+	files := []file{{"config.env", "needle\n"}, {"big", strings.Repeat("x", 6000)}, {"tail", "last\n"}}
+	got, reasons := walked("x.tar.gz", gzipOf(t, tarOf(t, files...)), roomy)
+	assert.Empty(t, reasons)
+	assert.Contains(t, got["tail"], "last\n")
+	files[1].content = strings.Repeat("x", 20000)
+	got, reasons = walked("x.tar.gz", gzipOf(t, tarOf(t, files...)), roomy)
+	assert.Equal(t, []string{"over the limit of 10000 bytes of expanded content"}, reasons, "the cut is no damage")
+	assert.Contains(t, got["config.env"], "needle\n")
+	assert.Contains(t, got["big"], strings.Repeat("x", 5000), "the part of the entry before the cut")
+	_, reasons = walked("x.tar.gz", gzipOf(t, tarOf(t, file{"n.gz", string(gzipOf(t, noise(20000)))})), roomy)
+	assert.Equal(t, []string{"over the limit of 10000 bytes of expanded content"}, reasons, "a nested archive that was cut is no damage either")
+	// A nested tar was counted as an entry of the archive around it.
+	_, reasons = walked("x.zip", zipOf(t, file{"n.tar", string(tarOf(t, file{"big", strings.Repeat("x", 6000)}))}), roomy)
+	assert.Empty(t, reasons)
+
 	// The limit of one scan is shared by its archives.
 	total := int64(70)
 	visit := func(string, []byte) {}
@@ -237,6 +255,26 @@ func TestWalkProblems(t *testing.T) {
 	}
 }
 
+// Data of a compressed tar that the tar reader does not reach shows nowhere
+// else, so it is visited under the name of the tar.
+func TestWalkRestOfACompressedTar(t *testing.T) {
+	behind := append(tarOf(t, file{"a.txt", "a\n"}), "needle behind the tar\n"...)
+	for name, entry := range map[string]string{"x.tar.gz": "x.tar", "x.tgz": "x.tar", "x": "x"} {
+		got, reasons := walked(name, gzipOf(t, behind), DefaultLimits)
+		assert.Empty(t, reasons, name)
+		assert.Contains(t, got[entry], "needle behind the tar", name)
+	}
+	three := tarOf(t, file{"a.txt", "a\n"}, file{"b.txt", "b\n"}, file{"c.txt", "needle in the third\n"})
+	copy(three[1024:1124], bytes.Repeat([]byte("\xff"), 100)) // the header of b.txt
+	got, reasons := walked("x.tar.gz", gzipOf(t, three), DefaultLimits)
+	assert.Equal(t, []string{"damaged"}, reasons)
+	assert.Contains(t, got["a.txt"], "a\n")
+	assert.Contains(t, got["x.tar"], "needle in the third")
+	// An uncompressed tar is scanned as a file.
+	got, _ = walked("x.tar", behind, DefaultLimits)
+	assert.NotContains(t, got, "x.tar")
+}
+
 func TestWalkPlainFiles(t *testing.T) {
 	end := "PK\x05\x06" + strings.Repeat("\x01", 18)
 	for name, data := range map[string]string{
@@ -268,6 +306,17 @@ func TestWalkZipAtTheEndOfATar(t *testing.T) {
 	got, _ = walked("x.tar", append(tarOf(t, file{"b.txt", "b"}), tarOf(t, file{"a.zip", string(zipOf(t, file{"in.txt", "needle\n"}))})...), DefaultLimits)
 	assert.Contains(t, got, "a.zip!/in.txt")
 	assert.NotContains(t, got, "in.txt", "also in the second of two tars")
+}
+
+// noise returns n bytes that do not compress.
+func noise(n int) []byte {
+	out := make([]byte, n)
+	x := uint32(1)
+	for i := range out {
+		x = x*1664525 + 1013904223
+		out[i] = byte(x >> 24)
+	}
+	return out
 }
 
 func rechecksum(block []byte) {

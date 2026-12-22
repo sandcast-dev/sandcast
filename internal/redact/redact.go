@@ -225,7 +225,7 @@ var patterns = []pattern{
 	{
 		// HTTP Basic credentials: base64 of user:password.
 		kind:    KindBasicAuth,
-		need:    []string{"basic"},
+		need:    []string{"basic", "ba\u017fic"}, // (?i) folds the long s too
 		fold:    true,
 		re:      regexp.MustCompile(`(?i)\bbasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})`),
 		excerpt: fixedPrefix("Basic "),

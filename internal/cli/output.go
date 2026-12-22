@@ -34,12 +34,19 @@ func newTable(w io.Writer, header ...string) *table {
 	return t
 }
 
-// row adds a row. Cells hold facts of base images and output of checks, so
-// control characters are escaped, line ends too; only tabs stay.
-func (t *table) row(cols ...string) {
-	cells := make([]string, len(cols))
+// row adds a row. Cells hold facts of base images, so control characters are
+// escaped, tabs and line ends too.
+func (t *table) row(cols ...string) { t.rowOutput("", cols...) }
+
+// rowOutput is row with check output as the last cell, "" for none. The
+// caller has escaped it, so its tabs stay.
+func (t *table) rowOutput(output string, cols ...string) {
+	cells := make([]string, len(cols), len(cols)+1)
 	for i, c := range cols {
-		cells[i] = strings.ReplaceAll(safetext.EscapeLines(c), "\n", `\x0a`)
+		cells[i] = safetext.Escape(c)
+	}
+	if output != "" {
+		cells = append(cells, output)
 	}
 	_, _ = fmt.Fprintln(t.tw, strings.Join(cells, "\t"))
 }

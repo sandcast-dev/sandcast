@@ -21,7 +21,7 @@ func evilImage(ta *testApp) {
 	run := ta.eng.run
 	ta.eng.RunFunc = func(spec engine.RunSpec) ([]byte, []byte, error) {
 		out, stderr, err := run(spec)
-		text := strings.ReplaceAll(string(out), `"name":"Ubuntu"`, `"name":"Ubu\u001b[2Jntu"`)
+		text := strings.ReplaceAll(string(out), `"name":"Ubuntu"`, `"name":"Ubu\u001b[2J\tn\r\ntu"`)
 		if strings.Contains(spec.Script, "os-release") {
 			text += `{"type":"path","dirs":["/sandbox/\u001b[31mbin","/usr/bin"]}` + "\n" +
 				`{"type":"env","vars":[{"name":"EVIL","value":"/sandbox/\u202egnp"}]}` + "\n"
@@ -61,7 +61,7 @@ func TestOutputEscapesControlCharacters(t *testing.T) {
 	assert.Equal(t, p.Notices, js.Notices)
 
 	require.Equal(t, 0, ta.run("probe"))
-	assert.Contains(t, ta.stdout.String(), `Ubu\x1b[2Jntu`)
+	assert.Contains(t, ta.stdout.String(), `Ubu\x1b[2J\x09n\x0d\x0atu`, "a fact is one line without tabs")
 	assertNoControls(t, ta.stdout.String()+ta.stderr.String(), "probe")
 
 	require.Equal(t, 0, ta.run("build", "--verify"), ta.stderr.String())
@@ -89,14 +89,14 @@ func TestBuildAndVerifyEscapeOutput(t *testing.T) {
 
 	ta = newTestApp(t)
 	ta.project(t)
-	ta.eng.present["git"] = "git version 2.43.0 MARK"
+	ta.eng.present["git"] = "git version\t2.43.0 MARK"
 	run := ta.eng.run
 	ta.eng.RunFunc = func(spec engine.RunSpec) ([]byte, []byte, error) {
 		out, stderr, err := run(spec)
 		return []byte(strings.ReplaceAll(string(out), "MARK", `\u001b[2J\u202e`)), stderr, err
 	}
 	require.Equal(t, 0, ta.run("build", "--verify"), ta.stderr.String())
-	assert.Contains(t, ta.stdout.String(), `git version 2.43.0 \x1b[2J\u202e`)
+	assert.Regexp(t, `git version *2\.43\.0 \\x1b\[2J\\u202e`, ta.stdout.String(), "a tab in check output stays one")
 	assertNoControls(t, ta.stdout.String(), "verify")
 }
 

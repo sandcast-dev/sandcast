@@ -822,7 +822,7 @@ func TestPatternLiterals(t *testing.T) {
 	for _, text := range []string{
 		fakeAnthropic, fakeOpenAI, fakeGitHub, strings.Replace(fakeGitHub, "ghp_", "gho_", 1), strings.Replace(fakeGitHub, "ghp_", "ghu_", 1),
 		strings.Replace(fakeGitHub, "ghp_", "ghs_", 1), strings.Replace(fakeGitHub, "ghp_", "ghr_", 1), fakeGitHubPAT, fakeGitLab, fakeAWS,
-		strings.Replace(fakeAWS, "AKIA", "ASIA", 1), "BeArEr " + fakeBearer, "bAsIc dXNlcjpwYXNzd29yZA==", "COOKIE: session=" + fakeBearer, "Set-Cookie: " + fakeBearer,
+		strings.Replace(fakeAWS, "AKIA", "ASIA", 1), "BeArEr " + fakeBearer, "bAsIc dXNlcjpwYXNzd29yZA==", "ba\u017fic dXNlcjpwYXNzd29yZA==", "COOKIE: session=" + fakeBearer, "Set-Cookie: " + fakeBearer,
 		"Proxy-Authorization: token " + fakeBearer, "HTTPS://user:hunter2x@host", fakePEM, "-----BEGIN PGP PRIVATE KEY BLOCK-----\nx\n-----END PGP PRIVATE KEY BLOCK-----",
 		"AIza" + strings.Repeat("x", 35), fakeSlack, "xapp-" + strings.Repeat("1a", 8), fakeStripe, "rk_" + "test_" + strings.Repeat("x1", 12), fakeNPM, fakeHF, fakeNotion,
 		"ntn_" + strings.Repeat("x1", 21), fakeJWT, "AGE-SECRET-KEY-1" + strings.Repeat("Q", 58),

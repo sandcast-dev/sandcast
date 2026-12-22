@@ -113,14 +113,38 @@ func RedactPass(dir string, skip ...string) ([]ArchiveProblem, error) {
 	return problems, nil
 }
 
+// scanned is what the scan found in a file or in an entry of an archive.
+type scanned struct {
+	finding
+	// ids are the placeholders of all secrets in the content.
+	ids []string
+}
+
 // scanFile scans the raw bytes of a file, which cover the names and comments
 // of an archive, and then the entries of an archive with the same rules.
 // total is what the scan may still expand.
 func scanFile(name string, data []byte, total *int64) ([]finding, []string) {
-	var found []finding
+	var found []scanned
+	secrets := redact.NewReplacer(1)
 	add := func(entry, name string, content []byte) {
-		for _, h := range scanContent(name, content) {
-			found = append(found, finding{Hit: h, entry: entry})
+		hits := scanContent(name, content)
+		if len(hits) == 0 {
+			return
+		}
+		// The same secret gets the same placeholder in every part.
+		_, same := secrets.Replace(string(content))
+		ids := make([]string, 0, len(same))
+		for _, h := range same {
+			ids = append(ids, h.Placeholder)
+		}
+		if len(same) == len(hits) {
+			for i := range hits {
+				found = append(found, scanned{finding{Hit: hits[i], entry: entry}, ids[i : i+1]})
+			}
+			return
+		}
+		for _, h := range hits {
+			found = append(found, scanned{finding{Hit: h, entry: entry}, ids})
 		}
 	}
 	add("", name, data)
@@ -129,12 +153,19 @@ func scanFile(name string, data []byte, total *int64) ([]finding, []string) {
 	})
 	// An entry that is stored without compression shows in the raw bytes of
 	// its archive as well; the finding that names the entry is enough.
-	return slices.DeleteFunc(slices.Clone(found), func(f finding) bool {
-		return slices.ContainsFunc(found, func(o finding) bool {
+	repeated := func(f scanned) bool {
+		return slices.ContainsFunc(found, func(o scanned) bool {
 			inside := o.entry != "" && f.entry == "" || f.entry != "" && strings.HasPrefix(o.entry, f.entry+archive.Separator)
-			return inside && o.Kind == f.Kind && o.Excerpt == f.Excerpt
+			return inside && o.Kind == f.Kind && o.Excerpt == f.Excerpt && slices.Contains(o.ids, f.ids[0])
 		})
-	}), reasons
+	}
+	var out []finding
+	for _, f := range found {
+		if len(f.ids) != 1 || !repeated(f) {
+			out = append(out, f.finding)
+		}
+	}
+	return out, reasons
 }
 
 // scanContent scans YAML by its values and any other content as text.

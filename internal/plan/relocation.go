@@ -10,6 +10,7 @@ import (
 	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/probe"
 	"github.com/rhuss/sandcast/internal/redact"
+	"github.com/rhuss/sandcast/internal/safetext"
 	"github.com/rhuss/sandcast/internal/shell"
 )
 
@@ -402,11 +403,11 @@ func checkOvermountGuard(p *Plan, overmount string, policyPaths []string) error 
 		}
 		if UnderOvermount(overmount, path.Clean(e.Value)) {
 			return fmt.Errorf("image env %s=%s points under the overmount home %s, so a shell or tool would read its configuration from the mounted workspace; remove it from the component or harness",
-				e.Name, e.Value, overmount)
+				e.Name, safetext.Escape(e.Value), overmount)
 		}
 		if !shell.SafeAbsPath(e.Value) {
 			return fmt.Errorf("image env %s=%s is not a plain absolute path; the shell expands it at run time, so it could name a file in the mounted workspace; use an absolute path outside the overmount home %s in the component or harness",
-				e.Name, e.Value, overmount)
+				e.Name, safetext.Escape(e.Value), overmount)
 		}
 	}
 	return nil
