@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,7 +25,7 @@ import (
 func testRun(t *testing.T, eng engine.Engine) *run {
 	t.Helper()
 	o := testOptions(t, eng)
-	return &run{Options: o, stage: "localhost/demo:sandcast-stage-test", res: &Result{
+	return &run{Options: o, redactor: newRedactor(), stage: "localhost/demo:sandcast-stage-test", res: &Result{
 		Image:         o.Ref(),
 		Containerfile: filepath.Join(o.Dir, ContainerfileName),
 		BuildLog:      o.Log.Path(),
@@ -51,10 +53,10 @@ func TestStepScanContextLeavesOutEarlierOutputs(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
 		require.NoError(t, os.WriteFile(p, secret, 0o644))
 	}
-	require.NoError(t, r.scanContext())
+	require.NoError(t, r.scanContext(context.Background()))
 	require.NoError(t, os.WriteFile(filepath.Join(r.Dir, "notes.txt"), secret, 0o644))
 	var se *SecretError
-	require.ErrorAs(t, r.scanContext(), &se)
+	require.ErrorAs(t, r.scanContext(context.Background()), &se)
 	require.Len(t, se.Findings, 1)
 	assert.Contains(t, se.Findings[0], "notes.txt (line 1)")
 }
@@ -113,4 +115,39 @@ func TestStepCleanupStageNotesFailures(t *testing.T) {
 	r.cleanupStage(context.Background())
 	assert.Equal(t, r.stage, r.res.StageImage, "the tag that still exists is reported")
 	assert.Contains(t, readLog(t, r.Log), "warning: could not tag "+r.stage)
+}
+
+// An interrupt that arrives when pass 2 has just ended is no success: the
+// image was not scanned, so its tag goes, and so does the stage, whose tag
+// no later build knows.
+func TestRunInterruptedAfterPass2(t *testing.T) {
+	eng := fakeEngine()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	builds := 0
+	eng.BuildFunc = func(engine.BuildSpec) error {
+		if builds++; builds == 2 {
+			cancel()
+		}
+		return nil
+	}
+	o := testOptions(t, eng)
+	_, err := Run(ctx, o)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.ErrorContains(t, err, "localhost/demo:latest was removed because it was not scanned for credentials to the end")
+	assert.Empty(t, eng.ImageNames())
+	o.Log.Finish(ctx, err)
+	assert.True(t, strings.HasSuffix(readLog(t, o.Log), "### sandcast done: interrupted in scan outputs\n"))
+}
+
+// An interrupt during the context scan ends the build in that phase.
+func TestRunInterruptedInTheContextScan(t *testing.T) {
+	eng := fakeEngine()
+	o := testOptions(t, eng)
+	require.NoError(t, syscall.Mkfifo(filepath.Join(o.Dir, "endless"), 0o644))
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := Run(ctx, o)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Zero(t, eng.CountOp("build"))
 }

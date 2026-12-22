@@ -38,22 +38,26 @@ func (r *run) buildFinal(ctx context.Context, labelJSON string) error {
 }
 
 // scanOutputs scans the whole build directory with the engine output in
-// build.log. It never leaves an image that failed the scan under the release
-// tag, nor a kept stage image, which holds the same content.
+// build.log. It never leaves an image that failed the scan, or whose scan was
+// interrupted, under the release tag, nor a kept stage image, which holds the same content.
 func (r *run) scanOutputs(ctx context.Context) error {
 	if err := r.Log.file.Sync(); err != nil {
 		return err
 	}
-	err := r.scan(LockFileName, verify.FileName)
+	err := r.scan(ctx, LockFileName, verify.FileName)
 	if err == nil {
 		return nil
+	}
+	why := "failed the credential scan"
+	if ctx.Err() != nil {
+		why = "was not scanned for credentials to the end"
 	}
 	cleanup, cancel := cleanupContext(ctx)
 	defer cancel()
 	if rerr := r.Engine.RemoveImage(cleanup, r.res.Image); rerr != nil {
-		err = errors.Join(err, fmt.Errorf("could not remove %s, which failed the credential scan; remove it before pushing: %w", r.res.Image, rerr))
+		err = errors.Join(err, fmt.Errorf("could not remove %s, which %s; remove it before pushing: %w", r.res.Image, why, rerr))
 	} else {
-		err = fmt.Errorf("%w\n%s was removed because it failed the credential scan", err, r.res.Image)
+		err = fmt.Errorf("%w\n%s was removed because it %s", err, r.res.Image, why)
 	}
 	if r.res.StageImage != "" {
 		if rerr := r.Engine.RemoveImage(cleanup, r.res.StageImage); rerr != nil {

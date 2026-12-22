@@ -49,8 +49,11 @@ func (r *run) keepDebugImage(ctx context.Context, cause error) error {
 
 // cleanupStage removes the stage tag after pass 2, or renames it with
 // KeepStage, and removes the debug image of an earlier failed build, which
-// is stale now. A failure is only noted in the log.
+// is stale now. It does so after an interrupt too, because no later build
+// knows the tag of this stage. A failure is only noted in the log.
 func (r *run) cleanupStage(ctx context.Context) {
+	ctx, cancel := cleanupContext(ctx)
+	defer cancel()
 	if r.KeepStage {
 		r.res.StageImage = r.stage
 		kept := r.Image + ":" + StageTag

@@ -1,6 +1,7 @@
 package build
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,10 +14,11 @@ import (
 	"github.com/rhuss/sandcast/internal/verify"
 )
 
-// scan runs RedactPass on the build directory and reports the archives that
-// it could not scan completely, each once per build.
-func (r *run) scan(skip ...string) error {
-	problems, err := RedactPass(r.Dir, skip...)
+// scan runs the credential scan on the build directory and reports the archives that
+// it could not scan completely, each once per build. Files that did not
+// change since the scan before are not examined again.
+func (r *run) scan(ctx context.Context, skip ...string) error {
+	problems, err := r.redactor.pass(ctx, r.Dir, skip...)
 	for _, p := range problems {
 		n := p.Notice()
 		if slices.Contains(r.res.Notices, n) {
@@ -42,8 +44,8 @@ func (r *run) prepareContext() error {
 
 // scanContext scans the build context before anything reaches an image
 // (SC-009); outputs of an earlier run are scanned after this build.
-func (r *run) scanContext() error {
-	return r.scan(LockFileName, BuildLogName, ProfilesDirName, verify.FileName, FinalContainerfileName)
+func (r *run) scanContext(ctx context.Context) error {
+	return r.scan(ctx, LockFileName, BuildLogName, ProfilesDirName, verify.FileName, FinalContainerfileName)
 }
 
 // writeContext writes the Containerfile, the curated shell configuration,

@@ -11,7 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -86,7 +88,7 @@ func TestRedactPassFindsCredentialsInArchives(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeFile(t, dir, tt.file, tt.data)
-			problems, err := RedactPass(dir)
+			problems, err := RedactPass(context.Background(), dir)
 			var se *SecretError
 			require.ErrorAs(t, err, &se)
 			assert.Equal(t, []string{tt.want}, se.Findings, "one finding, not another one for the raw bytes")
@@ -97,7 +99,7 @@ func TestRedactPassFindsCredentialsInArchives(t *testing.T) {
 	// Names and comments are covered by the raw bytes.
 	dir := t.TempDir()
 	writeFile(t, dir, "a.zip", zipBytes(t, "backup-of-"+plantedToken, "x"))
-	_, err := RedactPass(dir)
+	_, err := RedactPass(context.Background(), dir)
 	require.ErrorContains(t, err, "a.zip (line 1): github-token")
 }
 
@@ -117,7 +119,7 @@ func TestRedactPassTellsCredentialsApart(t *testing.T) {
 	require.NoError(t, w.Close())
 	dir := t.TempDir()
 	writeFile(t, dir, "a.zip", buf.Bytes())
-	_, err := RedactPass(dir)
+	_, err := RedactPass(context.Background(), dir)
 	var se *SecretError
 	require.ErrorAs(t, err, &se)
 	require.Len(t, se.Findings, 3, "%v", se.Findings)
@@ -128,7 +130,7 @@ func TestRedactPassTellsCredentialsApart(t *testing.T) {
 func TestRedactPassEscapesNamesInFindings(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "a.zip", zipBytes(t, "x\x1b[2J\ny.txt", strings.Repeat("a", 100)+" "+plantedToken+"\n"))
-	_, err := RedactPass(dir)
+	_, err := RedactPass(context.Background(), dir)
 	var se *SecretError
 	require.ErrorAs(t, err, &se)
 	assert.Equal(t, []string{`a.zip!/x\x1b[2J\x0ay.txt (line 1): github-token ghp_***`}, se.Findings)
@@ -140,7 +142,7 @@ func TestRedactPassReportsUnscannedArchives(t *testing.T) {
 	writeFile(t, dir, "harness/b.zip", append([]byte("PK\x03\x04"), "cut"...))
 	writeFile(t, dir, "c.zip", zipBytes(t, "repo/.git/objects/pack/p.pack", "x"))
 	writeFile(t, dir, "clean.zip", zipBytes(t, "n.txt", "nothing\n"))
-	problems, err := RedactPass(dir)
+	problems, err := RedactPass(context.Background(), dir)
 	require.NoError(t, err)
 	assert.Equal(t, []ArchiveProblem{
 		{Path: "c.zip", Reason: "contains version control metadata"},
@@ -202,8 +204,72 @@ func BenchmarkRedactPassArchives(b *testing.B) {
 		writeFile(b, dir, fmt.Sprintf("harness/%d.tar.gz", i), gzipBytes(b, tarBytes(b, "doc.md", text.String())))
 	}
 	for b.Loop() {
-		if _, err := RedactPass(dir); err != nil {
+		if _, err := RedactPass(context.Background(), dir); err != nil {
 			b.Fatal(err)
 		}
 	}
+}
+
+// One budget covers all archives of a scan (FR-009), and a file that did not
+// change since the scan before costs nothing.
+func TestRedactorSharesTheBudgetAndRemembersFiles(t *testing.T) {
+	dir := t.TempDir()
+	text := strings.Repeat("some text\n", 60)
+	writeFile(t, dir, "1.zip", zipBytes(t, "a.txt", text))
+	writeFile(t, dir, "2.zip", zipBytes(t, "a.txt", text))
+	r := newRedactor()
+	assert.Equal(t, int64(2<<30), r.budget)
+	r.budget = 1000
+	problems, err := r.pass(context.Background(), dir)
+	require.NoError(t, err)
+	want := []ArchiveProblem{{Path: "2.zip", Reason: "over the limit of 2 GiB of expanded content in one scan"}}
+	assert.Equal(t, want, problems)
+
+	r.budget = 0
+	problems, err = r.pass(context.Background(), dir)
+	require.NoError(t, err)
+	assert.Equal(t, want, problems, "no archive is expanded again")
+	writeFile(t, dir, "1.zip", zipBytes(t, "a.txt", "use "+plantedToken+"\n"))
+	r.budget = 1000
+	for range 2 {
+		_, err = r.pass(context.Background(), dir)
+		assert.ErrorContains(t, err, "1.zip!/a.txt (line 1): github-token", "a changed file is scanned, and one with a finding every time")
+	}
+}
+
+// An interrupt does not wait for the file that is scanned at the moment.
+// Reading a pipe that nobody writes to never ends.
+func TestRedactPassStopsWhenInterrupted(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "endless"), 0o644))
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := RedactPass(ctx, dir)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+// The time of a scan must not grow with the square of the findings, and a
+// deeply nested document must not stall it.
+func TestRedactPassTime(t *testing.T) {
+	dir := t.TempDir()
+	const n = 60000
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "password=Abcdef%08d\n", i)
+	}
+	writeFile(t, dir, "a.txt.gz", gzipBytes(t, []byte(b.String())))
+	start := time.Now()
+	_, err := RedactPass(context.Background(), dir)
+	var se *SecretError
+	require.ErrorAs(t, err, &se)
+	assert.Len(t, se.Findings, n)
+
+	dir = t.TempDir()
+	writeFile(t, dir, "deep.yaml", []byte(strings.Repeat("[", 60000)+strings.Repeat("]", 60000)))
+	writeFile(t, dir, "list.yaml", []byte(strings.Repeat("- ", 60000)+"x\n"))
+	writeFile(t, dir, "long.yaml", []byte(strings.Repeat("key: value\n", 200000)+"api_token: "+plantedToken+"\n"))
+	_, err = RedactPass(context.Background(), dir)
+	require.ErrorAs(t, err, &se)
+	assert.Equal(t, []string{"long.yaml (line 200001): github-token ghp_***"}, se.Findings)
+	assert.Less(t, time.Since(start), 20*time.Second)
 }

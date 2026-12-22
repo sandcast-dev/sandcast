@@ -149,7 +149,7 @@ func ExportFromImage(ctx context.Context, eng engine.Engine, image, platform, di
 	}
 	// A profile set read from an arbitrary image is checked before anything
 	// is written into the build directory.
-	if _, err := build.RedactPass(raw); err != nil {
+	if _, err := build.RedactPass(ctx, raw); err != nil {
 		return nil, fmt.Errorf("profiles in image %s (%s), nothing written: %w", image, build.ProfilesPath, err)
 	}
 	idx, err := profile.ReadIndex(filepath.Join(raw, IndexFile))
@@ -302,7 +302,7 @@ func Import(ctx context.Context, gw *gateway.Client, dir string, o ImportOptions
 	}
 	// Nothing with a credential is sent to a shared gateway, whatever
 	// happened to the files after the build.
-	if _, err := build.RedactPass(staging); err != nil {
+	if _, err := build.RedactPass(ctx, staging); err != nil {
 		return nil, fmt.Errorf("adapted profile set %s (files named by their import ids), nothing imported: %w", dir, err)
 	}
 	if err := os.Remove(filepath.Join(staging, IndexFile)); err != nil {

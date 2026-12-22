@@ -292,8 +292,9 @@ type match struct {
 func Scan(text string) []Hit {
 	ms := findMatches(text)
 	hits := make([]Hit, 0, len(ms))
+	lines := lineCounter{text: text}
 	for _, m := range ms {
-		hits = append(hits, Hit{Kind: m.kind, Line: lineAt(text, m.start), Excerpt: m.excerpt})
+		hits = append(hits, Hit{Kind: m.kind, Line: lines.line(m.start), Excerpt: m.excerpt})
 	}
 	return hits
 }
@@ -339,12 +340,13 @@ func (r *Replacer) Replace(text string) (string, []Hit) {
 	var b strings.Builder
 	hits := make([]Hit, 0, len(ms))
 	prev := 0
+	lines := lineCounter{text: text}
 	for _, m := range ms {
 		ph := r.placeholder(text[m.start:m.end])
 		b.WriteString(text[prev:m.start])
 		b.WriteString(ph)
 		prev = m.end
-		hits = append(hits, Hit{Kind: m.kind, Line: lineAt(text, m.start), Excerpt: m.excerpt, Placeholder: ph})
+		hits = append(hits, Hit{Kind: m.kind, Line: lines.line(m.start), Excerpt: m.excerpt, Placeholder: ph})
 	}
 	b.WriteString(text[prev:])
 	return b.String(), hits
@@ -405,11 +407,17 @@ func ScanYAML(doc []byte) ([]Hit, error) {
 	for _, d := range file.Docs {
 		walkYAML(d.Body, "", "", &hits)
 	}
+	type place struct {
+		line int
+		kind string
+	}
+	covered := map[place]bool{}
+	for _, h := range hits {
+		covered[place{h.Line, h.Kind}] = true
+	}
 	for _, th := range Scan(string(doc)) {
-		covered := slices.ContainsFunc(hits, func(h Hit) bool {
-			return h.Line == th.Line && h.Kind == th.Kind
-		})
-		if !covered {
+		if at := (place{th.Line, th.Kind}); !covered[at] {
+			covered[at] = true
 			hits = append(hits, th)
 		}
 	}
@@ -454,11 +462,12 @@ func walkYAML(node ast.Node, path, key string, hits *[]Hit) {
 // itself when it sits under a secret-looking key.
 func scanScalar(value string, line int, path, key string, hits *[]Hit) {
 	ms := findMatches(value)
+	lines := lineCounter{text: value}
 	for _, m := range ms {
 		*hits = append(*hits, Hit{
 			Kind:    m.kind,
 			Path:    path,
-			Line:    line + strings.Count(value[:m.start], "\n"),
+			Line:    line + lines.line(m.start) - 1,
 			Excerpt: m.excerpt,
 		})
 	}
@@ -501,16 +510,13 @@ func joinPath(path, key string) string {
 
 // findMatches returns non-overlapping matches sorted by position.
 func findMatches(text string) []match {
-	var out []match
-	overlaps := func(s, e int) bool {
-		return slices.ContainsFunc(out, func(m match) bool { return s < m.end && m.start < e })
-	}
+	var found matchSet
 	// addCallSecrets reports the secret arguments of a call that is itself
 	// accepted as a value.
 	addCallSecrets := func(kind, excerpt string, start int) {
 		for _, lit := range callSecrets(text, start) {
-			if !overlaps(lit[0], lit[1]) {
-				out = append(out, match{kind: kind, start: lit[0], end: lit[1], excerpt: excerpt})
+			if !found.overlaps(lit[0], lit[1]) {
+				found.add(match{kind: kind, start: lit[0], end: lit[1], excerpt: excerpt})
 			}
 		}
 	}
@@ -521,7 +527,7 @@ func findMatches(text string) []match {
 		}
 		for _, idx := range p.re.FindAllStringSubmatchIndex(text, -1) {
 			s, e := idx[2], idx[3]
-			if s < 0 || overlaps(s, e) {
+			if s < 0 || found.overlaps(s, e) {
 				continue
 			}
 			if p.valid != nil && !p.valid(text, s, e) {
@@ -530,8 +536,9 @@ func findMatches(text string) []match {
 				}
 				continue
 			}
-			out = append(out, match{kind: p.kind, start: s, end: e, excerpt: p.excerpt(text[s:e])})
+			found.add(match{kind: p.kind, start: s, end: e, excerpt: p.excerpt(text[s:e])})
 		}
+		found.endPass()
 	}
 	// A pair whose key is not a secret resumes the search right after its
 	// separator, so that https://host/?access_token=... is still examined.
@@ -576,7 +583,7 @@ func findMatches(text string) []match {
 			sep = ": "
 		}
 		excerpt := key + sep + mask
-		if !secretPairWith(named, key, item) || overlaps(s, e) {
+		if !secretPairWith(named, key, item) || found.overlaps(s, e) {
 			if named(key) {
 				addCallSecrets(KindKeyValue, excerpt, s)
 			}
@@ -584,10 +591,10 @@ func findMatches(text string) []match {
 			continue
 		}
 		pos = e
-		out = append(out, match{kind: KindKeyValue, start: s, end: e, excerpt: excerpt})
+		found.add(match{kind: KindKeyValue, start: s, end: e, excerpt: excerpt})
 	}
-	slices.SortFunc(out, func(a, b match) int { return a.start - b.start })
-	return out
+	found.endPass()
+	return found.done
 }
 
 // secretSuffixes mark a word of a name as naming a credential.
@@ -822,10 +829,6 @@ func splitWords(key string) []string {
 	}
 	flush()
 	return words
-}
-
-func lineAt(text string, offset int) int {
-	return 1 + strings.Count(text[:offset], "\n")
 }
 
 func hasDigit(s string) bool {

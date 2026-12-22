@@ -107,6 +107,8 @@ type run struct {
 	res *Result
 	// stage is the per-invocation tag of the pass-1 image.
 	stage string
+	// redactor runs the credential scans.
+	redactor *redactor
 }
 
 // Run executes the steps of a build in order: it writes and scans the build
@@ -119,7 +121,7 @@ type run struct {
 // and is never retried. The caller holds the build lock of Dir (LockTarget)
 // for the whole call; Run does not lock.
 func Run(ctx context.Context, o Options) (*Result, error) {
-	r := &run{Options: o, res: &Result{
+	r := &run{Options: o, redactor: newRedactor(), res: &Result{
 		Image:         o.Ref(),
 		Containerfile: filepath.Join(o.Dir, ContainerfileName),
 		BuildLog:      o.Log.Path(),
@@ -127,7 +129,7 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 	if err := r.prepareContext(); err != nil {
 		return nil, err
 	}
-	if err := r.scanContext(); err != nil {
+	if err := r.scanContext(ctx); err != nil {
 		return r.res, err
 	}
 	if err := r.buildStage(ctx); err != nil {

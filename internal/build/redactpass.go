@@ -1,8 +1,11 @@
 package build
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -66,11 +69,55 @@ func (f finding) text(file string) string {
 // build.log) and fails with a SecretError that names the file and key path
 // of every hit (R-18). It looks into archives and returns, sorted, those it
 // could not scan completely, also next to a SecretError. Entries named in
-// skip (top-level files or directories) are not scanned.
-func RedactPass(dir string, skip ...string) ([]ArchiveProblem, error) {
+// skip (top-level files or directories) are not scanned. When ctx is
+// cancelled, it returns the error of ctx at once.
+func RedactPass(ctx context.Context, dir string, skip ...string) ([]ArchiveProblem, error) {
+	return newRedactor().pass(ctx, dir, skip...)
+}
+
+// redactor runs the scans of one build. It remembers the files without a
+// finding, so a later scan reads a file that did not change, but does not
+// expand and examine it again.
+type redactor struct {
+	// clean holds the reasons of archive.Walk per file, by a hash of its
+	// path and content.
+	clean map[[sha256.Size]byte][]string
+	// budget is the size of the expanded content of one scan.
+	budget int64
+}
+
+func newRedactor() *redactor {
+	return &redactor{clean: map[[sha256.Size]byte][]string{}, budget: archive.MaxTotal}
+}
+
+// pass is RedactPass. The scan of one large file cannot be interrupted, so
+// pass does not wait for it when ctx is cancelled: the scan only reads, and
+// it ends at the next file or archive entry. The redactor must not be used
+// again then.
+func (r *redactor) pass(ctx context.Context, dir string, skip ...string) ([]ArchiveProblem, error) {
+	type result struct {
+		problems []ArchiveProblem
+		err      error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		problems, err := r.scan(ctx, dir, skip...)
+		ch <- result{problems, err}
+	}()
+	select {
+	case <-ctx.Done():
+	case res := <-ch:
+		if ctx.Err() == nil {
+			return res.problems, res.err
+		}
+	}
+	return nil, fmt.Errorf("redaction pass: %w", ctx.Err())
+}
+
+func (r *redactor) scan(ctx context.Context, dir string, skip ...string) ([]ArchiveProblem, error) {
 	var findings []string
 	var problems []ArchiveProblem
-	total := int64(archive.MaxTotal)
+	total := r.budget
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, fmt.Errorf("redaction pass: %w", err)
@@ -78,6 +125,9 @@ func RedactPass(dir string, skip ...string) ([]ArchiveProblem, error) {
 	defer func() { _ = root.Close() }()
 	fsys := root.FS()
 	err = fs.WalkDir(fsys, ".", func(rel string, d fs.DirEntry, err error) error {
+		if err == nil {
+			err = ctx.Err()
+		}
 		if err != nil {
 			return err
 		}
@@ -95,12 +145,23 @@ func RedactPass(dir string, skip ...string) ([]ArchiveProblem, error) {
 		if err != nil {
 			return err
 		}
-		found, reasons := scanFile(rel, data, &total)
-		for _, f := range found {
-			findings = append(findings, f.text(rel))
+		h := sha256.New()
+		_, _ = io.WriteString(h, rel+"\x00")
+		_, _ = h.Write(data)
+		key := [sha256.Size]byte(h.Sum(nil))
+		reasons, known := r.clean[key]
+		if !known {
+			var found []finding
+			found, reasons = scanFile(ctx, rel, data, &total)
+			for _, f := range found {
+				findings = append(findings, f.text(rel))
+			}
+			if len(found) == 0 && ctx.Err() == nil {
+				r.clean[key] = reasons
+			}
 		}
-		for _, r := range reasons {
-			problems = append(problems, ArchiveProblem{Path: rel, Reason: r})
+		for _, why := range reasons {
+			problems = append(problems, ArchiveProblem{Path: rel, Reason: why})
 		}
 		return nil
 	})
@@ -124,7 +185,7 @@ type scanned struct {
 // scanFile scans the raw bytes of a file, which cover the names and comments
 // of an archive, and then the entries of an archive with the same rules.
 // total is what the scan may still expand.
-func scanFile(name string, data []byte, total *int64) ([]finding, []string) {
+func scanFile(ctx context.Context, name string, data []byte, total *int64) ([]finding, []string) {
 	var found []scanned
 	secrets := redact.NewReplacer(1)
 	add := func(entry, name string, content []byte) {
@@ -149,32 +210,63 @@ func scanFile(name string, data []byte, total *int64) ([]finding, []string) {
 		}
 	}
 	add("", name, data)
-	reasons := archive.Walk(context.Background(), name, data, archive.DefaultLimits, total, func(entry string, content []byte) {
+	reasons := archive.Walk(ctx, name, data, archive.DefaultLimits, total, func(entry string, content []byte) {
 		add(entry, entry, content)
 	})
 	// An entry that is stored without compression shows in the raw bytes of
 	// its archive as well; the finding that names the entry is enough.
-	repeated := func(f scanned) bool {
-		return slices.ContainsFunc(found, func(o scanned) bool {
-			inside := o.entry != "" && f.entry == "" || f.entry != "" && strings.HasPrefix(o.entry, f.entry+archive.Separator)
-			return inside && o.Kind == f.Kind && o.Excerpt == f.Excerpt && slices.Contains(o.ids, f.ids[0])
-		})
+	type place struct{ entry, kind, excerpt, id string }
+	inside := map[place]bool{}
+	for _, f := range found {
+		// Every archive around the entry, the outermost one with the name "".
+		for around := f.entry; around != ""; {
+			around = around[:max(0, strings.LastIndex(around, archive.Separator))]
+			for _, id := range f.ids {
+				inside[place{around, f.Kind, f.Excerpt, id}] = true
+			}
+		}
 	}
 	var out []finding
 	for _, f := range found {
-		if len(f.ids) != 1 || !repeated(f) {
+		if len(f.ids) != 1 || !inside[place{f.entry, f.Kind, f.Excerpt, f.ids[0]}] {
 			out = append(out, f.finding)
 		}
 	}
 	return out, reasons
 }
 
+// The YAML parser takes a time that grows with the square of the size and of
+// the nesting depth of a document. Above these limits, which are far beyond
+// any configuration file, YAML is scanned as text.
+const (
+	maxYAMLSize  = 1 << 20
+	maxYAMLDepth = 500
+)
+
 // scanContent scans YAML by its values and any other content as text.
 func scanContent(name string, data []byte) []redact.Hit {
-	if ext := path.Ext(name); ext == ".yaml" || ext == ".yml" {
+	if ext := path.Ext(name); (ext == ".yaml" || ext == ".yml") && len(data) <= maxYAMLSize && !deepYAML(data) {
 		if hits, err := redact.ScanYAML(data); err == nil {
 			return hits
 		}
 	}
 	return redact.Scan(string(data))
+}
+
+// deepYAML reports whether data nests brackets or list markers more than
+// maxYAMLDepth deep. Brackets inside of strings count as well, which at worst
+// makes sandcast scan the document as text.
+func deepYAML(data []byte) bool {
+	depth := 0
+	for _, c := range data {
+		switch c {
+		case '[', '{':
+			if depth++; depth > maxYAMLDepth {
+				return true
+			}
+		case ']', '}':
+			depth = max(0, depth-1)
+		}
+	}
+	return bytes.Contains(data, bytes.Repeat([]byte("- "), maxYAMLDepth))
 }

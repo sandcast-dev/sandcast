@@ -31,6 +31,8 @@ Changing a pin below requires an entry in this file.
 
 - Every credential scan of the build directory looks inside zip, tar, gzip and bzip2 files, recognized by content, up to three levels deep. A credential in an archive now fails the build, and the finding names the archive, the entry and the line.
 - An archive that cannot be checked completely (encrypted, damaged, xz, zstd, 7z or rar, above 10,000 entries or 256 MiB of expanded content, with data outside its entries, or with version control metadata) is copied unchanged and reported with the new notice kind `unscanned-archive`, on stderr before pass 1 and in the build report.
+- The credential scan stops at once on Ctrl-C, no longer examines unchanged files again before pass 2 and after it, and its time no longer grows with the square of the number of findings. YAML files above 1 MiB or nested more than 500 levels deep are scanned as text.
+- An interrupt after pass 2 is recorded as an interrupt and no longer as a success. The image, which was not scanned to the end, and the stage image are removed.
 
 ### Platform and printed text
 

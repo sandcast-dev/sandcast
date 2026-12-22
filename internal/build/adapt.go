@@ -52,7 +52,7 @@ func (r *run) adaptProfiles(ctx context.Context) (string, error) {
 	// The adapted profiles and the AfterResolve outputs go into the image in
 	// pass 2; check them first. build.log is checked after the build.
 	// verify.yaml never enters the image and is checked when written.
-	if err := r.scan(LockFileName, BuildLogName, verify.FileName); err != nil {
+	if err := r.scan(ctx, LockFileName, BuildLogName, verify.FileName); err != nil {
 		return "", err
 	}
 	return set.LabelJSON()
