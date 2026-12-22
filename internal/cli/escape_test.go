@@ -13,6 +13,7 @@ import (
 
 	"github.com/rhuss/sandcast/internal/engine"
 	"github.com/rhuss/sandcast/internal/plan"
+	"github.com/rhuss/sandcast/internal/verify"
 )
 
 // evilImage makes the base image report an escape sequence in its name, in a
@@ -105,4 +106,12 @@ func TestFirstLine(t *testing.T) {
 	assert.Equal(t, "one", firstLine("one\r\ntwo"))
 	assert.Equal(t, `a\x1b`, firstLine("a\x1b\nb"))
 	assert.Equal(t, strings.Repeat("x", 56)+"...", firstLine(strings.Repeat("x", 56)+"\u00e9 and more"), "a character is not cut in half")
+}
+
+// A note comes from the output of a check in the image.
+func TestPrintVerifyEscapesNotes(t *testing.T) {
+	ta := newTestApp(t)
+	printVerify(ta.App, &verify.Report{Results: []verify.Result{{ComponentKey: "session.path.git", Condition: "login", OK: true, Notes: []string{"not checked: \x1b[2Jgit"}}}})
+	assert.Contains(t, ta.stdout.String(), `note: git: not checked: \x1b[2Jgit`)
+	assertNoControls(t, ta.stdout.String(), "verify")
 }

@@ -161,7 +161,8 @@ func (a *App) printLogTail(path string, n int) {
 }
 
 // buildReportOf assembles the report: plan notices first, then the runtime
-// notices (engine host and gateway), then the docker-hub notice of a push.
+// notices (engine host and gateway), then the notices of the build itself,
+// then the docker-hub notice of a push.
 func buildReportOf(env pipeline.Env, planned *pipeline.Planned, built *pipeline.Built, runtime []string) buildReport {
 	r := buildReport{Flagged: []string{}, Resolutions: []build.Resolution{}, Notices: []string{}}
 	if planned != nil && planned.Plan != nil {

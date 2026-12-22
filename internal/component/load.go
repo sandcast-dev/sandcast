@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/goccy/go-yaml"
+
 	"github.com/rhuss/sandcast/internal/binname"
 )
 

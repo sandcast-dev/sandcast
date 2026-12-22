@@ -564,3 +564,18 @@ func TestPrintVerifyNotes(t *testing.T) {
 	out := ta.stdout.String()
 	assert.Equal(t, 1, strings.Count(out, "note: nftables: "+note+"\n"), out)
 }
+
+// The notices of the build itself reach stderr and both forms of the report.
+func TestBuildReportNamesUnscannedArchives(t *testing.T) {
+	ta := newTestApp(t)
+	ta.project(t)
+	ta.write(t, ".sandcast/build/openshell/x.tar.xz", "\xfd7zXZ\x00rest")
+	const want = "unscanned-archive: x.tar.xz: unsupported format xz; its content was not checked for credentials"
+	require.Equal(t, 0, ta.run("build", "--json"), ta.stderr.String())
+	assert.Contains(t, ta.stderr.String(), "notice: "+want+"\n")
+	var rep buildReport
+	require.NoError(t, json.Unmarshal(ta.stdout.Bytes(), &rep))
+	assert.Contains(t, rep.Notices, want)
+	require.Equal(t, 0, ta.run("build"), ta.stderr.String())
+	assert.Contains(t, ta.stdout.String(), "notice: "+want+"\n")
+}

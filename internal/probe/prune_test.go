@@ -183,3 +183,16 @@ func TestProbePrunes(t *testing.T) {
 	assert.False(t, run("1.25").ContainerStarted, "the entry of the first project is still there")
 	assert.False(t, run("1.24").ContainerStarted)
 }
+
+// Another sandcast may be about to write to an empty check directory.
+func TestPruneKeepsAFreshEmptyCheckDirectory(t *testing.T) {
+	c := &Cache{Dir: t.TempDir()}
+	dir := filepath.Join(c.root(), checksDirName, pruneEntry(1))
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	require.NoError(t, os.Chtimes(dir, pruneNow, pruneNow))
+	c.prune(pruneNow)
+	assert.DirExists(t, dir)
+	require.NoError(t, os.Chtimes(dir, pruneNow.Add(-31*day), pruneNow.Add(-31*day)))
+	c.prune(pruneNow)
+	assert.NoDirExists(t, dir)
+}

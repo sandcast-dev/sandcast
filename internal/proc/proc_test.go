@@ -7,8 +7,10 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -133,8 +135,10 @@ func TestOnlyProcStartsCommands(t *testing.T) {
 			return err
 		}
 		banned := map[string][]string{}
+		usesProc := false
 		for _, imp := range f.Imports {
 			p, _ := strconv.Unquote(imp.Path.Value)
+			usesProc = usesProc || strings.HasSuffix(p, "/internal/proc")
 			if names, ok := forbidden[p]; ok {
 				name := filepath.Base(p)
 				if imp.Name != nil {
@@ -144,6 +148,13 @@ func TestOnlyProcStartsCommands(t *testing.T) {
 			}
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
+			// The methods of exec.Cmd would start it without the parent
+			// death signal. Only Run of this package takes an argument.
+			if call, ok := n.(*ast.CallExpr); ok && usesProc && len(call.Args) == 0 {
+				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && slices.Contains([]string{"Run", "Start", "Output", "CombinedOutput"}, sel.Sel.Name) {
+					t.Errorf("%s: .%s(): run a command with proc.Run", fset.Position(sel.Pos()), sel.Sel.Name)
+				}
+			}
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok {
 				return true
@@ -161,4 +172,15 @@ func TestOnlyProcStartsCommands(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Greater(t, files, 50, "the whole module is checked")
+}
+
+// The engine, mise and openshell need the whole time to clean up (FR-011).
+func TestGracePeriods(t *testing.T) {
+	assert.Equal(t, 15*time.Second, Grace)
+	for file, want := range map[string]string{"engine/exec.go": "proc.Grace,", "mise/lockcmd.go": "proc.Grace,", "gateway/openshell.go": "proc.Grace,"} {
+		data, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(file)))
+		require.NoError(t, err)
+		assert.Contains(t, string(data), want, file)
+		assert.NotContains(t, string(data), "proc.GraceShort", file)
+	}
 }

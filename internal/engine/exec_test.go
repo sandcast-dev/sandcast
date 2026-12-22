@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -350,4 +351,39 @@ func TestExecHostArch(t *testing.T) {
 	assert.Error(t, err)
 	_, err = (&Exec{Bin: Podman, Kind: Podman, Cmd: &recordCmd{err: errors.New("cannot connect")}}).HostArch(context.Background())
 	assert.Error(t, err)
+}
+
+// ackWriter creates the file ack as soon as it has seen the first line.
+type ackWriter struct {
+	ack string
+	b   strings.Builder
+}
+
+func (w *ackWriter) Write(p []byte) (int, error) {
+	w.b.Write(p)
+	if strings.Contains(w.b.String(), "Copying blob 1\n") {
+		_ = os.WriteFile(w.ack, nil, 0o600)
+	}
+	return len(p), nil
+}
+
+// TestExecPushStreams pushes with a real process that waits until its first
+// line has arrived: the output must not be held back until the end, and
+// stderr counts (spec 004 FR-004).
+func TestExecPushStreams(t *testing.T) {
+	for _, kind := range []string{Podman, Docker} {
+		dir := t.TempDir()
+		ack, bin := filepath.Join(dir, "ack"), filepath.Join(dir, "engine")
+		require.NoError(t, os.WriteFile(bin, []byte(`#!/bin/sh
+[ "$1" = push ] || exit 0
+echo 'Copying blob 1' >&2
+i=0
+while [ ! -e '`+ack+`' ]; do i=$((i+1)); [ $i -lt 200 ] || exit 9; sleep 0.05; done
+echo done
+`), 0o755))
+		w := &ackWriter{ack: ack}
+		_, err := (&Exec{Bin: bin, Kind: kind}).Push(context.Background(), "quay.io/x/y:1", w)
+		assert.NoError(t, err, kind)
+		assert.Equal(t, "Copying blob 1\ndone\n", w.b.String(), kind)
+	}
 }

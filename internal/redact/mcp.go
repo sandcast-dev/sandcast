@@ -81,8 +81,8 @@ type MCPEntry struct {
 }
 
 // Server replaces every credential in s in place, including the elements of
-// Command and Env, and returns what it replaced. It covers credential shapes in the url, the command arguments
-// and the env values, and additionally treats as credentials, whatever their
+// Command and Env, and returns what it replaced. It covers credential shapes
+// in the url, the command arguments and the env values, and additionally treats as credentials, whatever their
 // length: env values under secret-looking keys, URL query values under
 // secret-looking parameter names, URL passwords, credential-like URL path
 // segments, and command arguments that follow or are assigned to a

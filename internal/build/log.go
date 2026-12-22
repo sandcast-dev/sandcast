@@ -46,9 +46,10 @@ type Log struct {
 }
 
 // OpenLog starts build.log in dir anew. The caller holds the build lock of
-// dir. name is how the markers call dir. progress, which may be nil, gets everything the log gets; its errors
-// are ignored. The file is truncated in place, so a symlink there is refused
-// rather than followed: the output must never land outside dir.
+// dir. name is how the markers call dir. progress, which may be nil, gets
+// everything the log gets; its errors are ignored. The file is truncated in
+// place, so a symlink there is refused rather than followed: the output must
+// never land outside dir.
 func OpenLog(dir, name string, progress io.Writer) (*Log, error) {
 	path := filepath.Join(dir, BuildLogName)
 	f, err := openNoFollow(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
