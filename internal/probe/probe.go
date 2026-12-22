@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rhuss/sandcast/internal/binname"
 	"github.com/rhuss/sandcast/internal/engine"
 )
 
@@ -195,7 +196,7 @@ func normalize(reqs []Request) ([]Request, error) {
 			return nil, fmt.Errorf("probe: component %s has no check command", r.Key)
 		case strings.ContainsRune(r.Command, 0):
 			return nil, fmt.Errorf("probe: check of component %s contains a NUL byte", r.Key)
-		case slices.ContainsFunc(r.Bins, func(b string) bool { return strings.ContainsAny(b, " \t\n\x00") }):
+		case slices.ContainsFunc(r.Bins, func(b string) bool { return !binname.Valid(b) }):
 			return nil, fmt.Errorf("probe: component %s has an invalid binary name in %q", r.Key, r.Bins)
 		case !hashPattern.MatchString(r.Hash):
 			return nil, fmt.Errorf("probe: component %s has an invalid check hash %q", r.Key, r.Hash)

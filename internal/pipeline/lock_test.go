@@ -28,7 +28,7 @@ func lockEnv(t *testing.T) (Env, *Planned, *engine.Fake) {
 	eng := &engine.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) { return nil, nil, nil }}
 	env := Env{
 		Layout:   fsutil.Layout{Root: root},
-		Manifest: manifest.Skeleton("demo", "x", manifest.TargetOpenShell),
+		Manifest: manifest.Skeleton("demo", "x", manifest.TargetOpenShell, manifest.SkeletonOptions{}),
 		Engine:   eng,
 	}
 	p := &plan.Plan{

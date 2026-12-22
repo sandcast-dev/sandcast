@@ -439,6 +439,7 @@ func TestProbeRequestValidation(t *testing.T) {
 		{name: "bin with a space", reqs: []Request{{Key: "x", Bins: []string{"py thon"}, Command: "true", Hash: good.Hash}}, err: "invalid binary name"},
 		{name: "bin with a tab", reqs: []Request{{Key: "x", Bins: []string{"x", "a\tb"}, Command: "true", Hash: good.Hash}}, err: "invalid binary name"},
 		{name: "bin with a newline", reqs: []Request{{Key: "x", Bins: []string{"a\nb"}, Command: "true", Hash: good.Hash}}, err: "invalid binary name"},
+		{name: "bin with a path", reqs: []Request{{Key: "x", Bins: []string{"x", "../x"}, Command: "true", Hash: good.Hash}}, err: "invalid binary name"},
 		{name: "bin with a nul byte", reqs: []Request{{Key: "x", Bins: []string{"a\x00b"}, Command: "true", Hash: good.Hash}}, err: "invalid binary name"},
 	}
 	for _, tt := range tests {

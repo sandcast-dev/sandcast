@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/goccy/go-yaml"
+	"github.com/rhuss/sandcast/internal/binname"
 )
 
 // ErrEndpointsForbidden marks a component that carries network endpoints;
@@ -26,10 +27,6 @@ var (
 	// tools by name on the host, so a path would let a repository-supplied
 	// component execute a file from the checkout.
 	hostToolPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
-	// binPattern is the binary name pattern of contracts/manifest-component.md,
-	// the same as manifest's, so a manifest entry promoted to a recipe keeps
-	// its binaries valid.
-	binPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]+$`)
 	// The patterns below keep declarative fields declarative (FR-013): their
 	// values are rendered into Containerfile instructions and RUN lines, so
 	// they must not carry line breaks or shell syntax.
@@ -97,13 +94,6 @@ func Parse(data []byte, source string, tier Tier) (*Component, error) {
 	return &c, nil
 }
 
-// validBinName reports whether b is a bare command name that a component
-// may list as a binary. The probe passes the binaries as one
-// space-separated list, and verify runs command -v on each.
-func validBinName(b string) bool {
-	return binPattern.MatchString(b) && b != "." && b != ".."
-}
-
 // Validate checks the component against the schema rules.
 func (c *Component) Validate() error {
 	var problems []string
@@ -117,7 +107,7 @@ func (c *Component) Validate() error {
 	}
 	checkBins := func(field string, bins []string) {
 		for _, b := range bins {
-			if !validBinName(b) {
+			if !binname.Valid(b) {
 				add("%s: %q must be a bare command name", field, b)
 			}
 		}
