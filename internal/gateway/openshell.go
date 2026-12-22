@@ -10,10 +10,9 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
-	"syscall"
-	"time"
 
 	"github.com/rhuss/sandcast/internal/component"
+	"github.com/rhuss/sandcast/internal/proc"
 	"github.com/rhuss/sandcast/internal/version"
 )
 
@@ -37,17 +36,16 @@ type Runner interface {
 	Run(ctx context.Context, bin string, args []string) (stdout, stderr []byte, err error)
 }
 
-// ExecRunner runs commands with os/exec.
+// ExecRunner runs commands on the host (internal/proc).
 type ExecRunner struct{}
 
 // Run implements Runner.
 func (ExecRunner) Run(ctx context.Context, bin string, args []string) ([]byte, []byte, error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
-	gracefulCancel(cmd)
+	cmd := proc.Command(ctx, proc.Grace, bin, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err := proc.Run(cmd)
 	return stdout.Bytes(), stderr.Bytes(), err
 }
 
@@ -279,12 +277,4 @@ func (c *Client) Update(ctx context.Context, id, file, scope, workspace string) 
 	args := append([]string{"profile", "update", id, "--file", file}, scopeArgs(scope, workspace)...)
 	_, err := c.run(ctx, args...)
 	return err
-}
-
-// gracefulCancel makes a cancelled context stop the child with SIGTERM and
-// wait up to 15 seconds before killing it, so podman can remove its build
-// containers and openshell can finish a request.
-func gracefulCancel(cmd *exec.Cmd) {
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 15 * time.Second
 }

@@ -5,9 +5,10 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
+
+	"github.com/rhuss/sandcast/internal/proc"
 )
 
 // Git runs git commands in a directory on the host (R-18). Discovery uses
@@ -18,7 +19,7 @@ type Git interface {
 	Run(ctx context.Context, dir string, args ...string) (string, error)
 }
 
-// ExecGit runs the git executable through os/exec.
+// ExecGit runs the git executable (internal/proc).
 type ExecGit struct {
 	// Bin is the git binary; defaults to git.
 	Bin string
@@ -60,11 +61,11 @@ func (g ExecGit) Run(ctx context.Context, dir string, args ...string) (string, e
 	if bin == "" {
 		bin = "git"
 	}
-	cmd := exec.CommandContext(ctx, bin, gitArgs(dir, args)...)
+	cmd := proc.Command(ctx, proc.GraceShort, bin, gitArgs(dir, args)...)
 	cmd.Env = gitEnv()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := proc.Run(cmd); err != nil {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return strings.TrimSpace(stdout.String()), nil

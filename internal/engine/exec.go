@@ -15,10 +15,9 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
-	"syscall"
-	"time"
 
 	"github.com/rhuss/sandcast/internal/imageref"
+	"github.com/rhuss/sandcast/internal/proc"
 )
 
 // Commander runs one engine command. The default implementation uses
@@ -29,33 +28,22 @@ type Commander interface {
 	Command(ctx context.Context, bin string, args []string, out io.Writer) (stdout, stderr []byte, err error)
 }
 
-// OSCommander runs commands with os/exec.
+// OSCommander runs commands on the host (internal/proc).
 type OSCommander struct{}
 
 // Command implements Commander.
 func (OSCommander) Command(ctx context.Context, bin string, args []string, out io.Writer) ([]byte, []byte, error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
-	gracefulCancel(cmd)
+	cmd := proc.Command(ctx, proc.Grace, bin, args...)
 	if out != nil {
 		cmd.Stdout = out
 		cmd.Stderr = out
-		return nil, nil, runCommand(cmd)
+		return nil, nil, proc.Run(cmd)
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := runCommand(cmd)
+	err := proc.Run(cmd)
 	return stdout.Bytes(), stderr.Bytes(), err
-}
-
-// runCommand runs cmd. A command that succeeded but left a process behind
-// that keeps its output open is a success: os/exec reports ErrWaitDelay then
-// once it has waited for the output for cmd.WaitDelay.
-func runCommand(cmd *exec.Cmd) error {
-	if err := cmd.Run(); !errors.Is(err, exec.ErrWaitDelay) {
-		return err
-	}
-	return nil
 }
 
 // Exec drives podman or docker through their command-line interface.
@@ -447,14 +435,6 @@ func repoDigestFor(ref string, inspect []byte) string {
 		}
 	}
 	return ""
-}
-
-// gracefulCancel makes a cancelled context stop the child with SIGTERM and
-// wait up to 15 seconds before killing it, so podman can remove its build
-// containers and openshell can finish a request.
-func gracefulCancel(cmd *exec.Cmd) {
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 15 * time.Second
 }
 
 var _ Engine = (*Exec)(nil)
