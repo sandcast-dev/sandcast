@@ -49,6 +49,10 @@ func TestForceable(t *testing.T) {
 		{"/run/secrets/token", false},
 		{"~/.config/token", false},
 		{"https://example.com", false},
+		{"env:GITHUB_TOKEN", true},
+		{"{env:GITHUB_TOKEN}", true},
+		{"file:~/.config/token", true},
+		{"{file:/run/secrets/token}", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.value, func(t *testing.T) {

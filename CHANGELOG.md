@@ -5,6 +5,11 @@ Changing a pin below requires an entry in this file.
 
 ## Unreleased
 
+### Credential detection
+
+- A value under a secret-looking key or in an `Authorization` header is no longer reported as a credential when it only names where the secret comes from: `env:NAME` and `file:PATH` (aprofile auth references) and `{env:NAME}` and `{file:PATH}` (OpenCode configuration). `NAME` must look like an environment variable (`[A-Z_][A-Z0-9_]*`) and `PATH` must start with `/` or `~/`, so a mixed-case value behind such a prefix is still reported. An upper-case value cannot be told from a variable name and is not reported. Fragments and manifest fields that carry such references can now be stored. MCP server entries still need a `${VAR}` reference or a placeholder, because nothing resolves the other forms there.
+- A function call in code (a lowercase, optionally dotted name and unquoted arguments without digits, as in `os.environ.get(` or `base64(email:token)`) is no longer reported, neither under a secret-looking key nor in an `Authorization` header, including after `Bearer`. Values such as `xk9(fT3)...` are still reported. A random-looking argument of such a call or of the calls chained to it, or a random-looking string after `or`, `||` or `??`, such as the fallback in `os.environ.get("TOKEN", "...")` or `os.environ.get("TOKEN") or "..."`, is reported and replaced on its own.
+
 ## 0.1.0 (2026-10-25)
 
 The first release, published as a pre-release for real-world use. It covers features 001 (standalone build), 002 (field feedback fixes) and 003 (runtime home model and shell initialization).

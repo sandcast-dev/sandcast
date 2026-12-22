@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -37,6 +38,49 @@ func TestScanPositive(t *testing.T) {
 		excerpt string
 	}{
 		{"anthropic env", "ANTHROPIC_API_KEY=" + fakeAnthropic, KindAnthropic, "sk-ant-***"},
+		{"env prefix with a secret-like value", "api_key: env:aB3dE5gH7jK9mN1pQ3sT5vX7", KindKeyValue, "api_key: ***"},
+		{"env prefix with a value that starts like a name", "api_key: env:Xk9fT3qz8LmN2pQ4sT5vX7", KindKeyValue, "api_key: ***"},
+		{"file prefix without a path", "token: file:aB3dE5gH7jK9mN1pQ3sT5vX7", KindKeyValue, "token: ***"},
+		{"password with parentheses", "password: Xk9(fT3)qz8LmN2pQ4", KindKeyValue, "password: ***"},
+		{"authorization with parentheses", "Authorization: Token Xk9(fT3)qz8LmN2pQ4", KindAuthHeader, "Authorization: ***"},
+		{"password with a lowercase start and parentheses", "password: xk9(fT3)qz8LmN2pQ4", KindKeyValue, "password: ***"},
+		{"password with an open parenthesis", "password: k(9fT3Xqz8LmN2pQ4", KindKeyValue, "password: ***"},
+		{"password with symbols after the parenthesis", "password: k(Xz!qWrT$mNpLvB", KindKeyValue, "password: ***"},
+		{"password with digits before the parenthesis", "password: a8f3k2m9x(bcdefgh", KindKeyValue, "password: ***"},
+		{"password with a long number before the parenthesis", "password: hunter20261(abcdefg", KindKeyValue, "password: ***"},
+		{"password with letters after the parentheses", "password: k(XzqWrT)mNpLvB", KindKeyValue, "password: ***"},
+		{"authorization with a lowercase start and parentheses", "Authorization: Token xk9(fT3)qz8LmN2pQ4", KindAuthHeader, "Authorization: ***"},
+		{"bearer token before a parenthesis", "Authorization: Bearer a8f3k2m9x7c6v5b4(expires)", KindBearer, "Bearer ***"},
+		{"call with a secret argument", "token: getenv(aB3dE5gH7jK9mN1pQ3sT5vX7)", KindKeyValue, "token: ***"},
+		{"call with a secret fallback", `token = os.environ.get("TOK", "aB3dE5gH7jK9mN1pQ3sT5vX7")`, KindKeyValue, "token=***"},
+		{"call with a secret fallback after a colon", `token: os.environ.get("TOK", "aB3dE5gH7jK9mN1pQ3sT5vX7")`, KindKeyValue, "token: ***"},
+		{"call with a nested call", `token = os.environ.get(name(), "aB3dE5gH7jK9mN1pQ3sT5vX7")`, KindKeyValue, "token=***"},
+		{"call with a quoted parenthesis", `token = os.environ.get(")", "aB3dE5gH7jK9mN1pQ3sT5vX7")`, KindKeyValue, "token=***"},
+		{"call with an escaped quote", `token = os.environ.get("TOK", "aB\"3dE5gH7jK9mN1pQ3sT5vX7")`, KindKeyValue, "token=***"},
+		{"call in a JSON string", `"cmd": "token = os.environ.get(\"TOK\", \"aB3dE5gH7jK9mN1pQ3sT5vX7\")"`, KindKeyValue, "token=***"},
+		{"call with or and a secret", `token = os.environ.get("TOK") or "aB3dE5gH7jK9mN1pQ3sT5vX7"`, KindKeyValue, "token=***"},
+		{"call with || and a secret", `token = lookup("TOK") || 'aB3dE5gH7jK9mN1pQ3sT5vX7'`, KindKeyValue, "token=***"},
+		{"bearer call with a secret argument", `Authorization: Bearer get_oauth2_access_token("aB3dE5gH7jK9mN1pQ3sT5vX7")`, KindBearer, "Bearer ***"},
+		{"authorization call with a secret argument", `Authorization: Token b64decode("aB3dE5gH7jK9mN1pQ3sT5vX7")`, KindAuthHeader, "Authorization: ***"},
+		{"call with ?? and a secret", `token = lookup("TOK") ?? "aB3dE5gH7jK9mN1pQ3sT5vX7"`, KindKeyValue, "token=***"},
+		{"call with a method and a fallback", `token = os.environ.get("TOK", "").strip() or "aB3dE5gH7jK9mN1pQ3sT5vX7"`, KindKeyValue, "token=***"},
+		{"call with an attribute and a fallback", `token = get_settings().token or "aB3dE5gH7jK9mN1pQ3sT5vX7"`, KindKeyValue, "token=***"},
+		{"call with a secret in a later method", `token = load_config().get("token", "aB3dE5gH7jK9mN1pQ3sT5vX7")`, KindKeyValue, "token=***"},
+		{"call with a secret in a second call", `token = os.environ.get("TOK") or os.environ.get("B", "aB3dE5gH7jK9mN1pQ3sT5vX7")`, KindKeyValue, "token=***"},
+		{"call with a bare secret after a space", `token = os.environ.get( aB3dE5gH7jK9mN1pQ3sT5vX7 )`, KindKeyValue, "token=***"},
+		{"call with a bare secret after a comma", `token = lookup(name, aB3dE5gH7jK9mN1pQ3sT5vX7)`, KindKeyValue, "token=***"},
+		{"call with a secret and few digits", `token = os.getenv("TOK", "kfjwqpz83hdmxnrt5vbclqsw")`, KindKeyValue, "token=***"},
+		{"call that is never closed", `token = os.getenv("TOK", "aB3dE5gH7jK9mN1pQ3sT5vX7"`, KindKeyValue, "token=***"},
+		{"call that is not closed on its line", "token = os.getenv(\"TOK\", \"aB3dE5gH7jK9mN1pQ3sT5vX7\",\nname: x", KindKeyValue, "token=***"},
+		{"call in a quoted value", `"token": "os.environ.get('TOK', 'aB3dE5gH7jK9mN1pQ3sT5vX7')"`, KindKeyValue, "token: ***"},
+		{"bearer call with a secret in a later method", `Authorization: Bearer get_oauth2_access_token().login("aB3dE5gH7jK9mN1pQ3sT5vX7")`, KindBearer, "Bearer ***"},
+		{"call with an index and a fallback", `token = load_config()["token"] or "aB3dE5gH7jK9mN1pQ3sT5vX7"`, KindKeyValue, "token=***"},
+		{"call with a secret after an index", `token = load_config()["a"].get("b", "aB3dE5gH7jK9mN1pQ3sT5vX7")`, KindKeyValue, "token=***"},
+		{"call with a name before the fallback", `token = os.environ.get("TOK") or settings.token or "aB3dE5gH7jK9mN1pQ3sT5vX7"`, KindKeyValue, "token=***"},
+		{"call with an index before the fallback", `token = os.environ.get("TOK") or os.environ["B"] or "aB3dE5gH7jK9mN1pQ3sT5vX7"`, KindKeyValue, "token=***"},
+		{"call in parentheses with a fallback", `connect(token=os.environ.get("A")) or "aB3dE5gH7jK9mN1pQ3sT5vX7"`, KindKeyValue, "token=***"},
+		{"call longer than the limit", "token: " + strings.Repeat("f(", maxCallLength/2) + "x", KindKeyValue, "token: ***"},
+		{"call with a single-quoted secret", `token = os.getenv('TOK', 'aB3dE5gH7jK9mN1pQ3sT5vX7')`, KindKeyValue, "token=***"},
 		{"anthropic quoted", `"apiKey": "` + fakeAnthropic + `"`, KindAnthropic, "sk-ant-***"},
 		{"openai", "export OPENAI_API_KEY=" + fakeOpenAI, KindOpenAI, "sk-***"},
 		{"github classic", "token " + fakeGitHub, KindGitHub, "ghp_***"},
@@ -102,6 +146,39 @@ func TestScanNegative(t *testing.T) {
 		{"key value env reference", "token: ${GITHUB_TOKEN}"},
 		{"key value env reference with default", "token: ${GITHUB_TOKEN:-unset}"},
 		{"key value shell variable", "token: $GITHUB_TOKEN"},
+		{"key value env prefix reference", "ANTHROPIC_API_KEY: env:ENMAAS_API_KEY"},
+		{"key value env prefix reference under token", "CLAUDE_CODE_OAUTH_TOKEN: env:CLAUDE_SUBSCRIPTION_TOKEN"},
+		{"key value file prefix reference", "OPENAI_API_KEY: file:~/.config/enmaas/private.key"},
+		{"key value braced env reference", `"apiKey": "{env:ENMAAS_BEARER_TOKEN}"`},
+		{"key value braced file reference", `"apiKey": "{file:/run/secrets/enmaas-key}"`},
+		{"key value code expression", `token = os.environ.get("GOOGLE_WORK_ACCESS_TOKEN", "")`},
+		{"key value function call", "api_key: getenv(API_KEY_NAME_FROM_CONFIG)"},
+		{"key value call with digits in its name", "api_key: b64decode(API_KEY_FROM_CONFIG)"},
+		{"key value call with a variable name that has digits", `token = os.environ.get("OAUTH2_ACCESS_TOKEN_V2", "")`},
+		{"key value call before another string", `token = os.environ.get("TOK"); image = "aB3dE5gH7jK9mN1pQ3sT5vX7"`},
+		{"key value call of a secret store", `password = get_secret("prod-db-01-password")`},
+		{"key value call with a dotted key", `password: t("auth.v2.passwordLabel")`},
+		{"key value call with a file name", `token = open("config/oauth2_token.txt")`},
+		{"key value call with a path", `token = os.environ.get("TOK", "/run/secrets/a1b2c3d4")`},
+		{"key value call with a regular expression", `TOKEN_RE = re.compile("[A-Za-z0-9_]{20,}")`},
+		{"key value call with short digit runs", `token = get_secret("k8s-prod-cluster")`},
+		{"key value call with several digit runs", `token = get_secret("k8s-oauth2-client-v2")`},
+		{"key value call in a quoted value", `password: 'get_secret("prod-db-01-password")'`},
+		{"key value call in a JSON string", `"cmd": "token = os.environ.get(\"TOK\")"`},
+		{"key value call with an index", `token = load_config()["access_token"]`},
+		{"key value call with a keyword argument", `password = getpass.getpass(prompt="Password: ")`},
+		{"key value call with an attribute", `api_key = get_settings().api_key`},
+		{"key value call and a word that ends in or", `token = get_settings().floor "aB3dE5gH7jK9mN1pQ3sT5vX7"`},
+		{"authorization call in an object", `{"Authorization": get_oauth2_token()}`},
+		{"key value method chain", `token = handle.read().strip()`},
+		{"other key call with a random default", `image = os.environ.get("TOK", "aB3dE5gH7jK9mN1pQ3sT5vX7")`},
+		{"key value open call before another line", "token = lookup(\nimage: \"aB3dE5gH7jK9mN1pQ3sT5vX7\"\n"},
+		{"bearer function call in quotes", `{"Authorization": "Bearer get_oauth2_access_token()"}`},
+		{"bearer function call before a line", "Authorization: Bearer get_oauth2_access_token()\nversion: 2"},
+		{"authorization env reference with a digit", "Authorization: env:MY_TOKEN_2"},
+		{"authorization file reference with a digit", "Authorization: Token file:~/.config/token2"},
+		{"bearer function call", "Authorization: Bearer get_oauth2_access_token()"},
+		{"authorization header expression", `Prints {"Authorization": "Basic base64(email:token)"}`},
 		{"key value placeholder", "API_KEY=${SANDCAST_SECRET_1}"},
 		{"key value short", "password: hunter2"},
 		{"key value file", "password_file: /run/secrets/database-password"},
@@ -381,6 +458,90 @@ env:
 	hits, err := ScanYAML([]byte(doc))
 	require.NoError(t, err)
 	assert.Empty(t, hits)
+}
+
+func TestScanYAMLReferences(t *testing.T) {
+	for _, value := range []string{
+		"env:ENMAAS_API_KEY",
+		"file:~/.config/enmaas/private.key",
+		`"{env:ENMAAS_BEARER_TOKEN}"`,
+		`"{file:/run/secrets/enmaas-key}"`,
+		`get_secret("prod-db-01-password")`,
+		`'os.environ.get("OAUTH2_TOKEN")'`,
+		`get_secret("prod-db-01-password").value`,
+		`'load_config()["access_token"]'`,
+	} {
+		hits, err := ScanYAML([]byte("env:\n  API_KEY: " + value + "\n"))
+		require.NoError(t, err)
+		assert.Empty(t, hits, value)
+	}
+	// The path shows that the value itself is judged, not only the raw text.
+	for _, value := range []string{
+		`"{env:aB3dE5gH7jK9mN1pQ3sT5vX7}"`,
+		`"{file:aB3dE5gH7jK9mN1pQ3sT5vX7}"`,
+		"xk9(fT3)qz8LmN2pQ4",
+		`'xk("9fT3qz8")LmN2pQ4'`,
+		`get_secret("aB3dE5gH7jK9mN1pQ3sT5vX7")`,
+	} {
+		hits, err := ScanYAML([]byte("env:\n  API_KEY: " + value + "\n"))
+		require.NoError(t, err)
+		require.Len(t, hits, 1, value)
+		assert.Equal(t, "env.API_KEY", hits[0].Path, value)
+	}
+	hits, err := ScanYAML([]byte(`API_KEY: os.environ.get("TOK", "aB3dE5gH7jK9mN1pQ3sT5vX7")`))
+	require.NoError(t, err)
+	assert.Len(t, hits, 1)
+}
+
+func TestScanCallOverSeveralLines(t *testing.T) {
+	hits := Scan("token = os.environ.get(\n    \"TOK\",\n    \"aB3dE5gH7jK9mN1pQ3sT5vX7\",\n)")
+	assert.Equal(t, []Hit{{Kind: KindKeyValue, Line: 3, Excerpt: "token=***"}}, hits)
+	for _, text := range []string{
+		"token = os.environ.get(\"TOK\")\n  or \"%s\"",
+		"token = os.environ.get(\"TOK\") ||\n  \"%s\"",
+		"token = os.environ.get(\"TOK\")\n  or os.environ.get(\"B\", \"%s\")",
+		"token = load_config()\n    .get(\"token\", \"%s\")",
+		"token = load_settings()\n    .token or \"%s\"",
+	} {
+		hits := Scan(fmt.Sprintf(text, "aB3dE5gH7jK9mN1pQ3sT5vX7"))
+		assert.Equal(t, []Hit{{Kind: KindKeyValue, Line: 2, Excerpt: "token=***"}}, hits, text)
+	}
+	// The search for secret arguments ends after maxCallLength.
+	call := func(n int) string {
+		return "token = lookup(" + strings.Repeat("name, ", n) + "\"aB3dE5gH7jK9mN1pQ3sT5vX7\")"
+	}
+	assert.Len(t, Scan(call(200)), 1)
+	assert.Empty(t, Scan(call(maxCallLength)))
+}
+
+func TestReplaceCallLiteral(t *testing.T) {
+	const generic = "aB3dE5gH7jK9mN1pQ3sT5vX7"
+	for _, tt := range []struct{ format, secret string }{
+		{`token = os.environ.get("TOK", "%s")`, generic},
+		{`token = os.environ.get("TOK", "%s")`, fakeGitHub},
+		{`token = os.environ.get("TOK", "%s")`, `aB\"3dE5gH7jK9mN1pQ3sT5vX7`},
+		{`token = lookup(name, %s)`, generic},
+		{`token = lookup(name, %s`, generic},
+		{`"cmd": "token = os.environ.get(\"TOK\", \"%s\")"`, generic},
+		{`"cmd": "token = os.environ.get(\"TOK\") or \"%s\""`, generic},
+		{`"token": "os.environ.get(\"TOK\", \"%s\")"`, generic},
+	} {
+		out, hits := Replace(fmt.Sprintf(tt.format, tt.secret))
+		require.Len(t, hits, 1, tt.format)
+		assert.Equal(t, fmt.Sprintf(tt.format, "${SANDCAST_SECRET_1}"), out)
+	}
+}
+
+func TestRandomShape(t *testing.T) {
+	for value, want := range map[string]bool{
+		"abc1def":          false,
+		"abc1def2":         true,
+		"k8s":              false,
+		"a1b-c2d":          false,
+		"prod-db-01-token": false,
+	} {
+		assert.Equal(t, want, randomShape(value), value)
+	}
 }
 
 func TestScanYAMLInvalid(t *testing.T) {
