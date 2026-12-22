@@ -46,7 +46,7 @@ Reasons: `encrypted`, `damaged`, `over the limit of <limit>`, `unsupported forma
 
 | Field | Change |
 |---|---|
-| `checks[].paths` | removed, `bins[0].paths` is the source (group 1, without a format change) |
+| `checks[].paths` | removed, `bins[0].paths` is the source (group 1, without a format change; the probe script stops printing it in group 5) |
 | `checks[].bins[].dangling` | new: links on the `PATH` without an existing target, each with path and target |
 | `checks[].bins` | covers the installer list first, then the other `provides` names |
 | `facts.resolves_links` | new: whether the image can resolve links |

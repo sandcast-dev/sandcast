@@ -73,7 +73,7 @@ internal/
 ├── harness/             # thin adapter for the moved Redactor; git.go uses proc
 ├── capture/, gateway/, mise/   # use proc
 ├── cli/                 # default platform, build report notices, escaped log tail
-└── manifest/, component/, profile/   # shared rules, SkeletonOptions as a parameter
+└── manifest/, component/, profile/   # shared rules, SkeletonOptions as a parameter, CheckHash with the provides names
 skills/                  # VERSION 0.3.0, build/SKILL.md, capture/SKILL.md
 docs/                    # cli.md, configuration.md, guides/build.md, capture.md, cross-arch.md
 specs/001-sandcast-standalone-build/spec.md   # FR-026a refers to FR-015
