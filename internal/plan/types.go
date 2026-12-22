@@ -105,15 +105,16 @@ type RelocationNotice struct {
 	// To is the persistent location chosen outside the home. A hidden
 	// notice (NoticeHidden) has none.
 	To string `yaml:"to,omitempty" json:"to,omitempty"`
-	// Linked is set for a tool that has copies outside the home, but whose
-	// first PATH hit is a link into it. It only selects the text.
+	// Linked is set when the first PATH hit of a binary is a link into the
+	// home and no binary has hidden hits only. It only selects the text.
 	Linked bool `yaml:"-" json:"-"`
 }
 
 // Hidden reports whether every PATH hit of one of the tool's binaries is
-// hidden, or the first one is a link into the overmount home: the tool counts as missing and its hits are the ignored paths.
-// plan.Build reports such a tool as re-provisioned when its installer, or a
-// stored fragment, provisions it, and as hidden when nothing can.
+// hidden, or the first one is a link into the overmount home: the tool counts
+// as missing and its hits are the ignored paths. plan.Build reports such a
+// tool as re-provisioned when its installer, or a stored fragment, provisions
+// it, and as hidden when nothing can.
 func (e DeltaEntry) Hidden() bool {
 	return e.Status == string(probe.StatusMissing) && len(e.IgnoredPaths) > 0
 }

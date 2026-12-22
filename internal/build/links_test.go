@@ -36,19 +36,26 @@ func TestLinksScript(t *testing.T) {
 	require.NoError(t, os.Symlink(at("file"), at("elsewhere")))
 	require.NoError(t, os.Symlink(filepath.Join(home, "bin"), filepath.Join(root, "opt", "linked-dir")))
 	require.NoError(t, os.Symlink(inHome, filepath.Join(home, "bin", "alias")))
-	links := []string{at("python"), at("pip"), at("file"), at("elsewhere"), at("gone"), filepath.Join(root, "opt", "linked-dir", "alias")}
+	// A link to a planned link that sorts before it, and a link that only leads
+	// through the home.
+	require.NoError(t, os.Symlink("python", at("python3")))
+	require.NoError(t, os.Symlink(at("file"), filepath.Join(home, "bin", "step")))
+	require.NoError(t, os.Symlink(filepath.Join(home, "bin", "step"), at("through")))
+	links := []string{at("python"), at("python3"), at("through"), at("pip"), at("file"), at("elsewhere"), at("gone"), filepath.Join(root, "opt", "linked-dir", "alias")}
 
 	out := runInstallScript(t, linksScript(home, links), nil)
 	assert.Equal(t, strings.Join([]string{
-		"sandcast: removed the link " + at("python") + " -> " + inHome,
-		"sandcast: removed the link " + at("pip") + " -> " + filepath.Join(home, "missing", "pip"),
 		"sandcast: kept " + at("file") + ", it is no link",
 		"sandcast: kept " + at("elsewhere") + ", it no longer leads into " + home,
 		"sandcast: kept " + at("gone") + ", it is no link",
 		"sandcast: kept " + filepath.Join(root, "opt", "linked-dir", "alias") + ", its directory lies in " + home,
+		"sandcast: removed the link " + at("python") + " -> " + inHome,
+		"sandcast: removed the link " + at("python3") + " -> " + inHome,
+		"sandcast: removed the link " + at("through") + " -> " + filepath.Join(home, "bin", "step"),
+		"sandcast: removed the link " + at("pip") + " -> " + filepath.Join(home, "missing", "pip"),
 		"",
 	}, "\n"), out)
-	for _, p := range []string{at("python"), at("pip")} {
+	for _, p := range []string{at("python"), at("python3"), at("through"), at("pip")} {
 		_, err := os.Lstat(p)
 		assert.ErrorIs(t, err, os.ErrNotExist, p)
 	}
@@ -120,7 +127,7 @@ func TestPathScriptFindsFirstHits(t *testing.T) {
 		{Key: "a", InstallerKind: "script", Bins: []string{"real", "alias"}, Provides: []string{"dangling"}},
 		{Key: "b", InstallerKind: "script", Bins: []string{"moved", "planted", "onlyhome", "absent"}, PathBins: []string{"moved", "planted", "onlyhome", "absent"}},
 	}}
-	path := strings.Join([]string{filepath.Join(home, "bin"), "relative", linkdir, local, usr, "/usr/bin", "/bin"}, ":")
+	path := strings.Join([]string{filepath.Join(home, "bin"), "relative", local, usr, linkdir, "/usr/bin", "/bin"}, ":")
 	cmd := exec.Command("sh", "-c", ResolveScript(p))
 	cmd.Env = []string{"PATH=" + path}
 	out, err := cmd.Output()
@@ -185,4 +192,96 @@ func TestRunFailsWhenABinaryLeadsIntoTheWorkspace(t *testing.T) {
 	assert.Equal(t, "localhost/demo:sandcast-debug", res.StageImage)
 	assert.Equal(t, 1, eng.CountOp("build"), "pass 2 does not run")
 	assert.Contains(t, readLog(t, o.Log), "### sandcast resolve: ")
+}
+
+// firstHits runs the resolve script of p and returns the hits. sbin stands
+// for the directories for administration tools.
+func firstHits(t *testing.T, p *plan.Plan, path, sbin string) []PathHit {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", strings.Replace(ResolveScript(p), "/usr/sbin:/sbin", sbin, 1))
+	cmd.Env = []string{"PATH=" + path}
+	out, err := cmd.Output()
+	require.NoError(t, err)
+	_, hits, err := ParseResolutions(out)
+	require.NoError(t, err)
+	return hits
+}
+
+func linkTree(t *testing.T, dirs ...string) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	for _, d := range dirs {
+		require.NoError(t, os.MkdirAll(filepath.Join(root, d), 0o755))
+	}
+	return root
+}
+
+func exeFile(t *testing.T, path string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"), 0o755))
+}
+
+// The session order searches the base image directories that the PATH of the
+// process lacks, and a covered binary counts when it is in sbin only.
+func TestPathScriptSessionAndSbin(t *testing.T) {
+	root := linkTree(t, "sandbox", "sess", "sbin")
+	home, sess, sbin := filepath.Join(root, "sandbox"), filepath.Join(root, "sess"), filepath.Join(root, "sbin")
+	require.NoError(t, os.Symlink(filepath.Join(home, "gone"), filepath.Join(sess, "sc-tool")))
+	exeFile(t, filepath.Join(sbin, "sc-adm"))
+	p := &plan.Plan{Target: manifest.TargetOpenShell, BaseImage: plan.BaseImage{OvermountHome: home}, ImageFacts: plan.ImageFacts{Path: []string{sess}},
+		Components: []plan.Component{{Key: "a", InstallerKind: "script", Bins: []string{"sc-tool"}}, {Key: "b", InstallerKind: "script", Bins: []string{"sc-adm"}, PathBins: []string{"sc-adm"}}}}
+	assert.Equal(t, []PathHit{
+		{Component: "a", Bin: "sc-tool", Order: orderSession, Path: filepath.Join(sess, "sc-tool"), Target: filepath.Join(home, "gone"), Home: true},
+		{Component: "b", Bin: "sc-adm", Order: orderSbin, Path: filepath.Join(sbin, "sc-adm"), Target: filepath.Join(sbin, "sc-adm")},
+	}, firstHits(t, p, "/usr/bin:/bin", sbin))
+	assert.Contains(t, ResolveScript(p), "_session='"+plan.MiseShimsDir+":"+sess+":/usr/local/bin:/usr/bin:/bin'\n", "the shims come first")
+}
+
+// TestCheckPathsFindsHiddenWaysIntoTheHome builds trees in which the
+// workspace could supply a binary although no hit ends in the home.
+func TestCheckPathsFindsHiddenWaysIntoTheHome(t *testing.T) {
+	components := []plan.Component{{Key: "a", InstallerKind: "script", Bins: []string{"sc-tool"}, Provides: []string{"sc-absent"}}}
+	check := func(t *testing.T, home, path string, env ...plan.EnvVar) error {
+		p := &plan.Plan{Target: manifest.TargetOpenShell, BaseImage: plan.BaseImage{OvermountHome: home}, Components: components, Image: plan.ImageSetup{Env: env}}
+		_, err := checkPaths(p, firstHits(t, p, path+":/usr/bin:/bin", "/nowhere"))
+		return err
+	}
+	t.Run("a link that leads through the home", func(t *testing.T) {
+		root := linkTree(t, "sandbox/bin", "local", "usr")
+		home, local, usr := filepath.Join(root, "sandbox"), filepath.Join(root, "local"), filepath.Join(root, "usr")
+		exeFile(t, filepath.Join(usr, "real"))
+		require.NoError(t, os.Symlink(filepath.Join(usr, "real"), filepath.Join(home, "bin", "sc-tool")))
+		require.NoError(t, os.Symlink(filepath.Join(home, "bin", "sc-tool"), filepath.Join(local, "sc-tool")))
+		assert.ErrorContains(t, check(t, home, local), "sc-tool leads into the overmount home "+home+" after the installation ("+filepath.Join(local, "sc-tool")+" -> "+filepath.Join(home, "bin", "sc-tool")+")")
+	})
+	t.Run("a linked directory in front of the binary", func(t *testing.T) {
+		root := linkTree(t, "sandbox/tools", "usr")
+		home, linked, usr := filepath.Join(root, "sandbox"), filepath.Join(root, "linked"), filepath.Join(root, "usr")
+		exeFile(t, filepath.Join(usr, "sc-tool"))
+		require.NoError(t, os.Symlink(filepath.Join(home, "tools"), linked))
+		err := check(t, home, linked+":"+usr)
+		assert.ErrorContains(t, err, "("+filepath.Join(linked, "sc-tool")+" -> "+filepath.Join(home, "tools", "sc-tool")+")")
+		assert.NotContains(t, err.Error(), "sc-absent", "a name without any hit changes nothing")
+		assert.NoError(t, check(t, home, usr+":"+linked), "behind the binary it does no harm")
+	})
+	t.Run("a home below a link", func(t *testing.T) {
+		root := linkTree(t, "var/home/dev/bin", "local", "usr")
+		require.NoError(t, os.Symlink(filepath.Join(root, "var", "home"), filepath.Join(root, "home")))
+		home, local := filepath.Join(root, "home", "dev"), filepath.Join(root, "local")
+		for _, target := range []string{filepath.Join(home, "bin", "x"), filepath.Join(root, "var", "home", "dev", "bin", "x")} {
+			link := filepath.Join(local, "sc-tool")
+			_ = os.Remove(link)
+			require.NoError(t, os.Symlink(target, link))
+			assert.ErrorContains(t, check(t, home, local), "sc-tool leads into the overmount home", target)
+		}
+	})
+	t.Run("uv's directory", func(t *testing.T) {
+		root := linkTree(t, "sandbox/py", "usr")
+		home, py, usr := filepath.Join(root, "sandbox"), filepath.Join(root, "py"), filepath.Join(root, "usr")
+		require.NoError(t, os.Symlink(filepath.Join(home, "py"), py))
+		assert.EqualError(t, check(t, home, usr, plan.EnvVar{Name: plan.UVPythonDirVar, Value: py}),
+			"UV_PYTHON_INSTALL_DIR="+py+" leads into the overmount home "+home+" ("+filepath.Join(home, "py")+"), so uv would run an interpreter of the mounted workspace")
+		assert.NoError(t, check(t, home, usr, plan.EnvVar{Name: plan.UVPythonDirVar, Value: filepath.Join(root, "missing")}))
+	})
 }

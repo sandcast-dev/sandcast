@@ -267,3 +267,58 @@ func TestBuildWithoutReadlink(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, p.Notices, want)
 }
+
+// TestBuildUsesTheImagePathOrder checks that the plan judges the hits in the
+// order of the base image's PATH, also for a component that exists only as a
+// stored fragment.
+func TestBuildUsesTheImagePathOrder(t *testing.T) {
+	in := linkedInputs(t, nil, "?/opt/a/git -> /sandbox/bin/git", "/opt/b/git")
+	in.Probe.Facts.Path = []string{"/opt/a", "/opt/b"}
+	p, err := Build(in)
+	require.NoError(t, err)
+	assert.Equal(t, ActionInstall, p.Component("git").Action)
+	assert.Equal(t, []string{"/opt/a/git"}, p.Image.RemovedLinks)
+
+	m := testManifest()
+	m.Components = append(m.Components, manifest.ComponentRef{Key: "helix", Bins: []string{"hx"}})
+	in = testInputs(t, m, map[string]StoredFragment{"helix": {Key: "helix", Source: "f", Body: "USER root\nRUN true\nUSER sandbox\n"}})
+	helix := func(dir string) *Plan {
+		in.Probe.Facts.Path = []string{dir, "/opt/b"}
+		in.Probe.Checks["helix"] = probe.CheckResult{ComponentKey: "helix", Status: probe.StatusPresent, Bins: []probe.BinHits{hits("hx", "?"+dir+"/hx -> /sandbox/bin/hx", "/opt/b/hx")}}
+		p, err := Build(in)
+		require.NoError(t, err)
+		return p
+	}
+	assert.Equal(t, []string{"/opt/a/hx"}, helix("/opt/a").Image.RemovedLinks)
+	p = helix("/opt/my tools")
+	assert.Contains(t, keysOf(p.Blocking()), "helix", "a link that needs quoting cannot be removed")
+	assert.Empty(t, p.Image.RemovedLinks)
+}
+
+// A link that leads through the overmount home is one into it, wherever it
+// ends: the workspace supplies the step in the home, as in a virtual
+// environment whose python links to the system one.
+func TestDeltaForLinksThroughTheHome(t *testing.T) {
+	c := &component.Component{Key: "tool", Installer: component.Installer{Script: &component.ScriptInstaller{Run: "true"}}, Check: component.Check{Command: "tool"}}
+	const link, step = "/usr/local/bin/tool", "/sandbox/.venv/bin/tool"
+	via := hits("tool", link+" -> /usr/bin/real", "/usr/bin/tool")
+	via.Via = [][]string{{step}, nil}
+	dangling := hits("tool", "/usr/bin/tool")
+	dangling.Dangling = []probe.Link{{Path: link, Target: "/gone", Via: []string{"/opt/x", step}}}
+	session := hits("tool", "/usr/bin/tool")
+	session.Session = []probe.Link{{Path: link, Target: "/usr/bin/real", Via: []string{step}}}
+	for name, b := range map[string]probe.BinHits{"on PATH": via, "dangling": dangling, "session": session} {
+		imagePath := []string{"/usr/local/bin", "/usr/bin"}
+		if name == "session" {
+			imagePath = imagePath[1:]
+		}
+		e, reason := DeltaFor(c, "latest", probe.CheckResult{Status: probe.StatusPresent, Version: "1.0.0", Bins: []probe.BinHits{b}}, DeltaOptions{OvermountHome: "/sandbox", ImagePath: imagePath})
+		assert.Empty(t, reason, name)
+		assert.Equal(t, ActionInstall, e.Action, name)
+		assert.Equal(t, []string{link}, e.Links, name)
+		assert.Equal(t, []string{link + " -> " + step}, e.IgnoredPaths, name)
+	}
+	via.Via = [][]string{{"/opt/step"}, nil}
+	e, _ := DeltaFor(c, "latest", probe.CheckResult{Status: probe.StatusPresent, Version: "1.0.0", Bins: []probe.BinHits{via}}, DeltaOptions{OvermountHome: "/sandbox", ImagePath: []string{"/usr/local/bin", "/usr/bin"}})
+	assert.Equal(t, ActionSkip, e.Action, "a chain outside the home is fine")
+}

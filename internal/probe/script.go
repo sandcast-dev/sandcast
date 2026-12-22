@@ -16,8 +16,9 @@ const MaxOutput = 2048
 
 // ScriptOptions selects the sections of a probe script.
 type ScriptOptions struct {
-	// Facts adds the os, pkgmgr, user, shells, homerc, path, links and env sections. Without it the
-	// script only runs the checks (a partial probe).
+	// Facts adds the os, pkgmgr, user, shells, homerc, path, links and env
+	// sections. Without it the script only runs the checks (a partial
+	// probe).
 	Facts bool
 }
 
@@ -38,7 +39,9 @@ const CheckTimeout = 120 * time.Second
 // spaces, the first one primary. path is what command -v finds for the
 // primary binary. bins holds, per binary, every PATH hit (paths) and the file
 // it resolves to (real, "" when the image has no readlink or the target
-// cannot be resolved), in the same order (T060). dangling lists the links on
+// cannot be resolved), in the same order (T060). via holds, for each hit, the
+// links on the way from the hit to that file, because one in a mounted
+// workspace leads wherever the workspace wants. dangling lists the links on
 // PATH that are no hit, because their target is missing or not an executable
 // file, with the path they lead to: a mounted workspace can supply it later.
 // session lists the hits and such links in the directories of
@@ -148,7 +151,7 @@ _run() {
 	fi
 }
 _hits() {
-	_ps= _rs= _ds= _ss= _seen=$_nl
+	_ps= _rs= _vs= _ds= _ss= _seen=$_nl
 	_cifs=$IFS
 	IFS=:
 	set -f
@@ -166,14 +169,18 @@ _hits() {
 		else
 			_r=
 		fi
+		_v=
+		if [ "$_lk" = true ]; then _v=$(_steps=1; _follow "$_f") || _v=; fi
+		_v=${_v%,}
 		_j=\"$(_jsafe "$_f")\" _r=\"$(_jsafe "$_r")\"
 		if [ -n "$_in" ]; then
-			_ss="$_ss{\"path\":$_j,\"target\":$_r${_dl:+,\"dangling\":true}},"
+			_ss="$_ss{\"path\":$_j,\"target\":$_r,\"via\":[$_v]${_dl:+,\"dangling\":true}},"
 		elif [ -n "$_dl" ]; then
-			_ds="$_ds{\"path\":$_j,\"target\":$_r},"
+			_ds="$_ds{\"path\":$_j,\"target\":$_r,\"via\":[$_v]},"
 		else
 			_ps=$_ps$_j,
 			_rs=$_rs$_r,
+			_vs="$_vs[$_v],"
 		fi
 		IFS=:
 	done
@@ -190,7 +197,7 @@ _check() {
 		for _b in $2; do
 			_in=
 			_hits "$_b"
-			_bs="$_bs{\"name\":\"$(_jsafe "$_b")\",\"paths\":[${_ps%,}],\"real\":[${_rs%,}],\"dangling\":[${_ds%,}],\"session\":[${_ss%,}]},"
+			_bs="$_bs{\"name\":\"$(_jsafe "$_b")\",\"paths\":[${_ps%,}],\"real\":[${_rs%,}],\"via\":[${_vs%,}],\"dangling\":[${_ds%,}],\"session\":[${_ss%,}]},"
 		done
 		set +f
 		IFS=$_bifs
@@ -223,8 +230,8 @@ _check() {
 
 // scriptFacts prints the os, pkgmgr, user, shells, homerc, path, links and
 // env lines. The links line says whether the image has a readlink(1), without
-// which nothing tells where a link leads. The path line lists the directories of PATH in order. The env line
-// lists the exported variables other than PATH, PWD, OLDPWD and _ whose
+// which nothing tells where a link leads. The path line lists the directories
+// of PATH in order. The env line lists the exported variables other than PATH, PWD, OLDPWD and _ whose
 // value has at least one absolute colon-separated entry, and the names of
 // SearchPaths and StartupEnv with any value, in the order
 // export -p prints them. The names come from export -p (export NAME=... or

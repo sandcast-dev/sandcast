@@ -16,12 +16,13 @@ import (
 
 // linkedBaseContainerfile derives a base image from the community one that
 // links binaries of every installer kind into the overmount home. Only git
-// and npx have a target in the image; the other links dangle until a
-// workspace is mounted. PERLLIB has a relative entry.
+// and npx have a target in the image, that of git a link that leads out of
+// the home again, as in a virtual environment; the other links dangle until
+// a workspace is mounted. PERLLIB has a relative entry.
 const linkedBaseContainerfile = `FROM ghcr.io/nvidia/openshell-community/sandboxes/base:latest
 USER root
 RUN mkdir -p /sandbox/bin /opt/perl \
- && cp /usr/bin/git /sandbox/bin/git \
+ && ln -s /usr/bin/git /sandbox/bin/git \
  && printf '#!/bin/sh\n' > /sandbox/bin/npx && chmod 0755 /sandbox/bin/npx \
  && for t in git npx jq sctool scfrag mise; do ln -sf /sandbox/bin/$t /usr/local/bin/$t || exit 1; done
 ENV PERLLIB=lib:/opt/perl

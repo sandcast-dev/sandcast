@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/rhuss/sandcast/internal/component"
 	"github.com/rhuss/sandcast/internal/shell"
 	"github.com/rhuss/sandcast/internal/testutil"
 )
@@ -365,9 +366,9 @@ func TestScriptRecordsDanglingLinks(t *testing.T) {
 	script := Script([]Request{{Key: "tool", Bins: names, Provides: []string{"sc-session"}, Command: "true"}}, ScriptOptions{Facts: true})
 	script = strings.Replace(script, "\n_sdef='/usr/local/bin:/usr/bin:/bin'\n", "\n_sdef="+shell.Quote("/usr/bin:"+filepath.Join(f.root, "session"))+"\n", 1)
 	want := []BinHits{
-		{Name: "sc-chain", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-chain"), Target: filepath.Join(f.home, "none", "tool")}},
+		{Name: "sc-chain", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-chain"), Target: filepath.Join(f.home, "none", "tool"), Via: []string{filepath.Join(f.root, "opt", "step")}}},
 			Session: []Link{{Path: filepath.Join(f.root, "session", "sc-chain"), Target: filepath.Join(f.home, "gone"), Dangling: true}}},
-		{Name: "sc-dir", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-dir"), Target: filepath.Join(f.home, "tools", "sc-dir")}}},
+		{Name: "sc-dir", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-dir"), Target: filepath.Join(f.home, "tools", "sc-dir"), Via: []string{filepath.Join(f.root, "opt", "tools") + "/./sc-dir"}}}},
 		{Name: "sc-noexec", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-noexec"), Target: filepath.Join(f.home, "bin", "sc-noexec")}}},
 		{Name: "sc-loop", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-loop")}}},
 		{Name: "sc-elsewhere", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-elsewhere"), Target: "/nowhere/at/all"}}},
@@ -410,7 +411,7 @@ func TestScriptWithoutReadlink(t *testing.T) {
 			require.NoError(t, err)
 			assert.True(t, facts.ResolvesLinks)
 			assert.Equal(t, []BinHits{{Name: "sc-real", Paths: []string{real}, Real: []string{filepath.Join(f.home, "bin", "sc-real")}},
-				{Name: "sc-chain", Dangling: []Link{{Path: dangling, Target: filepath.Join(f.home, "none", "tool")}}}}, checks[0].Bins)
+				{Name: "sc-chain", Dangling: []Link{{Path: dangling, Target: filepath.Join(f.home, "none", "tool"), Via: []string{filepath.Join(f.root, "opt", "step")}}}}}, checks[0].Bins)
 		})
 	}
 }
@@ -551,4 +552,39 @@ func TestScriptHomeRCResetsPath(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestScriptRecordsTheStepsOfALink checks that every link on the way to a
+// target is recorded: one of them can lie in the overmount home although the
+// target does not.
+func TestScriptRecordsTheStepsOfALink(t *testing.T) {
+	f := newLinkFixture(t)
+	target, step := filepath.Join(f.root, "opt", "real"), filepath.Join(f.home, "bin", "sc-tool")
+	require.NoError(t, os.WriteFile(target, []byte("#!/bin/sh\n"), 0o755))
+	require.NoError(t, os.Symlink(target, step))
+	require.NoError(t, os.Symlink(step, filepath.Join(f.bin, "sc-tool")))
+	require.NoError(t, os.WriteFile(filepath.Join(f.bin, "sc-file"), []byte("#!/bin/sh\n"), 0o755))
+	require.NoError(t, os.Symlink(step, filepath.Join(f.root, "session", "sc-file")))
+	script := Script([]Request{{Key: "tool", Bins: []string{"sc-tool", "sc-file"}, Command: "true"}}, ScriptOptions{})
+	script = strings.Replace(script, "\n_sdef='/usr/local/bin:/usr/bin:/bin'\n", "\n_sdef="+shell.Quote(filepath.Join(f.root, "session"))+"\n", 1)
+	for name, sh := range shells(t) {
+		t.Run(name, func(t *testing.T) {
+			_, checks, err := Parse([]byte(runShell(t, sh, script, "PATH="+f.bin+":/usr/bin:/bin")))
+			require.NoError(t, err)
+			file := filepath.Join(f.bin, "sc-file")
+			assert.Equal(t, []BinHits{
+				{Name: "sc-tool", Paths: []string{filepath.Join(f.bin, "sc-tool")}, Real: []string{target}, Via: [][]string{{step}}},
+				{Name: "sc-file", Paths: []string{file}, Real: []string{file}, Session: []Link{{Path: filepath.Join(f.root, "session", "sc-file"), Target: target, Via: []string{step}}}},
+			}, checks[0].Bins)
+		})
+	}
+}
+
+// RequestFor passes on the names that only provides holds: the plan judges
+// the links behind them.
+func TestRequestForPassesProvides(t *testing.T) {
+	r := RequestFor(&component.Component{Key: "tool", Installer: component.Installer{Script: &component.ScriptInstaller{Run: "true", Bins: []string{"tool"}}},
+		Provides: []string{"tool", "tool-extra"}, Check: component.Check{Command: "tool"}}, "")
+	assert.Equal(t, []string{"tool"}, r.Bins)
+	assert.Equal(t, []string{"tool-extra"}, r.Provides)
 }

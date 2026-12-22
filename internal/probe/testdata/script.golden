@@ -31,11 +31,15 @@ _jsafe() {
 	done
 	printf '%s' "$_r"
 }
+_steps= _fhome= _frhome=
 _follow() {
 	_fo= _fr=$1 _fn=0
 	while [ -n "$_fr" ]; do
+		case $_fr in /*) _fr=${_fr#/}; continue ;; esac
+		if [ -n "$_fhome" ]; then
+			case $_fo/$_fr/ in "$_fhome"/* | "$_frhome"/*) _fo=$_fo/$_fr; break ;; esac
+		fi
 		case $_fr in
-		/*) _fr=${_fr#/}; continue ;;
 		*/*) _fc=${_fr%%/*} _fr=${_fr#*/} ;;
 		*) _fc=$_fr _fr= ;;
 		esac
@@ -46,6 +50,7 @@ _follow() {
 		if [ -L "$_fo/$_fc" ]; then
 			_fn=$((_fn + 1))
 			[ "$_fn" -le 40 ] || return 1
+			if [ -n "$_steps" ] && [ "$_fn" -gt 1 ]; then printf '"%s",' "$(_jsafe "$_fo/$_fc${_fr:+/$_fr}")"; fi
 			_ft=$(readlink "$_fo/$_fc" 2>/dev/null) || return 1
 			[ -n "$_ft" ] || return 1
 			case $_ft in /*) _fo= ;; esac
@@ -54,7 +59,16 @@ _follow() {
 			_fo=$_fo/$_fc
 		fi
 	done
-	printf '%s' "${_fo:-/}"
+	[ -n "$_steps" ] || printf '%s' "${_fo:-/}"
+}
+_sethome() {
+	_fhome=
+	_frhome=$(_follow "$1") || _frhome=$1
+	_fhome=$1
+}
+_inhome() {
+	case $1 in "$_fhome" | "$_fhome"/* | "$_frhome" | "$_frhome"/*) return 0 ;; esac
+	return 1
 }
 _cut='?'
 while [ ${#_cut} -lt "$_max" ]; do _cut=$_cut$_cut; done
@@ -112,7 +126,7 @@ _run() {
 	fi
 }
 _hits() {
-	_ps= _rs= _ds= _ss= _seen=$_nl
+	_ps= _rs= _vs= _ds= _ss= _seen=$_nl
 	_cifs=$IFS
 	IFS=:
 	set -f
@@ -130,14 +144,18 @@ _hits() {
 		else
 			_r=
 		fi
+		_v=
+		if [ "$_lk" = true ]; then _v=$(_steps=1; _follow "$_f") || _v=; fi
+		_v=${_v%,}
 		_j=\"$(_jsafe "$_f")\" _r=\"$(_jsafe "$_r")\"
 		if [ -n "$_in" ]; then
-			_ss="$_ss{\"path\":$_j,\"target\":$_r${_dl:+,\"dangling\":true}},"
+			_ss="$_ss{\"path\":$_j,\"target\":$_r,\"via\":[$_v]${_dl:+,\"dangling\":true}},"
 		elif [ -n "$_dl" ]; then
-			_ds="$_ds{\"path\":$_j,\"target\":$_r},"
+			_ds="$_ds{\"path\":$_j,\"target\":$_r,\"via\":[$_v]},"
 		else
 			_ps=$_ps$_j,
 			_rs=$_rs$_r,
+			_vs="$_vs[$_v],"
 		fi
 		IFS=:
 	done
@@ -154,7 +172,7 @@ _check() {
 		for _b in $2; do
 			_in=
 			_hits "$_b"
-			_bs="$_bs{\"name\":\"$(_jsafe "$_b")\",\"paths\":[${_ps%,}],\"real\":[${_rs%,}],\"dangling\":[${_ds%,}],\"session\":[${_ss%,}]},"
+			_bs="$_bs{\"name\":\"$(_jsafe "$_b")\",\"paths\":[${_ps%,}],\"real\":[${_rs%,}],\"via\":[${_vs%,}],\"dangling\":[${_ds%,}],\"session\":[${_ss%,}]},"
 		done
 		set +f
 		IFS=$_bifs

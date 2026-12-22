@@ -14,10 +14,12 @@ import (
 // under the home is skipped at run time, because no image PATH and no
 // session PATH names such a directory. A link from outside the home into it
 // is not skipped: the mounted workspace supplies what it leads to, also when
-// the image has nothing there.
+// the image has nothing there, and also when the link in the home leads out
+// of it again in the image.
 
 // binHit is one PATH hit of a binary with the path it leads to ("" when the
-// probe could not resolve it). dangling marks a link without an executable
+// probe could not resolve it), or, when the way there passes through the
+// overmount home, the first place in the home. dangling marks a link without an executable
 // target.
 type binHit struct {
 	raw, real string
@@ -56,7 +58,17 @@ type binHits struct {
 
 // binHitsOf returns the hits of every name of the check, the primary binary
 // first.
-func binHitsOf(check probe.CheckResult) []binHits {
+func binHitsOf(check probe.CheckResult, overmount string) []binHits {
+	leadsTo := func(target string, via []string) string {
+		if !UnderOvermount(overmount, target) {
+			for _, v := range via {
+				if v = path.Clean(v); UnderOvermount(overmount, v) {
+					return v
+				}
+			}
+		}
+		return target
+	}
 	out := make([]binHits, 0, len(check.Bins))
 	for _, b := range check.Bins {
 		bh := binHits{name: b.Name}
@@ -65,13 +77,16 @@ func binHitsOf(check probe.CheckResult) []binHits {
 			if i < len(b.Real) {
 				h.real = b.Real[i]
 			}
+			if i < len(b.Via) {
+				h.real = leadsTo(h.real, b.Via[i])
+			}
 			bh.hits = append(bh.hits, h)
 		}
 		for _, l := range b.Dangling {
-			bh.more = append(bh.more, binHit{raw: l.Path, real: l.Target, dangling: true})
+			bh.more = append(bh.more, binHit{raw: l.Path, real: leadsTo(l.Target, l.Via), dangling: true})
 		}
 		for _, l := range b.Session {
-			bh.more = append(bh.more, binHit{raw: l.Path, real: l.Target, dangling: l.Dangling})
+			bh.more = append(bh.more, binHit{raw: l.Path, real: leadsTo(l.Target, l.Via), dangling: l.Dangling})
 		}
 		out = append(out, bh)
 	}
@@ -158,7 +173,7 @@ func viewWorkspace(check probe.CheckResult, extra, imagePath []string, overmount
 		return v
 	}
 	orders := lookupOrders(imagePath, overmount)
-	for i, b := range binHitsOf(check) {
+	for i, b := range binHitsOf(check, overmount) {
 		var in []string
 		next := ""
 		for _, h := range b.hits {

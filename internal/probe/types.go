@@ -77,6 +77,9 @@ type BinHits struct {
 	Name  string   `json:"name" yaml:"name"`
 	Paths []string `json:"paths,omitempty" yaml:"paths,omitempty"`
 	Real  []string `json:"real,omitempty" yaml:"real,omitempty"`
+	// Via holds, per path, the links on the way to its target besides the
+	// path itself. It is nil when there is none.
+	Via [][]string `json:"via,omitempty" yaml:"via,omitempty"`
 	// Dangling are the links on PATH, in PATH order, that are no hit because
 	// their target is missing or no executable file.
 	Dangling []Link `json:"dangling,omitempty" yaml:"dangling,omitempty"`
@@ -90,6 +93,8 @@ type BinHits struct {
 type Link struct {
 	Path   string `json:"path" yaml:"path"`
 	Target string `json:"target" yaml:"target"`
+	// Via are the links on the way to the target besides the path itself.
+	Via []string `json:"via,omitempty" yaml:"via,omitempty"`
 	// Dangling is set in BinHits.Session for a link without an executable
 	// target.
 	Dangling bool `json:"dangling,omitempty" yaml:"dangling,omitempty"`
@@ -164,8 +169,7 @@ type CheckResult struct {
 	Path string `json:"path" yaml:"path"`
 	// Bins lists the PATH hits and their resolved targets of every binary of
 	// the component, the first one primary, and then of its other provided
-	// names (T060). Bins[0] is the only source of the
-	// primary binary's hits.
+	// names (T060). Bins[0] is the only source of the primary binary's hits.
 	Bins []BinHits `json:"bins,omitempty" yaml:"bins,omitempty"`
 	// Version is the version parsed from Output.
 	Version string `json:"version" yaml:"version"`

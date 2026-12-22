@@ -311,13 +311,29 @@ _jsafe() {
 // absolute path, leads to, with every link in it followed, also when the
 // target or a directory on the way does not exist. It needs readlink(1), but
 // not its option -f, which fails for a missing directory. It returns 1
-// without output when a link cannot be read or a loop does not end, and uses
-// the globals _fo, _fr, _fn, _fc and _ft, so callers run it in $(...).
-const FollowLinks = `_follow() {
+// without a path when a link cannot be read or a loop does not end.
+//
+// _sethome names the overmount home. From then on _follow stops at the first
+// step that lies in it and prints that place, because the mounted workspace
+// decides where the way goes from there. _inhome tests a printed path. Both
+// know the home by its name and by the path it resolves to, which differ
+// when the home or a directory above it is a link.
+//
+// With _steps=1, _follow prints instead the path of every link it meets
+// after the first one, each as a JSON string and a comma, for a caller that
+// does not know the home yet. This needs _jsafe.
+//
+// The functions use the globals _fo, _fr, _fn, _fc, _ft, _fhome and _frhome,
+// so callers run _follow in $(...).
+const FollowLinks = `_steps= _fhome= _frhome=
+_follow() {
 	_fo= _fr=$1 _fn=0
 	while [ -n "$_fr" ]; do
+		case $_fr in /*) _fr=${_fr#/}; continue ;; esac
+		if [ -n "$_fhome" ]; then
+			case $_fo/$_fr/ in "$_fhome"/* | "$_frhome"/*) _fo=$_fo/$_fr; break ;; esac
+		fi
 		case $_fr in
-		/*) _fr=${_fr#/}; continue ;;
 		*/*) _fc=${_fr%%/*} _fr=${_fr#*/} ;;
 		*) _fc=$_fr _fr= ;;
 		esac
@@ -328,6 +344,7 @@ const FollowLinks = `_follow() {
 		if [ -L "$_fo/$_fc" ]; then
 			_fn=$((_fn + 1))
 			[ "$_fn" -le 40 ] || return 1
+			if [ -n "$_steps" ] && [ "$_fn" -gt 1 ]; then printf '"%s",' "$(_jsafe "$_fo/$_fc${_fr:+/$_fr}")"; fi
 			_ft=$(readlink "$_fo/$_fc" 2>/dev/null) || return 1
 			[ -n "$_ft" ] || return 1
 			case $_ft in /*) _fo= ;; esac
@@ -336,6 +353,15 @@ const FollowLinks = `_follow() {
 			_fo=$_fo/$_fc
 		fi
 	done
-	printf '%s' "${_fo:-/}"
+	[ -n "$_steps" ] || printf '%s' "${_fo:-/}"
+}
+_sethome() {
+	_fhome=
+	_frhome=$(_follow "$1") || _frhome=$1
+	_fhome=$1
+}
+_inhome() {
+	case $1 in "$_fhome" | "$_fhome"/* | "$_frhome" | "$_frhome"/*) return 0 ;; esac
+	return 1
 }
 `

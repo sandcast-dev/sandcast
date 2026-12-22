@@ -64,8 +64,9 @@ type envLine struct {
 
 // Parse reads the output of a probe script. facts is nil when the output has
 // no facts lines (a partial probe); when one facts line is present, the os,
-// pkgmgr, user and shells lines must be. The homerc, path, links and env lines are optional. Lines that do not start with "{" are ignored, unknown line types
-// too. A malformed JSON line, a duplicate line or an output without any probe
+// pkgmgr, user and shells lines must be. The homerc, path, links and env
+// lines are optional. Lines that do not start with "{" are ignored, unknown
+// line types too. A malformed JSON line, a duplicate line or an output without any probe
 // line is an error.
 func Parse(stdout []byte) (*Facts, []rawCheck, error) {
 	var (
@@ -190,12 +191,13 @@ func parseCheck(line []byte, keys map[string]bool) (rawCheck, error) {
 		if len(b.Real) != len(b.Paths) || len(b.Real) == 0 {
 			b.Real = nil
 		}
-		if len(b.Dangling) == 0 {
-			b.Dangling = nil
+		if len(b.Via) != len(b.Paths) || !slices.ContainsFunc(b.Via, func(v []string) bool { return len(v) > 0 }) {
+			b.Via = nil
 		}
-		if len(b.Session) == 0 {
-			b.Session = nil
+		for i, v := range b.Via {
+			b.Via[i] = orNil(v)
 		}
+		b.Dangling, b.Session = linksOf(b.Dangling), linksOf(b.Session)
 		bins = append(bins, b)
 	}
 	c.Bins = bins
@@ -228,4 +230,22 @@ func dedupe(in []string) []string {
 		}
 	}
 	return out
+}
+
+// linksOf gives an empty list and empty Via lists the value nil.
+func linksOf(links []Link) []Link {
+	if len(links) == 0 {
+		return nil
+	}
+	for i := range links {
+		links[i].Via = orNil(links[i].Via)
+	}
+	return links
+}
+
+func orNil(list []string) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	return list
 }
