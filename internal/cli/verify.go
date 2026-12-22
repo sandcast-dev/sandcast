@@ -14,6 +14,7 @@ import (
 	"github.com/rhuss/sandcast/internal/fsutil"
 	"github.com/rhuss/sandcast/internal/pipeline"
 	"github.com/rhuss/sandcast/internal/plan"
+	"github.com/rhuss/sandcast/internal/safetext"
 	"github.com/rhuss/sandcast/internal/verify"
 )
 
@@ -135,7 +136,7 @@ func printVerify(a *App, r *verify.Report) {
 		}
 		_ = tb.flush()
 		for _, n := range notes {
-			_, _ = fmt.Fprintln(a.Stdout, n)
+			_, _ = fmt.Fprintln(a.Stdout, safetext.EscapeLines(n))
 		}
 	}
 	_, _ = fmt.Fprintf(a.Stdout, "verify %s: %d passed, %d failed\n", r.Image.Reference, r.Passed, r.Failed)
@@ -148,15 +149,12 @@ func verifyResult(res verify.Result) string {
 	return "FAIL (" + res.Status + ")"
 }
 
+// firstLine returns the first line of check output for a table cell, escaped
+// and cut to 60 bytes.
 func firstLine(s string) string {
-	for i, r := range s {
-		if r == '\n' {
-			s = s[:i]
-			break
-		}
-	}
+	s, _, _ = strings.Cut(safetext.EscapeLines(s), "\n")
 	if len(s) > 60 {
-		s = s[:57] + "..."
+		s = strings.ToValidUTF8(s[:57], "") + "..."
 	}
 	return orDash(s)
 }

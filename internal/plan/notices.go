@@ -3,6 +3,8 @@ package plan
 import (
 	"sort"
 	"strings"
+
+	"github.com/rhuss/sandcast/internal/safetext"
 )
 
 // Notice kinds (R-15). Plan notices come from plan inputs and are written
@@ -25,9 +27,11 @@ const (
 const NoticeSubjectImage = "image"
 
 // Notice formats a notice as "<kind>: <subject>: <message>". The stable
-// prefix keeps notices grep-able without a plan schema change.
+// prefix keeps notices grep-able without a plan schema change. Notices quote
+// paths and variables of the base image, so control characters are escaped
+// here, and every output shows the same text.
 func Notice(kind, subject, message string) string {
-	return kind + ": " + subject + ": " + message
+	return safetext.Escape(kind + ": " + subject + ": " + message)
 }
 
 // SortNotices orders notices by kind, then subject, then the full text, so

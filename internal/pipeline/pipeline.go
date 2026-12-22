@@ -29,6 +29,7 @@ import (
 	"github.com/rhuss/sandcast/internal/profile"
 	"github.com/rhuss/sandcast/internal/redact"
 	"github.com/rhuss/sandcast/internal/registry"
+	"github.com/rhuss/sandcast/internal/safetext"
 	"github.com/rhuss/sandcast/internal/version"
 )
 
@@ -336,7 +337,7 @@ func Plan(ctx context.Context, env Env, opts PlanOptions) (*Planned, error) {
 	}
 	for _, ov := range profOverrides {
 		if referenced[ov.ID] {
-			p.Notices = append(p.Notices, fmt.Sprintf("profile %s: %s overrides %s", ov.ID, ov.Winner, ov.Loser))
+			p.Notices = append(p.Notices, safetext.Escape(fmt.Sprintf("profile %s: %s overrides %s", ov.ID, ov.Winner, ov.Loser)))
 		}
 	}
 	var unsafe []string

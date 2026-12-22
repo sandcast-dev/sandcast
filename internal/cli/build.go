@@ -15,6 +15,7 @@ import (
 	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/pipeline"
 	"github.com/rhuss/sandcast/internal/plan"
+	"github.com/rhuss/sandcast/internal/safetext"
 	"github.com/rhuss/sandcast/internal/shell"
 	"github.com/rhuss/sandcast/internal/verify"
 )
@@ -103,7 +104,7 @@ is never retried. --verify runs every component check afterwards.`,
 			built, err := pipeline.Build(cmd.Context(), env, planned, opts)
 			report := buildReportOf(env, planned, built, runtimeNotices)
 			if err != nil {
-				report.Error = err.Error()
+				report.Error = safetext.EscapeLines(err.Error())
 				// Only a finished build has an image to start a sandbox from.
 				report.SandboxCreate = ""
 			}
@@ -149,7 +150,7 @@ func (a *App) printLogTail(path string, n int) {
 	if err != nil || len(data) == 0 {
 		return
 	}
-	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(safetext.EscapeLines(string(data)), "\n"), "\n")
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/rhuss/sandcast/internal/probe"
 	"github.com/rhuss/sandcast/internal/profile"
 	"github.com/rhuss/sandcast/internal/registry"
+	"github.com/rhuss/sandcast/internal/safetext"
 	"github.com/rhuss/sandcast/internal/shell"
 	"github.com/rhuss/sandcast/internal/version"
 )
@@ -534,6 +535,13 @@ func Build(in Inputs) (*Plan, error) {
 	sort.Slice(p.ProbeDelta, func(i, j int) bool { return p.ProbeDelta[i].ComponentKey < p.ProbeDelta[j].ComponentKey })
 	sort.Slice(p.Components, func(i, j int) bool { return p.Components[i].Key < p.Components[j].Key })
 	sort.Slice(p.Unresolved, func(i, j int) bool { return p.Unresolved[i].Key < p.Unresolved[j].Key })
+	// Notices without a kind and reasons can quote the base image too.
+	for i, n := range p.Notices {
+		p.Notices[i] = safetext.Escape(n)
+	}
+	for i := range p.Unresolved {
+		p.Unresolved[i].Reason = safetext.Escape(p.Unresolved[i].Reason)
+	}
 	return p, nil
 }
 

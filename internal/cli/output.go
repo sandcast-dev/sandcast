@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"text/tabwriter"
+
+	"github.com/rhuss/sandcast/internal/safetext"
 )
 
 // writeJSON prints one JSON document followed by a newline.
@@ -32,8 +34,14 @@ func newTable(w io.Writer, header ...string) *table {
 	return t
 }
 
+// row adds a row. Cells hold facts of base images and output of checks, so
+// control characters are escaped, line ends too; only tabs stay.
 func (t *table) row(cols ...string) {
-	_, _ = fmt.Fprintln(t.tw, strings.Join(cols, "\t"))
+	cells := make([]string, len(cols))
+	for i, c := range cols {
+		cells[i] = strings.ReplaceAll(safetext.EscapeLines(c), "\n", `\x0a`)
+	}
+	_, _ = fmt.Fprintln(t.tw, strings.Join(cells, "\t"))
 }
 
 func (t *table) flush() error { return t.tw.Flush() }
