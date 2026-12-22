@@ -275,13 +275,13 @@ wrote .sandcast/build/openshell/plan.yaml
 
 With `--json`, the command prints the plan itself, with the same fields as `plan.yaml`.
 
-Each `probe_delta` entry of a mise component that `mise.lock` locks for the target platform carries `locked_version`, and entries the workspace rule changed carry `ignored_paths`. Notices with a kind have the form `<kind>: <component or image>: <message>`, follow the other notices sorted by kind and component, and appear as `notice:` lines:
+Each `probe_delta` entry of a mise component that `mise.lock` locks for the target platform carries `locked_version`, and entries the workspace rule changed carry the hidden `PATH` hits as `ignored_paths`. Notices with a kind have the form `<kind>: <component or image>: <message>`, follow the other notices sorted by kind and component, and appear as `notice:` lines:
 
 | Kind | Meaning |
 |------|---------|
 | `lockfile-shadow` | The base image has a different version than `mise.lock`; the locked version is installed. |
 | `unknown-version` | The base image's version could not be read, or came from a copy under the overmount home; the locked version is installed. |
-| `workspace-path` | OpenShell target: the first `PATH` hit of a binary (by its path or the file it resolves to) lies under the overmount home (`base_image.overmount_home`) while another copy decides, a base image `PATH` entry under the overmount home or not absolute (`.`, `bin`, `~/.local/bin`) is left out of the image `PATH` and the session `PATH`, or a base image variable that names a path under the overmount home (`VIRTUAL_ENV=/sandbox/.venv`) is cleared or keeps only its entries outside it. A binary hidden at every hit is reported as a relocation notice instead (`reprovisioned`, or `hidden` when nothing can install it). |
+| `workspace-path` | OpenShell target: the first `PATH` hit of a binary is hidden (its path or the file it resolves to lies under the overmount home, `base_image.overmount_home`) while another copy decides; a link into the home from outside is not skipped at run time, and the notice says so; a base image `PATH` entry under the overmount home or not absolute (`.`, `bin`, `~/.local/bin`) is left out of the image `PATH` and the session `PATH`; or a base image variable that names a path under the overmount home (`VIRTUAL_ENV=/sandbox/.venv`) is cleared or keeps only its entries outside it. A binary hidden at every hit is reported as a relocation notice instead (`reprovisioned`, or `hidden` when nothing can install it). |
 | `home-rc-path` | Container target only: a home directory rc file of the base image resets `PATH`. In OpenShell images no shell reads a home rc file, so none is reported. |
 | `reference` | A target image is a Docker Hub reference without a namespace; the notice names the reference it resolves to (`docker.io/library/<name>`). |
 

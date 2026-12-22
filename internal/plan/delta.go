@@ -38,12 +38,15 @@ type DeltaOptions struct {
 // the action is unresolvable. Decisions that depart from a plain present or
 // missing result carry their notices in DeltaEntry.Notices (FR-002).
 //
-// The workspace rule (FR-003) runs first, for every binary of the component
-// and with each PATH hit judged by its path and by the file it resolves to:
-// when every hit of one binary lies under the overmount home, the component
-// counts as missing; when only the first PATH hit of a binary does, a notice
-// names the ignored copy, and for the primary binary, which the check runs,
-// the probed version may have come from the hidden copy and counts as
+// The workspace rule (FR-003) runs first, for every binary of the component.
+// A PATH hit is hidden when its path or the file it resolves to lies under
+// the overmount home. A hidden hit in a directory under the home is skipped
+// at run time, because such directories leave the image PATH and the session
+// PATH; a hidden hit that is a link from outside the home into it is not.
+// When every hit of one binary is hidden, the component counts as missing;
+// when only the first PATH hit of a binary is, a notice names it, and for the
+// primary binary, which the check runs,
+// the probed version may have come from the hidden hit and counts as
 // unknown. A binary without any hit changes nothing. Then, for a mise
 // component with a lock entry, a present version equal to the locked one
 // means skip, and a different or unknown one means shadow with the locked
@@ -72,15 +75,15 @@ func DeltaFor(c *component.Component, selector string, check probe.CheckResult, 
 	// mise shims, put first by a shadow, come before it.
 	linkFirst := false
 	if found && o.OvermountHome != "" {
-		// inside collects the hits under the overmount home; hiddenBins the
-		// hits of the binaries that have no copy outside it; mixedNotices one
+		// inside collects the hidden hits; hiddenBins the hits of the
+		// binaries that have no other; mixedNotices one
 		// notice per binary whose first PATH hit is hidden but has a copy
 		// outside.
 		var inside, hiddenBins, mixedNotices []string
 		for i, b := range binHitsOf(check) {
 			var in, out []string
 			for _, h := range b.hits {
-				if h.under(o.OvermountHome) {
+				if h.hidden(o.OvermountHome) {
 					in = append(in, h.String(o.OvermountHome))
 				} else {
 					out = append(out, h.raw)
@@ -90,10 +93,10 @@ func DeltaFor(c *component.Component, selector string, check probe.CheckResult, 
 			switch {
 			case len(b.hits) == 0:
 			case len(out) == 0:
-				// Every copy of this binary is hidden once the workspace is
-				// mounted: the tool counts as missing.
+				// Every hit of this binary is hidden: the tool counts as
+				// missing.
 				hiddenBins = append(hiddenBins, in...)
-			case b.hits[0].under(o.OvermountHome):
+			case b.hits[0].hidden(o.OvermountHome):
 				first := "first PATH hit"
 				if i > 0 {
 					first = "first PATH hit of " + b.name
@@ -165,7 +168,7 @@ func DeltaFor(c *component.Component, selector string, check probe.CheckResult, 
 		return e, ""
 	}
 	// Without a lock entry, a copy outside the overmount home counts as
-	// present whatever version the hidden copy reported.
+	// present whatever version the hidden hit reported.
 	if check.Status == probe.StatusPresent || primaryMixed {
 		e.Action = ActionSkip
 		return e, ""
@@ -183,9 +186,9 @@ func DeltaFor(c *component.Component, selector string, check probe.CheckResult, 
 // probe could not resolve it).
 type binHit struct{ raw, real string }
 
-// under reports whether the hit lies under the overmount home, as the path
+// hidden reports whether the hit lies under the overmount home, as the path
 // PATH names or as the file it resolves to.
-func (h binHit) under(overmount string) bool {
+func (h binHit) hidden(overmount string) bool {
 	return UnderOvermount(overmount, h.raw) || (h.real != "" && UnderOvermount(overmount, h.real))
 }
 

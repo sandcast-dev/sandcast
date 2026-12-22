@@ -221,9 +221,9 @@ type DeltaEntry struct {
 	// LockedVersion is the version mise.lock locks for the target platform
 	// (mise components with a lock entry only).
 	LockedVersion string `yaml:"locked_version,omitempty" json:"locked_version,omitempty"`
-	// IgnoredPaths are binary paths the workspace rule discarded because
-	// they lie under the overmount home. With Status missing they are every
-	// hit of the tool (Hidden), which plan.Build reports as re-provisioned.
+	// IgnoredPaths are the hidden PATH hits: the ones that lie under the
+	// overmount home. With Status missing they are every
+	// hit of a binary (Hidden), which plan.Build reports as re-provisioned.
 	IgnoredPaths []string `yaml:"ignored_paths,omitempty" json:"ignored_paths,omitempty"`
 	Action       string   `yaml:"action" json:"action"`
 	// Notices explain decisions that depart from a plain present or
