@@ -38,6 +38,9 @@ func Assemble(p *plan.Plan) (string, error) {
 	})); err != nil {
 		return "", err
 	}
+	if err := add(linksSection(p)); err != nil {
+		return "", err
+	}
 	if err := add(uniqueFragment(p, plan.SectionPackages), nil); err != nil {
 		return "", err
 	}

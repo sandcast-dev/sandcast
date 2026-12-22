@@ -56,7 +56,9 @@ _resolve() {
 
 // ResolveScript builds the resolution script for the plan's components:
 // mise-installed components use mise which (the real install path, not the
-// shim), everything else command -v plus readlink -f (R-08).
+// shim), everything else command -v plus readlink -f (R-08). For the
+// OpenShell target it also finds the first hits of every binary
+// (pathScript).
 func ResolveScript(p *plan.Plan) string {
 	var b strings.Builder
 	b.WriteString(resolveHelpers)
@@ -69,14 +71,17 @@ func ResolveScript(p *plan.Plan) string {
 			fmt.Fprintf(&b, "_resolve %s %s %s\n", shell.Quote(c.Key), shell.Quote(bin), usemise)
 		}
 	}
+	b.WriteString(pathScript(p))
 	return b.String()
 }
 
-// ParseResolutions reads the JSON lines of the resolution script, sorted by
-// component and binary. The paths go into network profiles and comments, so
-// one with control characters is an error.
-func ParseResolutions(out []byte) ([]Resolution, error) {
+// ParseResolutions reads the JSON lines of the resolution script: the
+// resolutions, sorted by component and binary, and the first hits. The paths
+// of the resolutions go into network profiles and comments, so one with
+// control characters is an error.
+func ParseResolutions(out []byte) ([]Resolution, []PathHit, error) {
 	var res []Resolution
+	var hits []PathHit
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	for sc.Scan() {
@@ -84,17 +89,29 @@ func ParseResolutions(out []byte) ([]Resolution, error) {
 		if !strings.HasPrefix(line, "{") {
 			continue
 		}
-		var r Resolution
-		if err := json.Unmarshal([]byte(line), &r); err != nil {
-			return nil, fmt.Errorf("parse resolution line %q: %w", line, err)
+		var r struct {
+			Type string `json:"type"`
+			Resolution
+		}
+		var h PathHit
+		err := json.Unmarshal([]byte(line), &r)
+		if err == nil && r.Type == "path" {
+			err = json.Unmarshal([]byte(line), &h)
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("parse resolution line %q: %w", line, err)
+		}
+		if r.Type == "path" {
+			hits = append(hits, h)
+			continue
 		}
 		if safetext.Escape(r.Path) != r.Path {
-			return nil, fmt.Errorf("component %s: the image resolves %s to a path with control characters: %q", r.Component, r.Bin, r.Path)
+			return nil, nil, fmt.Errorf("component %s: the image resolves %s to a path with control characters: %q", r.Component, r.Bin, r.Path)
 		}
-		res = append(res, r)
+		res = append(res, r.Resolution)
 	}
 	if err := sc.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sort.Slice(res, func(i, j int) bool {
 		if res[i].Component != res[j].Component {
@@ -102,17 +119,17 @@ func ParseResolutions(out []byte) ([]Resolution, error) {
 		}
 		return res[i].Bin < res[j].Bin
 	})
-	return res, nil
+	return res, hits, nil
 }
 
 // Resolve runs the resolution script in image as its default (final) user,
 // stopped after engine.HelperTimeout.
-func Resolve(ctx context.Context, eng engine.Engine, image, platform string, p *plan.Plan) ([]Resolution, error) {
+func Resolve(ctx context.Context, eng engine.Engine, image, platform string, p *plan.Plan) ([]Resolution, []PathHit, error) {
 	stdout, stderr, err := engine.RunWithin(ctx, eng, engine.RunSpec{
 		Image: image, Platform: platform, Entrypoint: "/bin/sh", Script: ResolveScript(p),
 	}, engine.HelperTimeout)
 	if err != nil {
-		return nil, fmt.Errorf("resolve binary paths in %s: %w", image, engine.WithStderr(err, stderr))
+		return nil, nil, fmt.Errorf("resolve binary paths in %s: %w", image, engine.WithStderr(err, stderr))
 	}
 	return ParseResolutions(stdout)
 }

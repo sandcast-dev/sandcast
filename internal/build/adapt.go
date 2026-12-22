@@ -13,17 +13,23 @@ import (
 	"github.com/rhuss/sandcast/internal/verify"
 )
 
-// adaptProfiles resolves the binary paths in the stage image, writes the
+// adaptProfiles resolves the binary paths in the stage image, checks that
+// none of them leads into the mounted workspace (checkPaths), writes the
 // profile set adapted to them, runs AfterResolve and scans what pass 2 adds
 // to the image. It returns the value of the profiles index label.
 func (r *run) adaptProfiles(ctx context.Context) (string, error) {
 	r.Log.Phase(PhaseResolve, r.stage)
 	p := r.Plan
-	resolutions, err := Resolve(ctx, r.Engine, r.stage, p.Platform.Value, p)
+	resolutions, hits, err := Resolve(ctx, r.Engine, r.stage, p.Platform.Value, p)
 	if err != nil {
 		return "", err
 	}
 	r.res.Resolutions = resolutions
+	notices, err := checkPaths(p, hits)
+	r.res.Notices = append(r.res.Notices, notices...)
+	if err != nil {
+		return "", err
+	}
 	stageID, err := r.Engine.ImageID(ctx, r.stage)
 	if err != nil {
 		return "", err
