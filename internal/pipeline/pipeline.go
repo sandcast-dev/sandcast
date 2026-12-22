@@ -254,6 +254,9 @@ func Plan(ctx context.Context, env Env, opts PlanOptions) (*Planned, error) {
 	if err := manifest.CheckSecrets(m, env.Layout.RelToRoot(env.Layout.ManifestPath())); err != nil {
 		return nil, &UsageError{Err: err}
 	}
+	if target, err := TargetOf(m, opts.Target); err == nil {
+		env.logf("planning %s for the %s target", m.Name, target)
+	}
 	probed, err := ProbeBase(ctx, env, ProbeOptions{Target: opts.Target, PlatformFlag: opts.PlatformFlag, NoCache: opts.NoCache})
 	if err != nil {
 		return nil, err

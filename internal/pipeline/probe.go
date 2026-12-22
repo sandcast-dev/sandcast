@@ -62,7 +62,7 @@ func ProbeBase(ctx context.Context, env Env, opts ProbeOptions) (*Probed, error)
 			reqs = append(reqs, probe.RequestFor(w.Def, w.Ref.Version))
 		}
 	}
-	env.logf("probing %s for %s", out.Base.Reference, platform.Value)
+	env.logf("probing %s for %s (pulling the image if needed)", out.Base.Reference, platform.Value)
 	result, err := probe.Probe(ctx, env.Engine, out.Base.Reference, platform.Value, reqs,
 		probe.Options{NoCache: opts.NoCache, Cache: &probe.Cache{Dir: env.CacheDir}})
 	if err != nil {
