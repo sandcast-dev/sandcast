@@ -1,4 +1,7 @@
-package engine
+// Package enginetest holds the scripted container engine that tests of other
+// packages use instead of podman or docker. No production package may import
+// it.
+package enginetest
 
 import (
 	"context"
@@ -9,6 +12,8 @@ import (
 	"maps"
 	"slices"
 	"sync"
+
+	"github.com/rhuss/sandcast/internal/engine"
 )
 
 // Call is one recorded Fake operation.
@@ -18,9 +23,9 @@ type Call struct {
 	// Args are the main arguments (reference, platform, tags).
 	Args []string
 	// Run is set for run calls.
-	Run *RunSpec
+	Run *engine.RunSpec
 	// Build is set for build calls.
-	Build *BuildSpec
+	Build *engine.BuildSpec
 }
 
 // Fake is a scripted Engine for tests. Zero values give sensible defaults:
@@ -35,9 +40,9 @@ type Fake struct {
 	// PullErr fails Pull for the listed references.
 	PullErr map[string]error
 	// RunFunc answers Run calls.
-	RunFunc func(spec RunSpec) (stdout, stderr []byte, err error)
+	RunFunc func(spec engine.RunSpec) (stdout, stderr []byte, err error)
 	// BuildFunc answers Build calls; it may write to spec.Log.
-	BuildFunc func(spec BuildSpec) error
+	BuildFunc func(spec engine.BuildSpec) error
 	// Images is the set of existing image names.
 	Images map[string]bool
 	// Platforms maps a reference to its os/arch; defaults to the last pulled
@@ -92,7 +97,7 @@ func (f *Fake) images() map[string]bool {
 // Name implements Engine.
 func (f *Fake) Name() string {
 	if f.EngineName == "" {
-		return Podman
+		return engine.Podman
 	}
 	return f.EngineName
 }
@@ -147,7 +152,7 @@ func (f *Fake) Digest(ctx context.Context, ref string) (string, error) {
 	}
 	d, ok := f.Digests[ref]
 	if !ok || d == "" {
-		return "", ErrNoDigest
+		return "", engine.ErrNoDigest
 	}
 	return d, nil
 }
@@ -163,7 +168,7 @@ func (f *Fake) ImageID(ctx context.Context, ref string) (string, error) {
 }
 
 // Run implements Engine.
-func (f *Fake) Run(ctx context.Context, spec RunSpec) ([]byte, []byte, error) {
+func (f *Fake) Run(ctx context.Context, spec engine.RunSpec) ([]byte, []byte, error) {
 	s := spec
 	f.record(Call{Op: "run", Args: []string{spec.Image}, Run: &s})
 	if err := ctx.Err(); err != nil {
@@ -176,7 +181,7 @@ func (f *Fake) Run(ctx context.Context, spec RunSpec) ([]byte, []byte, error) {
 }
 
 // Build implements Engine.
-func (f *Fake) Build(ctx context.Context, spec BuildSpec) error {
+func (f *Fake) Build(ctx context.Context, spec engine.BuildSpec) error {
 	s := spec
 	f.record(Call{Op: "build", Args: append([]string(nil), spec.Tags...), Build: &s})
 	if err := ctx.Err(); err != nil {
@@ -287,5 +292,4 @@ func (f *Fake) ImageNames() []string {
 	return slices.Sorted(maps.Keys(f.images()))
 }
 
-var _ Engine = (*Fake)(nil)
-var _ Engine = (*Exec)(nil)
+var _ engine.Engine = (*Fake)(nil)

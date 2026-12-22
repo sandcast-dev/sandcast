@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/rhuss/sandcast/internal/engine"
+	"github.com/rhuss/sandcast/internal/engine/enginetest"
 	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/plan"
 	"github.com/rhuss/sandcast/internal/probe"
@@ -31,8 +32,8 @@ func testPlan() *plan.Plan {
 
 // checkEngine answers the check script by looking at which commands it
 // contains, emitting JSON check lines like the real script.
-func checkEngine(lines map[string]string) *engine.Fake {
-	return &engine.Fake{RunFunc: func(spec engine.RunSpec) ([]byte, []byte, error) {
+func checkEngine(lines map[string]string) *enginetest.Fake {
+	return &enginetest.Fake{RunFunc: func(spec engine.RunSpec) ([]byte, []byte, error) {
 		var out strings.Builder
 		for key, line := range lines {
 			if strings.Contains(spec.Script, key) {
@@ -349,7 +350,7 @@ func TestMiseProjectCheckRunsLocally(t *testing.T) {
 // image-condition check passes (FR-010, SC-004).
 func TestRunSessionFailureFailsVerify(t *testing.T) {
 	p := openshellPlan("zsh")
-	eng := &engine.Fake{RunFunc: func(spec engine.RunSpec) ([]byte, []byte, error) {
+	eng := &enginetest.Fake{RunFunc: func(spec engine.RunSpec) ([]byte, []byte, error) {
 		var out strings.Builder
 		for _, m := range regexp.MustCompile(`(?m)^_check '([^']*)'`).FindAllStringSubmatch(spec.Script, -1) {
 			key := m[1]

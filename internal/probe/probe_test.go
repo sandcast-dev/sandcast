@@ -15,6 +15,7 @@ import (
 
 	"github.com/rhuss/sandcast/internal/component"
 	"github.com/rhuss/sandcast/internal/engine"
+	"github.com/rhuss/sandcast/internal/engine/enginetest"
 )
 
 const (
@@ -71,8 +72,8 @@ func scriptKeys(script string) []string {
 	return keys
 }
 
-func newFake(im *image) *engine.Fake {
-	return &engine.Fake{
+func newFake(im *image) *enginetest.Fake {
+	return &enginetest.Fake{
 		Digests: map[string]string{testRef: testDigest},
 		RunFunc: im.run,
 	}
@@ -100,7 +101,7 @@ func opts(t *testing.T) Options {
 	return Options{Cache: &Cache{Dir: t.TempDir()}, Now: func() time.Time { return testNow }}
 }
 
-func lastScript(t *testing.T, f *engine.Fake) string {
+func lastScript(t *testing.T, f *enginetest.Fake) string {
 	t.Helper()
 	calls := f.Calls()
 	for i := len(calls) - 1; i >= 0; i-- {
@@ -269,7 +270,7 @@ func TestProbeEmptyPlatformUsesImagePlatform(t *testing.T) {
 	assert.Equal(t, "linux/amd64", lastRun(t, f).Platform)
 }
 
-func lastRun(t *testing.T, f *engine.Fake) engine.RunSpec {
+func lastRun(t *testing.T, f *enginetest.Fake) engine.RunSpec {
 	t.Helper()
 	calls := f.Calls()
 	for i := len(calls) - 1; i >= 0; i-- {
@@ -285,7 +286,7 @@ func TestProbePullAndDigest(t *testing.T) {
 	pullErr := errors.New("dial tcp: network is unreachable")
 	tests := []struct {
 		name    string
-		setup   func(f *engine.Fake)
+		setup   func(f *enginetest.Fake)
 		offline bool
 		err     string
 		isErr   error
@@ -294,7 +295,7 @@ func TestProbePullAndDigest(t *testing.T) {
 	}{
 		{
 			name: "pull failure with local image",
-			setup: func(f *engine.Fake) {
+			setup: func(f *enginetest.Fake) {
 				f.PullErr = map[string]error{testRef: pullErr}
 				f.Images = map[string]bool{testRef: true}
 				f.Platforms = map[string]string{testRef: testPlatform}
@@ -304,7 +305,7 @@ func TestProbePullAndDigest(t *testing.T) {
 		},
 		{
 			name: "pull failure without local image",
-			setup: func(f *engine.Fake) {
+			setup: func(f *enginetest.Fake) {
 				f.PullErr = map[string]error{testRef: pullErr}
 			},
 			err:   "pull " + testRef + ": dial tcp: network is unreachable (the image is not available locally)",
@@ -313,7 +314,7 @@ func TestProbePullAndDigest(t *testing.T) {
 		},
 		{
 			name: "pull failure with local image of another platform",
-			setup: func(f *engine.Fake) {
+			setup: func(f *enginetest.Fake) {
 				f.PullErr = map[string]error{testRef: pullErr}
 				f.Images = map[string]bool{testRef: true}
 				f.Platforms = map[string]string{testRef: "linux/amd64"}
@@ -324,7 +325,7 @@ func TestProbePullAndDigest(t *testing.T) {
 		},
 		{
 			name: "offline with local image",
-			setup: func(f *engine.Fake) {
+			setup: func(f *enginetest.Fake) {
 				f.Images = map[string]bool{testRef: true}
 				f.Platforms = map[string]string{testRef: testPlatform}
 			},
@@ -338,14 +339,14 @@ func TestProbePullAndDigest(t *testing.T) {
 		},
 		{
 			name:  "missing digest",
-			setup: func(f *engine.Fake) { f.Digests = nil },
+			setup: func(f *enginetest.Fake) { f.Digests = nil },
 			err:   "probe " + testRef + ": read image digest",
 			isErr: engine.ErrNoDigest,
 			pulls: 1,
 		},
 		{
 			name:  "malformed digest",
-			setup: func(f *engine.Fake) { f.Digests = map[string]string{testRef: "sha256:../../etc"} },
+			setup: func(f *enginetest.Fake) { f.Digests = map[string]string{testRef: "sha256:../../etc"} },
 			err:   "invalid image digest",
 			pulls: 1,
 		},

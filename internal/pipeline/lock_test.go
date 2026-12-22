@@ -13,6 +13,7 @@ import (
 
 	"github.com/rhuss/sandcast/internal/build"
 	"github.com/rhuss/sandcast/internal/engine"
+	"github.com/rhuss/sandcast/internal/engine/enginetest"
 	"github.com/rhuss/sandcast/internal/fsutil"
 	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/plan"
@@ -21,11 +22,11 @@ import (
 
 // lockEnv returns an environment and a buildable plan for the openshell
 // target of a fresh project, with a fake engine.
-func lockEnv(t *testing.T) (Env, *Planned, *engine.Fake) {
+func lockEnv(t *testing.T) (Env, *Planned, *enginetest.Fake) {
 	t.Helper()
 	root := t.TempDir()
 	// The plan has no components, so binary resolution finds nothing.
-	eng := &engine.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) { return nil, nil, nil }}
+	eng := &enginetest.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) { return nil, nil, nil }}
 	env := Env{
 		Layout:   fsutil.Layout{Root: root},
 		Manifest: manifest.Skeleton("demo", "x", manifest.TargetOpenShell, manifest.SkeletonOptions{}),

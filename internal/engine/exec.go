@@ -454,3 +454,5 @@ func gracefulCancel(cmd *exec.Cmd) {
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 15 * time.Second
 }
+
+var _ Engine = (*Exec)(nil)

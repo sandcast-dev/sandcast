@@ -15,6 +15,7 @@ import (
 
 	"github.com/rhuss/sandcast"
 	"github.com/rhuss/sandcast/internal/engine"
+	"github.com/rhuss/sandcast/internal/engine/enginetest"
 	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/plan"
 	"github.com/rhuss/sandcast/internal/profile"
@@ -42,8 +43,8 @@ func testOptions(t *testing.T, eng engine.Engine) Options {
 	}
 }
 
-func fakeEngine() *engine.Fake {
-	return &engine.Fake{
+func fakeEngine() *enginetest.Fake {
+	return &enginetest.Fake{
 		RunFunc: func(spec engine.RunSpec) ([]byte, []byte, error) {
 			return []byte(resolveOutput), nil, nil
 		},
@@ -57,7 +58,7 @@ func TestRunSuccess(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "localhost/demo:latest", res.Image)
 
-	builds := []engine.Call{}
+	builds := []enginetest.Call{}
 	for _, c := range eng.Calls() {
 		if c.Op == "build" {
 			builds = append(builds, c)
@@ -163,12 +164,12 @@ func TestRunDebugTagFailureReportsStage(t *testing.T) {
 	assert.Contains(t, eng.ImageNames(), res.StageImage)
 }
 
-type tagFailEngine struct{ *engine.Fake }
+type tagFailEngine struct{ *enginetest.Fake }
 
 func (e *tagFailEngine) Tag(context.Context, string, string) error { return errors.New("tag failed") }
 
 func TestRunFlagsUnresolvedProfile(t *testing.T) {
-	eng := &engine.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) {
+	eng := &enginetest.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) {
 		return []byte(`{"component":"go","bin":"go","path":"/opt/mise/installs/go/1.25.1/bin/go","method":"mise-which"}` + "\n"), nil, nil
 	}}
 	o := testOptions(t, eng)
@@ -371,7 +372,7 @@ func TestRunFlagsProfileWithWritableBinary(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(o.Dir, "profiles", "go-proxy.yaml"))
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "# Flagged:      binaries under paths the sandbox can write")
-	var final engine.Call
+	var final enginetest.Call
 	for _, c := range eng.Calls() {
 		if c.Op == "build" {
 			final = c
@@ -410,7 +411,7 @@ func TestRunUntagsImageWhenOutputsLeakASecret(t *testing.T) {
 }
 
 func TestRunHarnessFilesAndMCPProfiles(t *testing.T) {
-	eng := &engine.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) {
+	eng := &enginetest.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) {
 		return []byte(resolveOutput + `{"component":"claude-code","bin":"claude","path":"/opt/mise/installs/claude/2.1.0/claude","method":"mise-which"}` + "\n"), nil, nil
 	}}
 	o := testOptions(t, eng)
@@ -573,7 +574,7 @@ func TestRunReportsImageItCouldNotRemove(t *testing.T) {
 	assert.ErrorContains(t, err, "remove it before pushing")
 }
 
-type rmiFailEngine struct{ *engine.Fake }
+type rmiFailEngine struct{ *enginetest.Fake }
 
 func (e *rmiFailEngine) RemoveImage(ctx context.Context, ref string) error {
 	if strings.HasSuffix(ref, ":latest") {
@@ -598,7 +599,7 @@ func TestRunReportsKeptStageItCouldNotRemove(t *testing.T) {
 	assert.Equal(t, "localhost/demo:sandcast-stage", res.StageImage, "the stage that is still there is reported")
 }
 
-type stageRmiFailEngine struct{ *engine.Fake }
+type stageRmiFailEngine struct{ *enginetest.Fake }
 
 func (e *stageRmiFailEngine) RemoveImage(ctx context.Context, ref string) error {
 	if strings.HasSuffix(ref, ":sandcast-stage") {
