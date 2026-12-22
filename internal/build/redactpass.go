@@ -261,10 +261,27 @@ func scanContent(name string, data []byte) []redact.Hit {
 	return redact.Scan(string(data))
 }
 
-// deepYAML reports whether data could nest brackets or list markers more
-// than maxYAMLDepth deep. It counts the opening brackets only, because a
-// closing one can be part of a string.
+// deepYAML reports whether data could nest more than maxYAMLDepth deep. It
+// counts the opening brackets only, because a closing one can be part of a
+// string, and the list and key markers at the start of each line, whatever
+// the space between them. Markers on lines of their own need a growing
+// indentation, which maxYAMLSize bounds.
 func deepYAML(data []byte) bool {
-	return bytes.Count(data, []byte("["))+bytes.Count(data, []byte("{")) > maxYAMLDepth ||
-		bytes.Contains(data, bytes.Repeat([]byte("- "), maxYAMLDepth))
+	if bytes.Count(data, []byte("["))+bytes.Count(data, []byte("{")) > maxYAMLDepth {
+		return true
+	}
+	markers, start := 0, true
+	for _, c := range data {
+		switch {
+		case c == '\n' || c == '\r':
+			markers, start = 0, true
+		case start && (c == '-' || c == '?'):
+			if markers++; markers > maxYAMLDepth {
+				return true
+			}
+		case c != ' ' && c != '\t':
+			start = false
+		}
+	}
+	return false
 }

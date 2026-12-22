@@ -275,3 +275,11 @@ func TestRedactPassTime(t *testing.T) {
 	assert.Equal(t, []string{"long.yaml (line 200001): github-token ghp_***"}, se.Findings)
 	assert.Less(t, time.Since(start), 20*time.Second)
 }
+
+func TestDeepYAML(t *testing.T) {
+	for _, marker := range []string{"- ", "-  ", "-\t", "? ", "- ? ", "[", "{"} {
+		assert.True(t, deepYAML([]byte("a:\n  "+strings.Repeat(marker, maxYAMLDepth+1)+"x\n")), "%q", marker)
+		assert.False(t, deepYAML([]byte("a:\n  "+strings.Repeat(marker, 100)+"x\n")), "%q", marker)
+	}
+	assert.False(t, deepYAML([]byte(strings.Repeat("- item - with dashes\n", 2*maxYAMLDepth))), "a long flat list")
+}
