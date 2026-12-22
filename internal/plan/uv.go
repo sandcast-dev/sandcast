@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"path"
 
-	"github.com/rhuss/sandcast/internal/shell"
+	"github.com/rhuss/sandcast/internal/component"
 )
 
 // uv looks for the Python interpreters it manages in one directory, by
@@ -23,10 +23,15 @@ const (
 	UVPythonDir = UVDir + "/python"
 )
 
+// absPath reports whether uv can use value as a directory. uv takes it as it
+// is, and every generated file quotes it, so only a control character, which
+// no generated file can hold, is refused besides a relative path.
+func absPath(value string) bool { return path.IsAbs(value) && !component.HasControl(value) }
+
 // setUVPythonDir sets UVPythonDirVar in the image environment (spec 004
 // FR-020). The value of a component or a harness, which setup holds already,
-// wins; the overmount guard refuses one in the overmount home. Then comes a
-// plain absolute base image value outside the home, and last UVPythonDir,
+// wins; the overmount guard refuses one in the overmount home. Then comes an
+// absolute base image value outside the home, and last UVPythonDir,
 // for which it reports own. It runs before clearImageEnv, which would clear a
 // base image value in the home and make sessions unset the variable. The
 // returned notice names a base image value that was replaced.
@@ -43,9 +48,9 @@ func setUVPythonDir(setup *ImageSetup, baseEnv []EnvVar, overmount string) (own 
 	switch {
 	case base == "":
 		value = UVPythonDir
-	case !shell.SafeAbsPath(base), UnderOvermount(overmount, path.Clean(base)):
+	case !absPath(base), UnderOvermount(overmount, path.Clean(base)):
 		value = UVPythonDir
-		why := "is not a plain absolute path"
+		why := "is not an absolute path"
 		if UnderOvermount(overmount, path.Clean(base)) {
 			why = "points under the overmount home " + overmount
 		}

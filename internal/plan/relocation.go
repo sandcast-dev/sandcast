@@ -407,6 +407,14 @@ func checkOvermountGuard(p *Plan, overmount string, policyPaths []string) error 
 			return fmt.Errorf("image env %s=%s points under the overmount home %s, so a shell or tool would read its configuration or run code from the mounted workspace; remove it from the component or harness",
 				e.Name, safetext.Escape(e.Value), overmount)
 		}
+		if e.Name == UVPythonDirVar {
+			// No shell expands it, so any absolute path will do.
+			if !absPath(e.Value) {
+				return fmt.Errorf("image env %s=%s is not an absolute path, so uv would look for interpreters in the mounted workspace; use an absolute path outside the overmount home %s in the component or harness",
+					e.Name, safetext.Escape(e.Value), overmount)
+			}
+			continue
+		}
 		if !shell.SafeAbsPath(e.Value) {
 			return fmt.Errorf("image env %s=%s is not a plain absolute path; the shell expands it at run time, so it could name a file in the mounted workspace; use an absolute path outside the overmount home %s in the component or harness",
 				e.Name, safetext.Escape(e.Value), overmount)
