@@ -204,10 +204,9 @@ type binHits struct {
 }
 
 // binHitsOf returns the PATH hits of every binary of the check, the first
-// one primary. A result without per-binary hits falls back to the PATH hits
-// of the first binary, or its one resolved path.
+// one primary.
 func binHitsOf(check probe.CheckResult) []binHits {
-	var out []binHits
+	out := make([]binHits, 0, len(check.Bins))
 	for _, b := range check.Bins {
 		bh := binHits{name: b.Name}
 		for i, p := range b.Paths {
@@ -219,18 +218,7 @@ func binHitsOf(check probe.CheckResult) []binHits {
 		}
 		out = append(out, bh)
 	}
-	if len(out) > 0 {
-		return out
-	}
-	paths := check.Paths
-	if len(paths) == 0 && check.Path != "" {
-		paths = []string{check.Path}
-	}
-	bh := binHits{}
-	for _, p := range paths {
-		bh.hits = append(bh.hits, binHit{raw: p})
-	}
-	return []binHits{bh}
+	return out
 }
 
 // sameVersion compares a probed and a locked version, ignoring a leading v.

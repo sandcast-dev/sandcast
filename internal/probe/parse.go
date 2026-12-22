@@ -24,12 +24,12 @@ const (
 
 // rawCheck is one check line of the probe output. Timeout is set when the
 // check was stopped at the time limit, by timeout(1) or the script's
-// watchdog.
+// watchdog. The script also prints "paths", the hits of the first binary,
+// which bins holds as well, so the parser ignores them.
 type rawCheck struct {
 	Key     string    `json:"key"`
 	Exit    int       `json:"exit"`
 	Path    string    `json:"path"`
-	Paths   []string  `json:"paths"`
 	Bins    []BinHits `json:"bins"`
 	Out     string    `json:"out"`
 	Timeout bool      `json:"timeout"`
@@ -171,9 +171,6 @@ func parseCheck(line []byte, keys map[string]bool) (rawCheck, error) {
 		return c, fmt.Errorf("duplicate check line for %s", c.Key)
 	}
 	keys[c.Key] = true
-	if len(c.Paths) == 0 {
-		c.Paths = nil
-	}
 	bins := c.Bins[:0]
 	for _, b := range c.Bins {
 		if b.Name == "" {
