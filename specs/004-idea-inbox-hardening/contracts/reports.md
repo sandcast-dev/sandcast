@@ -16,6 +16,7 @@ No new fields. Changed meaning:
 |---|---|
 | `unscanned-archive` | `unscanned-archive: <path in the build directory>: <reason>; its content was not checked for credentials` |
 | `build-log` | `build-log: push: the output could not be written: <error>` |
+| `build-log` | `build-log: push: the log was removed, because a credential in the push output could not be replaced: <error>`; the report then names no build log |
 | `workspace-path` | `workspace-path: <component>: <binary> is not on the PATH after the installation` for a binary other than the primary one |
 
 `unscanned-archive` is printed on stderr before pass 1 as well. None of these enters `plan.yaml`.

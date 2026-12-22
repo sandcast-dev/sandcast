@@ -330,7 +330,34 @@ A runtime that starts sandboxes from the image can read the label to learn which
 podman image inspect localhost/demo:latest --format '{{index .Labels "io.sandcast.profiles-index"}}'
 ```
 
-After pass 2, sandcast removes the per-run stage image. With `--keep-stage` it instead retags the stage to the stable `<image>:sandcast-stage` and keeps it. It then scans every file in the build directory for credential-shaped values and pushes the image when `--push` or the target field `push: true` asks for it. The push and its output go to `build.log` under a `### sandcast push: <ref>` heading, and the build report shows the fully qualified reference, whether the image was pushed, the registry digest and the `openshell sandbox create --from <ref>` command. A gateway on a cluster can pull only a pushed registry reference, often for another architecture than your machine's; the [cross-architecture guide](cross-arch.md) shows how to build and push such an image.
+After pass 2, sandcast removes the per-run stage image. With `--keep-stage` it instead retags the stage to the stable `<image>:sandcast-stage` and keeps it. It then scans every file in the build directory for credential-shaped values. With `--verify`, the checks of [step 4](#step-4-verify) run next. Last, the image is pushed when `--push` or the target field `push: true` asks for it. A failed check, or a verify that cannot run, means that nothing is pushed: the build exits 1, the report says `pushed: false`, and the image stays in local storage under its final tag. The build report shows the fully qualified reference, whether the image was pushed, the registry digest and the `openshell sandbox create --from <ref>` command. A gateway on a cluster can pull only a pushed registry reference, often for another architecture than your machine's; the [cross-architecture guide](cross-arch.md) shows how to build and push such an image.
+
+### Following a build
+
+A build can take many minutes. The phases before the build lock report on stderr (`planning ...`, `probing ...`, `building ...`); everything after it goes to `.sandcast/build/<target>/build.log`, which every build starts anew. Each phase begins with one marker line, and the last line names the outcome:
+
+```text
+### sandcast scan context: .sandcast/build/openshell
+### sandcast pass 1: localhost/demo:sandcast-stage-4f1d22c8
+### sandcast resolve: localhost/demo:sandcast-stage-4f1d22c8
+### sandcast pass 2: localhost/demo:latest
+### sandcast scan outputs: .sandcast/build/openshell
+### sandcast verify: localhost/demo:latest
+### sandcast push: localhost/demo:latest
+### sandcast done: succeeded
+```
+
+`verify` and `push` appear only when they run. A build that fails ends with `### sandcast done: failed in <phase>`, an interrupted one with `### sandcast done: interrupted in <phase>`. A log without a `done` line belongs to a running build or to one that was killed. The last marker is the current phase:
+
+```sh
+grep '^### sandcast ' .sandcast/build/openshell/build.log | tail -n 1
+```
+
+`scan context`, `resolve`, `scan outputs` and `verify` write nothing while they work. `resolve` ends after five minutes at the latest, and `verify` has the time limits of its checks. `pass 1` and `pass 2` have no limit of their own. The longest quiet step with a time limit is the download of mise (up to three attempts of five minutes), so a log that has not changed for 25 minutes in one of these phases points to a stalled build. A push can be quiet for long while it uploads one large layer.
+
+The markers show progress only. A command inside the image can print the same text, so take the result from the exit status and the report.
+
+The output of the push reaches the log line by line while the push runs. sandcast replaces every credential in a line with a placeholder such as `${SANDCAST_SECRET_1}` before it writes the line, holds a private key block back until it is complete, and leaves out a line longer than 1 MiB with a remark. When the push has ended, its section is checked once more as a whole, for credentials that a single line does not show. If the log cannot be written, the push goes on and the report carries a `build-log` notice.
 
 ## Step 4: verify
 
@@ -367,9 +394,9 @@ sandcast starts its throwaway containers (the probe, the path resolution pass an
 
 ## When a build fails
 
-A failed `sandcast build` exits 1 and is never retried. It leaves `Containerfile` and `build.log` in `.sandcast/build/<target>/` for inspection.
+A failed `sandcast build` exits 1 and is never retried. It leaves `Containerfile` and `build.log` in `.sandcast/build/<target>/` for inspection. The last line of `build.log` names the phase that failed.
 
-- **Pass 1 failed.** No image is kept. `build.log` contains the engine output after the line `### sandcast pass 1: <image>:sandcast-stage`. Find the failing step and map it to its section through the section comments in the Containerfile.
+- **Pass 1 failed.** No image is kept. `build.log` contains the engine output after the line `### sandcast pass 1: <image>:sandcast-stage-<random>`. Find the failing step and map it to its section through the section comments in the Containerfile.
 - **A later step failed** (path resolution, profile adaptation or lint, or pass 2). The pass-1 image is kept as `<image>:sandcast-debug`, so you can look inside it:
 
   ```sh

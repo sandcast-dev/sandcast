@@ -68,6 +68,7 @@ CONTAINER_CONNECTION=amd64-builder sandcast build --platform linux/amd64 --verif
 ```
 
 The image is built and stored on the remote host, so the gateway can only pull it from a registry: set `targets.openshell.push: true` (or pass `--push`) and use a registry reference the cluster can reach.
+With `--verify`, the image is pushed only after every check has passed.
 `sandcast build` prints the pushed reference, the digest and a ready-to-run `openshell sandbox create --from <ref>` line.
 Run `sandcast verify` with the same `CONTAINER_CONNECTION`, because the image exists only on that host.
 

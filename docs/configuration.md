@@ -99,7 +99,7 @@ The plan chooses the relocation target per dotfile (there is no override in v1):
 |-------|------|---------|-------|
 | `targets.<target>.image` | string | | Required. Image name without tag; validation rejects a tag or digest here (use `tag`). |
 | `targets.<target>.tag` | string | `latest` | Image tag. |
-| `targets.<target>.push` | boolean | `false` | Push the final image after the build, like `sandcast build --push`. `sandcast build --push=false` skips the push for one build. |
+| `targets.<target>.push` | boolean | `false` | Push the final image after the build, like `sandcast build --push`; with `sandcast build --verify`, only when every check has passed. `sandcast build --push=false` skips the push for one build. |
 | `targets.container.allowed_domains_file` | string | `allowed-domains.txt` | File name of the allowed-domains list in `.sandcast/build/container/`. The value must be a plain file name: a single path element with no `/` or `\`, not blank, and not `.` or `..`. It must not start with a dot (sandcast keeps hidden files of its own there), and it must not be a name sandcast writes in that directory itself (`.lock`, `build.log`, `plan.yaml`, `policy.yaml`, `verify.yaml`, `Containerfile`, `Containerfile.final`, `profiles`, `mise`, `shell`, `harness`, `dotfiles`), compared without regard to case. Only the container target accepts this field. |
 
 `<target>` is `openshell` or `container`. Commands without `--target` use `openshell` when it is declared, otherwise `container`.
@@ -394,7 +394,7 @@ All sandcast files in a project live under `.sandcast/`. The top level holds com
 | `shell/sandcast-env.sh` | `build` | The session environment script, installed as `/etc/profile.d/sandcast-env.sh` (see [the session environment](guides/build.md#the-session-environment)). |
 | `dotfiles/<encoded target>` | `build` | The redacted content of each baked dotfile, staged for the build context under its relocation target with `/` and `%` percent-encoded (for example `dotfiles/etc%2Fgitconfig`). |
 | `harness/` | `build` | Harness files staged for the build context. |
-| `build.log` | `build` | The engine output of both passes. |
+| `build.log` | `build` | One marker line per phase, the engine output of both passes, the redacted output of the push, and the outcome (see [following a build](guides/build.md#following-a-build)). Started anew by every build as soon as it holds the build lock. |
 | `profiles/<id>.yaml` | `build`, `profiles export` | The adapted provider profiles. |
 | `profiles/index.yaml` | `build`, `profiles export` | The adapted profile set index. |
 | `verify.yaml` | `verify`, `build --verify` | The verify report: `image`, `results` (per component `component_key`, `ok`, `status`, `version`, `output`), `passed`, `failed`. |

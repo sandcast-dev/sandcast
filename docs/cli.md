@@ -244,7 +244,8 @@ sandcast plan [flags]
 
 ```console
 $ sandcast plan
-probing ghcr.io/nvidia/openshell-community/sandboxes/base:latest for linux/arm64
+planning demo for the openshell target
+probing ghcr.io/nvidia/openshell-community/sandboxes/base:latest for linux/arm64 (pulling the image if needed)
 probe cache hit: no container started
 target:           openshell
 platform:         linux/arm64 (from host)
@@ -302,13 +303,15 @@ sandcast build [flags]
 | `--target <openshell\|container>` | the default target | Target to build. |
 | `--platform <platform>` | the manifest `platform`, else the host | Target platform. |
 | `--verify` | off | Run every component check in the built image afterwards, plus the session checks for the OpenShell target (see [sandcast verify](#sandcast-verify)). |
-| `--push` | the target field `push` | Push the final image. An explicit `--push` or `--push=false` overrides the target field `push`. |
+| `--push` | the target field `push` | Push the final image. With `--verify`, the push starts only after every check has passed. An explicit `--push` or `--push=false` overrides the target field `push`. |
 | `--no-cache-layers` | off | Build pass 1 without the engine layer cache. |
 | `--keep-stage` | off | Keep the pass-1 image as `<image>:sandcast-stage`. |
 
 `build` runs the plan first, using the probe cache. It refuses to start with exit 2 when the plan has binary conflicts or blocking unresolved components; optional unresolved components are skipped with a message. Every plan notice is printed to stderr as `notice: ...` before the build starts, including each dotfile relocated and each component re-provisioned because of the OpenShell home overmount. Pass 1 builds the full image under a per-run stage tag, `<image>:sandcast-stage-<random>`, so a concurrent build of the same image name does not replace it between the passes. sandcast then resolves every component binary inside that image, writes the adapted profiles, and pass 2 adds them under `/usr/share/sandcast/profiles` together with the `io.sandcast.*` labels under the final tag. The [build guide](guides/build.md) describes each step.
 
-A failed build exits 1, leaves `Containerfile` and `build.log` in the build directory, and is never retried. Without `--verbose` it prints the last 25 lines of `build.log` to stderr. When pass 1 completed and a later step failed, the pass-1 image is kept as `<image>:sandcast-debug`. With `--verify`, a failed check also exits 1 after every result has been reported.
+A failed build exits 1, leaves `Containerfile` and `build.log` in the build directory, and is never retried. Without `--verbose` it prints the last 25 lines of `build.log` to stderr. When pass 1 completed and a later step failed, the pass-1 image is kept as `<image>:sandcast-debug`. With `--verify`, a failed check also exits 1 after every result has been reported. A requested push is then skipped, and so it is when verify cannot run: the report says `pushed: false`, and the image stays in local storage under its final tag for inspection. Without `--verify`, the push follows the credential scan of the build outputs.
+
+The phases before the build lock are announced on stderr (`planning ...`, `probing ...`, `building ...`). From then on, `build.log` names the current phase: see [following a build](guides/build.md#following-a-build).
 
 ```console
 $ sandcast build --verify
@@ -323,14 +326,15 @@ COMPONENT        RESULT  VERSION  OUTPUT
 verify localhost/demo:latest: 9 passed, 0 failed
 ```
 
-The JSON report has `image`, `image_ref` (the fully qualified reference, for example `docker.io/rhuss/demo:latest` for `rhuss/demo`), `sandbox_create` (`openshell sandbox create --from <image_ref>`, OpenShell target), `pushed` (always present), `digest` (the registry digest, when pushed), `stage_image`, `containerfile`, `build_log`, `profiles`, `flagged` (adapted ids of profiles without a resolved binary), `allowed_domains` (container target), `verify`, `resolutions` (component, binary, resolved path and method), `notices` and `error`. The console shows `image ref`, `pushed`, `digest` and a `sandbox create:` line. A push writes a `### sandcast push: <ref>` section with the engine's output to `build.log`; a failed push fails the build and the report says `pushed: false`.
+The JSON report has `image`, `image_ref` (the fully qualified reference, for example `docker.io/rhuss/demo:latest` for `rhuss/demo`), `sandbox_create` (`openshell sandbox create --from <image_ref>`, OpenShell target), `pushed` (always present), `digest` (the registry digest, when pushed), `stage_image`, `containerfile`, `build_log`, `profiles`, `flagged` (adapted ids of profiles without a resolved binary), `allowed_domains` (container target), `verify`, `resolutions` (component, binary, resolved path and method), `notices` and `error`. The console shows `image ref`, `pushed`, `digest` and a `sandbox create:` line. A push writes a `### sandcast push: <ref>` section to `build.log` while it runs, with every credential replaced by a placeholder, and to stderr with `--verbose`. A failed push fails the build; the error quotes up to five lines of the redacted output and the report says `pushed: false`.
 
-Besides the plan notices, `notices` carries notices that depend on the engine host or the gateway and never enter the plan file:
+Besides the plan notices, `notices` carries notices that depend on the engine host, the gateway or the build itself and never enter the plan file:
 
 | Kind | When |
 |------|------|
 | `emulation` | A component with `emulation_unsafe: true` is installed and the target platform's architecture differs from the engine host's (`podman info` or `docker info`). See the [cross-architecture guide](guides/cross-arch.md). `sandcast plan` prints it to stderr too. |
 | `gateway` | The `openshell` CLI is installed, its active gateway is remote and the OpenShell image is a `localhost/` reference. |
+| `build-log` | The push output could not be written to `build.log`, or the log was removed because a credential in it could not be replaced (`build_log` is empty then). The push itself is not affected, and the exit status stays the same. |
 | `docker-hub` | The image was pushed to `docker.io`: anonymous pulls from cluster nodes are rate limited, so give the gateway's sandbox service account a pull secret or use a registry the cluster already authenticates to. |
 
 An engine host or gateway that cannot be queried produces no notice and never fails the build. `notices` repeats the plan notices (see [sandcast plan](#sandcast-plan)); the console prints each one as a `notice:` line before the verify report. With `--verify`, the verify report includes the session checks and their `condition`.
@@ -441,7 +445,7 @@ sandcast:            1f31df9-dirty
 openshell:           v0.1.13 (18fae6bd)
 mise:                v2026.10.4
 component registry:  v0.1.0
-skill bundle:        0.2.1
+skill bundle:        0.3.0
 manifest schema:     1
 plan schema:         1
 ```

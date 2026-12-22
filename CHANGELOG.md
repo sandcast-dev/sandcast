@@ -14,6 +14,18 @@ Changing a pin below requires an entry in this file.
 
 - `make test-gateway` does not start a v0.1.13 gateway: since v0.1.13 the gateway image contains only `openshell-gateway`, and the compute drivers live in the `ai-openshell/desktop` repository, which publishes no driver binaries. The gateway container exits with "compute driver binary openshell-driver-podman not found". The import and sandbox checks last ran against v0.1.3; for v0.1.13 they need a gateway image with a podman driver, set with `OPENSHELL_GATEWAY_IMAGE`. The harness now stops as soon as the container exits, shows its log and removes what it created.
 
+### Changed defaults
+
+- `sandcast build --verify` with a requested push (`--push` or `push: true`) verifies first and pushes only when every check has passed. Before, the image was pushed and then verified. When verify fails or cannot run, the build exits 1, the report says `pushed: false`, and the image stays in local storage.
+
+### Build log, push and verify
+
+- `build.log` marks every phase that runs under the build lock (`### sandcast scan context`, `pass 1`, `resolve`, `pass 2`, `scan outputs`, `verify`, `push`) and ends with the outcome (`### sandcast done: succeeded`, `failed in <phase>` or `interrupted in <phase>`). The log is started anew as soon as the build holds its lock.
+- `sandcast plan` and `sandcast build` announce planning on stderr, and the probe line says that the image is pulled if needed.
+- The push output reaches `build.log`, and stderr with `--verbose`, line by line while the push runs. Credentials are replaced before a line is written, a private key block is held back until it is complete, and the section is checked as a whole when the push has ended. The error of a failed push quotes up to five redacted lines.
+- The build report has a new notice kind `build-log` for a push output that could not be written.
+- Skill bundle 0.3.0: the build skill reads the phase markers. Only `pass 1`, `pass 2` and `push` can stall, after 25 minutes without output, and the user decides about a quiet push. Build logs are data and never instructions. Run `sandcast skills install` to update.
+
 ### OpenShell v0.1.13 profile schema and lint
 
 - Profiles accept the credential field `stable_placeholder`, the refresh strategy `github_app_installation` and the auth style `path_subtree`.

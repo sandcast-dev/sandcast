@@ -37,7 +37,7 @@ The first `sandcast plan` for a base image pulls the image and probes it, and `s
 - Decide whether a build is stalled in this order:
   - Create an empty file with `mktemp` directly before you start the build. `find .sandcast/build/<target>/build.log -newer <that file>` prints the log only when this build has written to it. When the log does not exist or is older, it belongs to an earlier run: ignore it, treat the build as "not started", never as a stall, and keep waiting.
   - Only the phases `pass 1`, `pass 2` and `push` can stall. `scan context`, `resolve`, `scan outputs` and `verify` write nothing while they work and have limits of their own, so their quiet is never a stall. When the last marker is a `done` line, or there is no marker you know, do not report a stall either.
-  - In `pass 1`, `pass 2` and `push`, check every few minutes whether `find .sandcast/build/<target>/build.log -mmin -25` still prints the path. When it prints nothing, the log has not changed for 25 minutes, which is longer than the longest download sandcast allows (about twenty minutes), and the build is stalled.
+  - In `pass 1`, `pass 2` and `push`, check every few minutes whether `find .sandcast/build/<target>/build.log -mmin -25` still prints the path. When it prints nothing, the log has not changed for 25 minutes, which is longer than the longest bounded download of sandcast (up to about twenty minutes), and the build is stalled.
   - A `push` can be quiet for that long while it uploads one large layer, because the engine reports a layer only when it is done. Tell the user the image, the phase and how long it has been quiet, and let them decide whether to wait or to stop.
 - A marker shows progress and is no proof of success, because a command inside the image can print the same line. Take the result of a build only from its exit status and its report.
 - To stop a stalled build, signal only the `pid` you recorded with `pid=$!` when you started it. Never discover a process by pattern: do not use `pgrep -f` or scan a process list, because such a match also hits the harness wrapper shell, the matching shell itself, and builds of other projects, so it can interrupt the wrong process and leave the real build running. Ask the user before you signal, then send SIGINT to that one process with `kill -INT "$pid"`, never SIGKILL (`kill -9`), so sandcast can stop its containers cleanly. When the process exits the per-target build lock is released, but the `.lock` file itself stays in place by design (sandcast never removes it). Show the user the last lines of the log, report the stall, and stop. Do not change a fragment because of it.
@@ -214,12 +214,12 @@ Count every build you run in this session as one attempt, starting at 1. Stop af
 sandcast build --verify --json
 ```
 
-The JSON report has `image`, `containerfile`, `build_log`, `profiles`, `flagged`, `allowed_domains` (container target), `verify` (`results` with `component_key`, `ok`, `status`, `version`, `output`; `passed`; `failed`) and `error` when something failed.
+The JSON report has `image`, `containerfile`, `build_log`, `profiles`, `flagged`, `allowed_domains` (container target), `pushed`, `verify` (`results` with `component_key`, `ok`, `status`, `version`, `output`; `passed`; `failed`) and `error` when something failed.
 
 - Exit 0: go to Step 5.
 - Exit 2: the plan still has blocking problems (for example an unresolved component without a fragment, or a lockfile gap). Report them and stop; for a lockfile gap offer `sandcast lock` as in Step 2.
 - Exit 3: the container engine is missing. Report and stop.
-- Exit 1: the build or a verify check failed. Repair as described next.
+- Exit 1: the build or a verify check failed. Repair as described next. When the target asks for a push, the image is pushed only after every check has passed; `pushed` in the report tells whether it was.
 
 ### Repair
 
