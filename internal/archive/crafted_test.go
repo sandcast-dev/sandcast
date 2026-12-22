@@ -5,7 +5,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
+	"math/rand"
 	"strings"
 	"testing"
 	"time"
@@ -102,7 +104,7 @@ func TestWalkDataOutsideTheEntries(t *testing.T) {
 	assert.Equal(t, needle, got["x.tar"], "a gzip behind a tar")
 
 	// The entry is in the file, but the directory does not name it.
-	entry := one[:bytes.Index(one, []byte("PK\x01\x02"))]
+	entry, _, _ := bytes.Cut(one, []byte("PK\x01\x02"))
 	for name, data := range map[string][]byte{
 		"before the first entry":    bytes.Join([][]byte{[]byte("#!/bin/sh\n"), entry, two}, nil),
 		"in front of the directory": insertBeforeDirectory(t, two, entry),
@@ -111,6 +113,29 @@ func TestWalkDataOutsideTheEntries(t *testing.T) {
 		assert.Equal(t, []string{ReasonOutside}, reasons, name)
 		assert.Equal(t, "two\n", got["two.txt"], name)
 	}
+
+	// Archives behind a zip and between its entries and its directory.
+	gz := gzipOf(t, []byte(needle))
+	for name, data := range map[string][]byte{
+		"behind":                bytes.Join([][]byte{two, gz}, nil),
+		"behind zeros":          bytes.Join([][]byte{two, make([]byte, 30), gz}, nil),
+		"behind with a comment": bytes.Join([][]byte{zipWithComment(t, "comment", file{"two.txt", "two\n"}), gz}, nil),
+		"before the directory":  insertBeforeDirectory(t, two, gz),
+	} {
+		got, reasons = walked("x.zip", data, DefaultLimits)
+		assert.Empty(t, reasons, name)
+		assert.Equal(t, map[string]string{"x.zip": needle, "two.txt": "two\n"}, got, name)
+	}
+	_, reasons = walked("x.zip", bytes.Join([][]byte{two, xz}, nil), DefaultLimits)
+	assert.Equal(t, []string{"unsupported format xz"}, reasons)
+
+	// An entry that claims the bytes of another one behind its own stream.
+	hidden := insertBeforeDirectory(t, two, entry)
+	size := bytes.Index(two, []byte("PK\x01\x02")) - 30 - len("two.txt") + len(entry)
+	central := bytes.Index(hidden, []byte("PK\x01\x02"))
+	binary.LittleEndian.PutUint32(hidden[central+20:], uint32(size))
+	_, reasons = walked("x.zip", hidden, DefaultLimits)
+	assert.Contains(t, reasons, ReasonOutside)
 
 	// A directory entry that has content after all.
 	var buf bytes.Buffer
@@ -123,6 +148,12 @@ func TestWalkDataOutsideTheEntries(t *testing.T) {
 	assert.Equal(t, []string{ReasonOutside}, reasons)
 
 	// The padding behind an entry of a compressed tar.
+	long := tarOf(t, file{strings.Repeat("n", 150), "a\n"})
+	copy(long[tarBlock+200:], "needle behind the name")
+	got, reasons = walked("x.tar.gz", gzipOf(t, long), DefaultLimits)
+	assert.Empty(t, reasons)
+	assert.Contains(t, got[strings.Repeat("n", 150)], "needle behind the name", "a record of the header")
+
 	tarData := tarOf(t, file{"a.txt", "a\n"}, file{"b.txt", "b\n"})
 	copy(tarData[tarBlock+10:], "needle in the padding")
 	got, reasons = walked("x.tar.gz", gzipOf(t, tarData), DefaultLimits)
@@ -148,7 +179,7 @@ func TestWalkUnreadableArchives(t *testing.T) {
 	wrongCount, noDirectory := bytes.Clone(good), bytes.Clone(good)
 	wrongCount[len(wrongCount)-14]++ // the number of entries on this disk
 	wrongCount[len(wrongCount)-12]++ // the number of all entries
-	copy(noDirectory[bytes.Index(noDirectory, []byte("PK\x01\x02")):], "XXXX")
+	noDirectory = bytes.Replace(noDirectory, []byte("PK\x01\x02"), []byte("XXXX"), 1)
 	for name, data := range map[string][]byte{"entry count": wrongCount, "directory": noDirectory} {
 		_, reasons := walked("x.zip", data, DefaultLimits)
 		assert.Equal(t, []string{ReasonDamaged}, reasons, name)
@@ -157,6 +188,31 @@ func TestWalkUnreadableArchives(t *testing.T) {
 	}
 	_, reasons := walked("x.zst", []byte("\x50\x2a\x4d\x18\x04\x00\x00\x00abcd\x28\xb5\x2f\xfdrest"), DefaultLimits)
 	assert.Equal(t, []string{"unsupported format zstd"}, reasons, "zstd that starts with a skippable frame")
+}
+
+// No input makes the walk panic: a changed byte can turn any length or
+// offset into one far outside the file.
+func TestWalkSurvivesDamage(t *testing.T) {
+	header := zipOf(t, file{"a.txt", strings.Repeat("needle ", 50)})
+	header[28], header[29] = 0xff, 0xff // the length of the extra field of the local header
+	_, reasons := walked("x.zip", header, DefaultLimits)
+	assert.Contains(t, reasons, ReasonDamaged)
+
+	inner := zipOf(t, file{"a.txt", strings.Repeat("needle ", 20)}, file{"b.gz", string(gzipOf(t, []byte("b\n")))})
+	seeds := [][]byte{inner, bytes.Join([][]byte{[]byte("#!/bin/sh\n"), inner, inner}, nil), tarOf(t, file{"n.zip", string(inner)}), gzipOf(t, []byte("x")), sparseTar(t, 4096)}
+	limits := Limits{Entries: 100, Bytes: 1 << 16, Levels: 3}
+	r := rand.New(rand.NewSource(4))
+	for range 60000 {
+		data := bytes.Clone(seeds[r.Intn(len(seeds))])
+		for range 1 + r.Intn(4) {
+			data[r.Intn(len(data))] = []byte{0, 0xff, 0x80, byte(r.Intn(256))}[r.Intn(4)]
+		}
+		if r.Intn(4) == 0 {
+			data = data[:r.Intn(len(data))]
+		}
+		total := int64(1 << 20)
+		Walk(context.Background(), "x", data, limits, &total, func(string, []byte) {})
+	}
 }
 
 func TestWalkStopsWhenCancelled(t *testing.T) {

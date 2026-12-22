@@ -262,10 +262,12 @@ func TestRedactPassTime(t *testing.T) {
 	_, err := RedactPass(context.Background(), dir)
 	var se *SecretError
 	require.ErrorAs(t, err, &se)
-	assert.Len(t, se.Findings, n)
+	assert.Len(t, se.Findings, maxFindings+1)
+	assert.Contains(t, se.Findings, fmt.Sprintf("a.txt.gz: %d more credentials", n-maxFindings))
 
 	dir = t.TempDir()
 	writeFile(t, dir, "deep.yaml", []byte(strings.Repeat("[", 60000)+strings.Repeat("]", 60000)))
+	writeFile(t, dir, "quoted.yaml", []byte(strings.Repeat(`["]",`, 60000)+"x"+strings.Repeat("]", 60000)))
 	writeFile(t, dir, "list.yaml", []byte(strings.Repeat("- ", 60000)+"x\n"))
 	writeFile(t, dir, "long.yaml", []byte(strings.Repeat("key: value\n", 200000)+"api_token: "+plantedToken+"\n"))
 	_, err = RedactPass(context.Background(), dir)

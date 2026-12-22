@@ -86,6 +86,10 @@ type redactor struct {
 	budget int64
 }
 
+// maxFindings is the number of findings of one file that are listed. One is
+// enough to stop a build.
+const maxFindings = 100
+
 func newRedactor() *redactor {
 	return &redactor{clean: map[[sha256.Size]byte][]string{}, budget: archive.MaxTotal}
 }
@@ -153,7 +157,11 @@ func (r *redactor) scan(ctx context.Context, dir string, skip ...string) ([]Arch
 		if !known {
 			var found []finding
 			found, reasons = scanFile(ctx, rel, data, &total)
-			for _, f := range found {
+			for i, f := range found {
+				if i == maxFindings {
+					findings = append(findings, safetext.Escape(fmt.Sprintf("%s: %d more credentials", rel, len(found)-i)))
+					break
+				}
 				findings = append(findings, f.text(rel))
 			}
 			if len(found) == 0 && ctx.Err() == nil {
@@ -240,7 +248,7 @@ func scanFile(ctx context.Context, name string, data []byte, total *int64) ([]fi
 // any configuration file, YAML is scanned as text.
 const (
 	maxYAMLSize  = 1 << 20
-	maxYAMLDepth = 500
+	maxYAMLDepth = 5000
 )
 
 // scanContent scans YAML by its values and any other content as text.
@@ -253,20 +261,10 @@ func scanContent(name string, data []byte) []redact.Hit {
 	return redact.Scan(string(data))
 }
 
-// deepYAML reports whether data nests brackets or list markers more than
-// maxYAMLDepth deep. Brackets inside of strings count as well, which at worst
-// makes sandcast scan the document as text.
+// deepYAML reports whether data could nest brackets or list markers more
+// than maxYAMLDepth deep. It counts the opening brackets only, because a
+// closing one can be part of a string.
 func deepYAML(data []byte) bool {
-	depth := 0
-	for _, c := range data {
-		switch c {
-		case '[', '{':
-			if depth++; depth > maxYAMLDepth {
-				return true
-			}
-		case ']', '}':
-			depth = max(0, depth-1)
-		}
-	}
-	return bytes.Contains(data, bytes.Repeat([]byte("- "), maxYAMLDepth))
+	return bytes.Count(data, []byte("["))+bytes.Count(data, []byte("{")) > maxYAMLDepth ||
+		bytes.Contains(data, bytes.Repeat([]byte("- "), maxYAMLDepth))
 }

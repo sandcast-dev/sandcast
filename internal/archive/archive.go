@@ -7,8 +7,10 @@ package archive
 import (
 	"archive/tar"
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"compress/bzip2"
+	"compress/flate"
 	"compress/gzip"
 	"context"
 	"encoding/binary"
@@ -286,6 +288,10 @@ func (w *walker) zip(prefix, name string, data []byte, level int) error {
 		}
 		return nil
 	}
+	r.RegisterDecompressor(zip.Deflate, func(in io.Reader) io.ReadCloser {
+		br := bufio.NewReader(in)
+		return &deflated{ReadCloser: flate.NewReader(br), in: br, w: w}
+	})
 	for _, f := range r.File {
 		if err := w.entry(); err != nil {
 			return err
@@ -322,48 +328,91 @@ func (w *walker) zip(prefix, name string, data []byte, level int) error {
 	return w.zipGaps(prefix, name, data, r.File, level)
 }
 
+// deflated reads the content of a zip entry and reports data that the entry
+// claims, but that lies behind the end of its stream.
+type deflated struct {
+	io.ReadCloser
+	in *bufio.Reader
+	w  *walker
+}
+
+func (d *deflated) Read(p []byte) (int, error) {
+	n, err := d.ReadCloser.Read(p)
+	if errors.Is(err, io.EOF) {
+		if _, perr := d.in.Peek(1); perr == nil {
+			d.w.problem(ReasonOutside)
+		}
+	}
+	return n, err
+}
+
 // zipGaps looks at the parts of a zip file that belong to no entry of its
-// directory. What precedes the first entry can be another archive. An entry
-// anywhere else is one that the directory does not name: its raw bytes are
-// scanned, but nothing expands them.
+// directory: before, between and behind the entries, and behind the end
+// record. They can hold another archive, which is walked. An entry there is
+// one that the directory does not name: its raw bytes are scanned, but
+// nothing expands them.
 func (w *walker) zipGaps(prefix, name string, data []byte, files []*zip.File, level int) error {
 	type span struct{ from, to int }
 	var spans []span
 	for _, f := range files {
 		body, err := f.DataOffset()
-		if err != nil {
+		if err != nil || body > int64(len(data)) {
+			// DataOffset trusts the lengths in the local header.
+			w.problem(ReasonDamaged)
 			continue
 		}
 		// The local header ends where the body starts and holds two fields
 		// of up to 64 KiB.
 		low := max(0, int(body)-30-2*(1<<16))
 		from := bytes.LastIndex(data[low:body], zipLocal)
-		spans = append(spans, span{low + max(0, from), int(min(uint64(body)+f.CompressedSize64, uint64(len(data))))})
+		size := len(data) - int(body)
+		if n := f.CompressedSize64; n < uint64(max(0, size)) { //nolint:gosec // not negative
+			size = int(n) //nolint:gosec // smaller than size
+		}
+		spans = append(spans, span{low + max(0, from), int(body) + size})
 	}
-	directory := len(data)
+	directory, behind := len(data), len(data)
 	if end := zipEnd(data); end >= 0 {
 		directory = end
 		if n := int(binary.LittleEndian.Uint32(data[end+12:])); n <= end {
 			directory = end - n
 		}
+		behind = end + zipEndLen + int(binary.LittleEndian.Uint16(data[end+zipEndCommentN:]))
 	}
 	slices.SortFunc(spans, func(a, b span) int { return a.from - b.from })
-	spans = append(spans, span{directory, directory})
+	spans = append(spans, span{directory, behind}, span{len(data), len(data)})
 	at := 0
-	for i, s := range spans {
+	for _, s := range spans {
 		if gap := data[min(at, s.from):s.from]; len(gap) > 0 {
-			found := false
-			if i == 0 {
-				var err error
-				if found, err = w.more(prefix, name, gap, level); err != nil {
-					return err
-				}
-			}
-			if !found && bytes.Contains(gap, zipLocal) {
-				w.problem(ReasonOutside)
+			if err := w.gap(prefix, name, gap, level); err != nil {
+				return err
 			}
 		}
 		at = max(at, s.to)
+	}
+	return nil
+}
+
+// gap walks an archive between the entries of a zip file and reports an
+// entry there.
+func (w *walker) gap(prefix, name string, data []byte, level int) error {
+	// A record of 16 or 24 bytes can follow an entry whose size was not
+	// known when it was written.
+	starts := []int{0}
+	if bytes.HasPrefix(data, []byte("PK\x07\x08")) {
+		starts = []int{16, 24}
+	}
+	for _, n := range starts {
+		part := data[min(n, len(data)):]
+		if bytes.HasPrefix(part, zipLocal) && zipEnd(part) < 0 {
+			break
+		}
+		if found, err := w.more(prefix, name, part, level); found || err != nil {
+			return err
+		}
+	}
+	if bytes.Contains(data, zipLocal) {
+		w.problem(ReasonOutside)
 	}
 	return nil
 }
@@ -551,7 +600,9 @@ func (w *walker) tar(prefix string, data []byte, level int, mode tarMode) (int, 
 			w.metadata(h.Name, h.Typeflag == tar.TypeDir)
 			entry := prefix + entryName(h.Name)
 			if mode.stream != "" {
-				w.visit(entry, []byte(headerText(h)))
+				// The header as it is in the stream, with every record and
+				// field that the reader drops, and as the reader sees it.
+				w.visit(entry, slices.Concat(data[next:max(next, used())], []byte("\n"+headerText(h))))
 			}
 			if h.Typeflag != tar.TypeDir && h.Size > 0 {
 				content, err := w.tarContent(r, src, mode)
@@ -564,7 +615,7 @@ func (w *walker) tar(prefix string, data []byte, level int, mode tarMode) (int, 
 					w.visit(mode.stream, pad)
 				}
 			}
-			next = used()
+			next = min(used()+(tarBlock-used()%tarBlock)%tarBlock, len(data))
 		}
 		// Tars that were put one behind the other hold zero blocks between.
 		at := used()
