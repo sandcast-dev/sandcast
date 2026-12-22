@@ -59,6 +59,7 @@ ENV {{range .Env}}{{.Name}}={{.Value}} \
     {{end}}PATH={{.DataDir}}/shims:$PATH
 COPY mise/mise.toml mise/mise.lock {{.ConfigDir}}/
 RUN chmod 0644 {{.ConfigFile}} {{.LockFile}} \
+ && rm -f {{.Binary}} \
  && for attempt in 1 2 3; do \
       if curl -fsSL --connect-timeout 20 --max-time 300 -o {{.Binary}} {{.URL}}; then break; fi; \
       if [ "$attempt" = 3 ]; then echo "sandcast: could not download mise {{.Pin}} after 3 attempts: {{.URL}}" >&2; exit 1; fi; \
@@ -110,7 +111,8 @@ func PackageFragment(packageManager string, packages []string) (string, error) {
 
 // MiseFragment renders the aggregated 30-mise layer (R-04) for a mise
 // platform. The pinned static mise binary is downloaded and verified against
-// its sha256. Downloads are retried (the binary up to three times, the
+// its sha256; what the base image has at its place is removed first, because
+// curl -o writes through a link and every shim runs that file. Downloads are retried (the binary up to three times, the
 // locked install once) because a transient network error must not fail the
 // build; the build itself is never retried (FR-027).
 func MiseFragment(user FinalUser, pin, misePlatform string) (string, error) {

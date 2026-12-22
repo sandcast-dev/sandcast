@@ -2,6 +2,7 @@
 _sysroot=
 _max=2048
 _tmax=120
+_sdef='/usr/local/bin:/usr/bin:/bin'
 _nl='
 '
 _tab=$(printf '\t')
@@ -30,6 +31,31 @@ _jsafe() {
 	done
 	printf '%s' "$_r"
 }
+_follow() {
+	_fo= _fr=$1 _fn=0
+	while [ -n "$_fr" ]; do
+		case $_fr in
+		/*) _fr=${_fr#/}; continue ;;
+		*/*) _fc=${_fr%%/*} _fr=${_fr#*/} ;;
+		*) _fc=$_fr _fr= ;;
+		esac
+		case $_fc in
+		.) continue ;;
+		..) _fo=${_fo%/*}; continue ;;
+		esac
+		if [ -L "$_fo/$_fc" ]; then
+			_fn=$((_fn + 1))
+			[ "$_fn" -le 40 ] || return 1
+			_ft=$(readlink "$_fo/$_fc" 2>/dev/null) || return 1
+			[ -n "$_ft" ] || return 1
+			case $_ft in /*) _fo= ;; esac
+			_fr=$_ft${_fr:+/$_fr}
+		else
+			_fo=$_fo/$_fc
+		fi
+	done
+	printf '%s' "${_fo:-/}"
+}
 _cut='?'
 while [ ${#_cut} -lt "$_max" ]; do _cut=$_cut$_cut; done
 _to=
@@ -42,6 +68,17 @@ _hd=
 if [ "$(printf abc | head -c 2 2>/dev/null)" = ab ] && command -v cat >/dev/null 2>&1; then _hd=1; fi
 _rl=
 if [ "$(readlink -f / 2>/dev/null)" = / ]; then _rl=1; fi
+_lk=false
+if command -v readlink >/dev/null 2>&1; then _lk=true; fi
+_sdirs=
+_cifs=$IFS
+IFS=:
+set -f
+for _d in $_sdef; do
+	case ":$PATH:" in *":$_d:"*) ;; *) _sdirs=$_sdirs$_d: ;; esac
+done
+set +f
+IFS=$_cifs
 _run() {
 	if [ -n "$_sg" ]; then
 		setsid /bin/sh -c "$1" 2>&1 </dev/null 3>&- 4>&- &
@@ -74,42 +111,53 @@ _run() {
 		/bin/sh -c "$1" 2>&1 </dev/null 3>&- 4>&-
 	fi
 }
-_paths() {
-	_ps= _rs= _seen=$_nl
+_hits() {
+	_ps= _rs= _ds= _ss= _seen=$_nl
 	_cifs=$IFS
 	IFS=:
 	set -f
-	for _d in $PATH; do
-		case $_d in '' | [!/]*) continue ;; esac
-		case $_seen in *"$_nl$_d/$1$_nl"*) continue ;; esac
-		if [ -f "$_d/$1" ] && [ -x "$_d/$1" ]; then
-			_seen=$_seen$_d/$1$_nl
-			_ps=$_ps\"$(_jsafe "$_d/$1")\",
+	for _d in $PATH $_nl $_sdirs; do
+		case $_d in "$_nl") _in=1; continue ;; '' | [!/]*) continue ;; esac
+		_f=$_d/$1
+		case $_seen in *"$_nl$_f$_nl"*) continue ;; esac
+		if [ -f "$_f" ] && [ -x "$_f" ]; then _dl=; elif [ -L "$_f" ]; then _dl=1; else continue; fi
+		_seen=$_seen$_f$_nl
+		IFS=$_cifs
+		if [ -n "$_rl" ] && [ -z "$_dl" ]; then
+			_r=$(readlink -f "$_f" 2>/dev/null) || _r=
+		elif [ "$_lk" = true ]; then
+			_r=$(_follow "$_f") || _r=
+		else
 			_r=
-			if [ -n "$_rl" ]; then _r=$(readlink -f "$_d/$1" 2>/dev/null) || _r=; fi
-			_rs=$_rs\"$(_jsafe "$_r")\",
 		fi
+		_j=\"$(_jsafe "$_f")\" _r=\"$(_jsafe "$_r")\"
+		if [ -n "$_in" ]; then
+			_ss="$_ss{\"path\":$_j,\"target\":$_r${_dl:+,\"dangling\":true}},"
+		elif [ -n "$_dl" ]; then
+			_ds="$_ds{\"path\":$_j,\"target\":$_r},"
+		else
+			_ps=$_ps$_j,
+			_rs=$_rs$_r,
+		fi
+		IFS=:
 	done
 	set +f
 	IFS=$_cifs
-	_ps=${_ps%,}
-	_rs=${_rs%,}
 }
 _check() {
-	_p= _ps= _p1= _bs=
+	_p= _bs=
 	if [ -n "$2" ]; then
 		_p=$(command -v "${2%% *}" 2>/dev/null) || _p=
 		_bifs=$IFS
 		IFS=' '
 		set -f
 		for _b in $2; do
-			_paths "$_b"
-			[ -n "$_bs" ] || _p1=$_ps
-			_bs="$_bs{\"name\":\"$(_jsafe "$_b")\",\"paths\":[$_ps],\"real\":[$_rs]},"
+			_in=
+			_hits "$_b"
+			_bs="$_bs{\"name\":\"$(_jsafe "$_b")\",\"paths\":[${_ps%,}],\"real\":[${_rs%,}],\"dangling\":[${_ds%,}],\"session\":[${_ss%,}]},"
 		done
 		set +f
 		IFS=$_bifs
-		_ps=$_p1
 		_bs=${_bs%,}
 	fi
 	if [ -n "$_hd" ]; then
@@ -132,8 +180,8 @@ _check() {
 		_t=${_o#$_cut}
 		if [ "$_t" != "$_o" ]; then _o=${_o%"$_t"}; fi
 	fi
-	printf '{"type":"check","key":"%s","exit":%d,"path":"%s","paths":[%s],"bins":[%s],"out":"%s","timeout":%s}\n' \
-		"$(_jsafe "$1")" "$_e" "$(_jsafe "$_p")" "$_ps" "$_bs" "$(_jsafe "$_o")" "$_x"
+	printf '{"type":"check","key":"%s","exit":%d,"path":"%s","bins":[%s],"out":"%s","timeout":%s}\n' \
+		"$(_jsafe "$1")" "$_e" "$(_jsafe "$_p")" "$_bs" "$(_jsafe "$_o")" "$_x"
 }
 _os_id= _os_id_like= _os_name= _os_version=
 _osr=$_sysroot/etc/os-release
@@ -232,6 +280,7 @@ done
 set +f
 IFS=$_cifs
 printf '{"type":"path","dirs":[%s]}\n' "${_pdirs%,}"
+printf '{"type":"links","resolves":%s}\n' "$_lk"
 _evars=
 while IFS= read -r _line; do
 	case $_line in
@@ -253,7 +302,7 @@ while IFS= read -r _line; do
 	done
 	set +f
 	IFS=$_cifs
-	case $_n in LD_LIBRARY_PATH | NODE_PATH | PERL5LIB | PYTHONPATH | RUBYLIB | BASH_ENV | ENV | ZDOTDIR) _abs=1 ;; esac
+	case $_n in LD_LIBRARY_PATH | NODE_PATH | PYTHONPATH | RUBYLIB | PERL5LIB | PERLLIB | CLASSPATH | GEM_PATH | GUILE_LOAD_PATH | GUILE_LOAD_COMPILED_PATH | LUA_PATH | LUA_PATH_5_1 | LUA_PATH_5_2 | LUA_PATH_5_3 | LUA_PATH_5_4 | LUA_PATH_5_5 | LUA_CPATH | LUA_CPATH_5_1 | LUA_CPATH_5_2 | LUA_CPATH_5_3 | LUA_CPATH_5_4 | LUA_CPATH_5_5 | BASH_ENV | ENV | ZDOTDIR) _abs=1 ;; esac
 	[ -n "$_abs" ] || continue
 	_evars="$_evars{\"name\":\"$_n\",\"value\":\"$(_jsafe "$_v")\"},"
 done <<_SANDCAST_ENV_

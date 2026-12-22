@@ -313,13 +313,36 @@ func Build(in Inputs) (*Plan, error) {
 		// reprovisioned collects the notices for base tools found only under
 		// the overmount home (FR-009).
 		reprovisioned []RelocationNotice
+		// removedLinks are the links into the overmount home of the covered
+		// components (DeltaEntry.Covered).
+		removedLinks []string
 	)
+	if overmount != "" && !facts.ResolvesLinks {
+		deltaNotices = append(deltaNotices, Notice(NoticeWorkspacePath, NoticeSubjectImage, fmt.Sprintf(
+			"the base image has no readlink, so links from its PATH into the overmount home %s were not checked", overmount)))
+	}
 	for _, w := range in.Wanted {
 		stored, anyStored := in.StoredFragments[w.Key]
 		hasStored := anyStored && !stored.Superseded
 		if w.Def == nil {
 			if hasStored {
-				p.Components = append(p.Components, fragmentComponent(w, stored))
+				c := fragmentComponent(w, stored)
+				// The fragment installs the tool in any case; the probe result
+				// only tells whether links into the workspace have to go.
+				check := in.Probe.Checks[w.Key]
+				v := viewWorkspace(check, nil, facts.Path, overmount)
+				if len(v.hidden) > 0 || len(v.linkedBins) > 0 {
+					from := strings.Join(union(v.hidden, v.linked), ", ")
+					if reason := unsafeLink(v.links, overmount); reason != "" {
+						p.Unresolved = append(p.Unresolved, Unresolved{Key: w.Key, Reason: reason, Optional: w.Ref.Optional})
+						reprovisioned = append(reprovisioned, RelocationNotice{Kind: NoticeHidden, Subject: w.Key, From: from, Linked: len(v.hidden) == 0})
+						continue
+					}
+					c.PathBins = slices.Clone(c.Bins)
+					removedLinks = append(removedLinks, v.links...)
+					reprovisioned = append(reprovisioned, RelocationNotice{Kind: NoticeReprovisioned, Subject: w.Key, From: from, To: OptDir(w.Key), Linked: len(v.hidden) == 0})
+				}
+				p.Components = append(p.Components, c)
 				fragmentDirs = append(fragmentDirs, OptDir(w.Key))
 				continue
 			}
@@ -342,7 +365,7 @@ func Build(in Inputs) (*Plan, error) {
 		// location, which the plan reports. The probe cache keeps the raw
 		// result; this is a pure function of the cached result plus the
 		// known overmount prefix, applied at plan time.
-		opts := DeltaOptions{PackageManager: facts.PackageManager, Platform: in.Platform.Value, OvermountHome: overmount}
+		opts := DeltaOptions{PackageManager: facts.PackageManager, Platform: in.Platform.Value, OvermountHome: overmount, ImagePath: facts.Path}
 		if t, ok := miseTool(w); ok {
 			opts.LockedVersion, _ = in.Lock.Locked(t, misePlatform)
 		}
@@ -356,14 +379,26 @@ func Build(in Inputs) (*Plan, error) {
 		reportHidden := func(kind, to string) {
 			if entry.Hidden() {
 				reprovisioned = append(reprovisioned, RelocationNotice{
-					Kind: kind, Subject: w.Key, From: strings.Join(entry.IgnoredPaths, ", "), To: to,
+					Kind: kind, Subject: w.Key, From: strings.Join(entry.IgnoredPaths, ", "), To: to, Linked: entry.Linked,
 				})
 			}
 		}
+		// cover records what the build has to do for a component whose
+		// binaries the workspace would hide or replace.
+		cover := func(c *Component) {
+			if overmount != "" {
+				c.Provides = w.Def.ExtraBins()
+			}
+			if entry.Covered {
+				c.PathBins = slices.Concat(c.Bins, c.Provides)
+				removedLinks = append(removedLinks, entry.Links...)
+			}
+		}
 		if entry.Action == ActionUnresolvable {
-			if hasStored {
+			if hasStored && !entry.LinkProblem {
 				c := fragmentComponent(w, stored)
 				describe(&c, w.Def, w.Selector())
+				cover(&c)
 				p.Components = append(p.Components, c)
 				installed = append(installed, w.Def)
 				fragmentDirs = append(fragmentDirs, OptDir(w.Key))
@@ -393,6 +428,7 @@ func Build(in Inputs) (*Plan, error) {
 			Implicit:      w.Implicit,
 		}
 		describe(&c, w.Def, w.Selector())
+		cover(&c)
 		installed = append(installed, w.Def)
 		if entry.Action != ActionSkip {
 			switch w.Def.Kind() {
@@ -451,6 +487,8 @@ func Build(in Inputs) (*Plan, error) {
 
 	p.Image = imageSetupOf(installed)
 	mergeHarnessNeeds(&p.Image, in.Harnesses)
+	slices.Sort(removedLinks)
+	p.Image.RemovedLinks = slices.Compact(removedLinks)
 
 	// Resolve the non-shell dotfiles: redact, pick a relocation target outside
 	// the home, dedup or merge, and record one notice per source (US3).
@@ -596,14 +634,6 @@ func setImagePath(setup *ImageSetup, basePath []string, overmount string) (notic
 // HOME is the overmount home itself by design.
 var keptBaseEnv = []string{"HOME", "PATH"}
 
-// loaderPathEnv are the base image search path variables whose empty or
-// relative entry loads code from the working directory, the mounted
-// workspace in a session (probe.LoaderPathEnv, which the probe records
-// whatever their value). clearImageEnv drops such entries from them even
-// when no entry lies under the overmount home, as setImagePath does for
-// PATH.
-var loaderPathEnv = probe.LoaderPathEnv
-
 // uriScheme matches the scheme of a value such as sqlite:/data/app.db or
 // https://host/x, which clearImageEnv judges as a whole, not as a colon list.
 var uriScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
@@ -652,7 +682,7 @@ func clearImageEnv(setup *ImageSetup, baseEnv []EnvVar, overmount string) []stri
 			}
 			continue
 		}
-		loader := slices.Contains(loaderPathEnv, v.Name)
+		_, loader := probe.SearchPathOf(v.Name)
 		if scheme, rest, ok := strings.Cut(v.Value, ":"); ok && !loader && uriScheme.MatchString(scheme) && strings.HasPrefix(rest, "/") {
 			if UnderOvermount(overmount, path.Clean(rest)) {
 				clear(v, under)

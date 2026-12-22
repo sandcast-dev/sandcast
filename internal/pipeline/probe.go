@@ -65,11 +65,9 @@ func ProbeBase(ctx context.Context, env Env, opts ProbeOptions) (*Probed, error)
 		}
 	}
 
-	var reqs []probe.Request
-	for _, w := range out.Wanted {
-		if w.Def != nil {
-			reqs = append(reqs, probe.RequestFor(w.Def, w.Ref.Version))
-		}
+	reqs, err := out.requests(env)
+	if err != nil {
+		return nil, err
 	}
 	env.logf("probing %s for %s (pulling the image if needed)", out.Base.Reference, platform.Value)
 	result, err := probe.Probe(ctx, env.Engine, out.Base.Reference, platform.Value, reqs,
@@ -95,6 +93,35 @@ func ProbeBase(ctx context.Context, env Env, opts ProbeOptions) (*Probed, error)
 	out.Base.Digest = result.Facts.Digest
 	out.Result = result
 	return out, nil
+}
+
+// requests returns the checks of the wanted components. One that no tier
+// defines but that has an active stored fragment is probed as well, with the
+// binaries its manifest entry declares: the plan uses the result only to
+// find links into the overmount home (spec 004 FR-018).
+func (p *Probed) requests(env Env) ([]probe.Request, error) {
+	var reqs []probe.Request
+	var stored map[string]plan.StoredFragment
+	for _, w := range p.Wanted {
+		if w.Def != nil {
+			reqs = append(reqs, probe.RequestFor(w.Def, w.Ref.Version))
+			continue
+		}
+		if stored == nil {
+			var err error
+			// An invalid fragment fails the plan, not the probe.
+			if stored, _, err = readStoredFragments(env.Layout); err != nil {
+				return nil, err
+			}
+		}
+		if f, ok := stored[w.Key]; ok && !f.Superseded {
+			bins := plan.DeclaredBins(w.Ref)
+			reqs = append(reqs, probe.RequestFor(&component.Component{
+				Key: w.Key, Provides: bins, Check: component.Check{Command: plan.DefaultCheck(bins...)},
+			}, ""))
+		}
+	}
+	return reqs, nil
 }
 
 // selectComponents resolves the target, the base image (unless a reference

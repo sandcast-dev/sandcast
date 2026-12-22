@@ -323,6 +323,122 @@ func TestScriptRecordsEveryBinary(t *testing.T) {
 	}
 }
 
+// linkFixture is a tree with the links the workspace rule has to judge.
+type linkFixture struct{ root, bin, home string }
+
+func newLinkFixture(t *testing.T) linkFixture {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	f := linkFixture{root: root, bin: filepath.Join(root, "usr", "local", "bin"), home: filepath.Join(root, "sandbox")}
+	for _, d := range []string{f.bin, filepath.Join(f.home, "bin"), filepath.Join(root, "opt"), filepath.Join(root, "session")} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
+	link := func(target, name string) { require.NoError(t, os.Symlink(target, name)) }
+	// A chain that ends at a missing file in a missing directory.
+	link(filepath.Join(root, "opt", "step"), filepath.Join(f.bin, "sc-chain"))
+	link("../sandbox/none/tool", filepath.Join(root, "opt", "step"))
+	// A link through a directory that is itself a link into the home.
+	link(filepath.Join(f.home, "tools"), filepath.Join(root, "opt", "tools"))
+	link("../../../opt/tools/./sc-dir", filepath.Join(f.bin, "sc-dir"))
+	// A target that is no executable file.
+	require.NoError(t, os.WriteFile(filepath.Join(f.home, "bin", "sc-noexec"), []byte("x"), 0o644))
+	link(filepath.Join(f.home, "bin", "sc-noexec"), filepath.Join(f.bin, "sc-noexec"))
+	// A loop, a link elsewhere, and a plain file that is not executable.
+	link("sc-loop", filepath.Join(f.bin, "sc-loop"))
+	link("/nowhere/at/all", filepath.Join(f.bin, "sc-elsewhere"))
+	require.NoError(t, os.WriteFile(filepath.Join(f.bin, "sc-plain"), []byte("x"), 0o644))
+	// Hits in a default session directory that PATH lacks.
+	require.NoError(t, os.WriteFile(filepath.Join(root, "session", "sc-session"), []byte("#!/bin/sh\n"), 0o755))
+	link(filepath.Join(f.home, "gone"), filepath.Join(root, "session", "sc-chain"))
+	return f
+}
+
+// TestScriptRecordsDanglingLinks checks what the plan needs to judge links
+// into the overmount home (spec 004 FR-018): links without an executable
+// target, followed link by link, and the hits in the default session
+// directories that the image PATH lacks. Both stay out of path, paths and
+// the version.
+func TestScriptRecordsDanglingLinks(t *testing.T) {
+	f := newLinkFixture(t)
+	names := []string{"sc-chain", "sc-dir", "sc-noexec", "sc-loop", "sc-elsewhere", "sc-plain"}
+	script := Script([]Request{{Key: "tool", Bins: names, Provides: []string{"sc-session"}, Command: "true"}}, ScriptOptions{Facts: true})
+	script = strings.Replace(script, "\n_sdef='/usr/local/bin:/usr/bin:/bin'\n", "\n_sdef="+shell.Quote("/usr/bin:"+filepath.Join(f.root, "session"))+"\n", 1)
+	want := []BinHits{
+		{Name: "sc-chain", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-chain"), Target: filepath.Join(f.home, "none", "tool")}},
+			Session: []Link{{Path: filepath.Join(f.root, "session", "sc-chain"), Target: filepath.Join(f.home, "gone"), Dangling: true}}},
+		{Name: "sc-dir", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-dir"), Target: filepath.Join(f.home, "tools", "sc-dir")}}},
+		{Name: "sc-noexec", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-noexec"), Target: filepath.Join(f.home, "bin", "sc-noexec")}}},
+		{Name: "sc-loop", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-loop")}}},
+		{Name: "sc-elsewhere", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-elsewhere"), Target: "/nowhere/at/all"}}},
+		{Name: "sc-plain"},
+		{Name: "sc-session", Session: []Link{{Path: filepath.Join(f.root, "session", "sc-session"), Target: filepath.Join(f.root, "session", "sc-session")}}},
+	}
+	for name, sh := range shells(t) {
+		t.Run(name, func(t *testing.T) {
+			facts, checks, err := Parse([]byte(runShell(t, sh, script, "PATH="+f.bin+":/usr/bin:/bin")))
+			require.NoError(t, err)
+			assert.True(t, facts.ResolvesLinks)
+			require.Len(t, checks, 1)
+			assert.Empty(t, checks[0].Path, "a dangling link is no hit")
+			assert.Equal(t, want, checks[0].Bins)
+		})
+	}
+}
+
+// TestScriptWithoutReadlink checks an image without readlink: links are
+// named without a target, and the fact says that nothing can resolve them.
+// With a readlink that has no -f, the script follows the links itself.
+func TestScriptWithoutReadlink(t *testing.T) {
+	f := newLinkFixture(t)
+	require.NoError(t, os.WriteFile(filepath.Join(f.home, "bin", "sc-real"), []byte("#!/bin/sh\n"), 0o755))
+	require.NoError(t, os.Symlink("../../../sandbox/bin/sc-real", filepath.Join(f.bin, "sc-real")))
+	script := Script([]Request{{Key: "tool", Bins: []string{"sc-real", "sc-chain"}, Command: "true"}}, ScriptOptions{Facts: true})
+	real, dangling := filepath.Join(f.bin, "sc-real"), filepath.Join(f.bin, "sc-chain")
+	for name, sh := range shells(t) {
+		t.Run(name, func(t *testing.T) {
+			facts, checks, err := Parse([]byte(runShell(t, sh, script, "PATH="+f.bin)))
+			require.NoError(t, err)
+			assert.False(t, facts.ResolvesLinks)
+			assert.Equal(t, []BinHits{{Name: "sc-real", Paths: []string{real}, Real: []string{""}}, {Name: "sc-chain", Dangling: []Link{{Path: dangling}}}}, checks[0].Bins)
+
+			tools := t.TempDir()
+			readlink, err := exec.LookPath("readlink")
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(filepath.Join(tools, "readlink"), []byte("#!/bin/sh\ncase $1 in -*) exit 1 ;; esac\nexec "+readlink+" \"$@\"\n"), 0o755))
+			facts, checks, err = Parse([]byte(runShell(t, sh, script, "PATH="+f.bin+":"+tools)))
+			require.NoError(t, err)
+			assert.True(t, facts.ResolvesLinks)
+			assert.Equal(t, []BinHits{{Name: "sc-real", Paths: []string{real}, Real: []string{filepath.Join(f.home, "bin", "sc-real")}},
+				{Name: "sc-chain", Dangling: []Link{{Path: dangling, Target: filepath.Join(f.home, "none", "tool")}}}}, checks[0].Bins)
+		})
+	}
+}
+
+// TestScriptRecordsEverySearchPath checks that the env fact holds every
+// variable of the search path table whatever its value (FR-021).
+func TestScriptRecordsEverySearchPath(t *testing.T) {
+	script := Script(nil, ScriptOptions{Facts: true})
+	env := []string{}
+	for _, p := range SearchPaths {
+		if p.Name != "LD_LIBRARY_PATH" { // the loader of the test host reads it
+			env = append(env, p.Name+"=rel")
+		}
+	}
+	for name, sh := range shells(t) {
+		facts, _, err := Parse([]byte(runShell(t, sh, script, env...)))
+		require.NoError(t, err, name)
+		got := map[string]string{}
+		for _, v := range facts.Env {
+			got[v.Name] = v.Value
+		}
+		for _, e := range env {
+			n, v, _ := strings.Cut(e, "=")
+			assert.Equal(t, v, got[n], "%s: %s", name, n)
+		}
+	}
+}
+
 // TestScriptEnvFact checks the env fact: exported variables whose value is
 // an absolute path or a colon list of absolute paths, without PATH, PWD,
 // relative values, multi-line values and unexported variables, and the
@@ -361,7 +477,7 @@ func TestScriptEnvFact(t *testing.T) {
 		assert.Equal(t, "/usr/lib:relative", got["SANDCAST_MIXED"], "%s: a relative entry next to an absolute one is recorded", name)
 		assert.Equal(t, `/with "quote" and 'apostrophe'`, got["SANDCAST_QUOTE"], name)
 		assert.Equal(t, "src", got["PYTHONPATH"], "%s: a loader search path is recorded whatever its value", name)
-		assert.Equal(t, "lib", got["PERL5LIB"], "%s: every name of LoaderPathEnv is recorded", name)
+		assert.Equal(t, "lib", got["PERL5LIB"], "%s: every name of SearchPaths is recorded", name)
 		assert.Equal(t, ".bashenv", got["BASH_ENV"], "%s: a startup variable is recorded whatever its value", name)
 		assert.Equal(t, "//sandbox/x", got["SANDCAST_DSLASH"], "%s: a leading double slash is an absolute path", name)
 		assert.Equal(t, "https://example.com/x", got["SANDCAST_URL"], "%s: the plan judges a URL as a whole", name)

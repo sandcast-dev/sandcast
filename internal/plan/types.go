@@ -105,10 +105,13 @@ type RelocationNotice struct {
 	// To is the persistent location chosen outside the home. A hidden
 	// notice (NoticeHidden) has none.
 	To string `yaml:"to,omitempty" json:"to,omitempty"`
+	// Linked is set for a tool that has copies outside the home, but whose
+	// first PATH hit is a link into it. It only selects the text.
+	Linked bool `yaml:"-" json:"-"`
 }
 
 // Hidden reports whether every PATH hit of one of the tool's binaries is
-// hidden: the tool counts as missing and its hits are the ignored paths.
+// hidden, or the first one is a link into the overmount home: the tool counts as missing and its hits are the ignored paths.
 // plan.Build reports such a tool as re-provisioned when its installer, or a
 // stored fragment, provisions it, and as hidden when nothing can.
 func (e DeltaEntry) Hidden() bool {
@@ -129,6 +132,13 @@ const (
 // plan.yaml, the sandcast plan output and the sandcast build output
 // (contracts/relocation-notice.md).
 func (n RelocationNotice) String() string {
+	if n.Linked {
+		text := fmt.Sprintf("component %s is found through %s, so the workspace mounted over the home would provide it", n.Subject, n.From)
+		if n.Kind == NoticeHidden {
+			return text + "; no definition or fragment can provision it, so it is unresolved"
+		}
+		return text + fmt.Sprintf("; the link is removed and it is provisioned to %s instead", n.To)
+	}
 	switch n.Kind {
 	case NoticeReprovisioned:
 		return fmt.Sprintf("component %s was found only under %s (hidden once the workspace is mounted over the home); it is provisioned to %s instead",
@@ -221,13 +231,24 @@ type DeltaEntry struct {
 	// (mise components with a lock entry only).
 	LockedVersion string `yaml:"locked_version,omitempty" json:"locked_version,omitempty"`
 	// IgnoredPaths are the hidden PATH hits: the ones that lie under the
-	// overmount home. With Status missing they are every
-	// hit of a binary (Hidden), which plan.Build reports as re-provisioned.
+	// overmount home, a link from outside as "<path> -> <target>". With
+	// Status missing they are every hit of a binary, or lead to one that is
+	// linked into the home (Hidden), which plan.Build reports as re-provisioned.
 	IgnoredPaths []string `yaml:"ignored_paths,omitempty" json:"ignored_paths,omitempty"`
 	Action       string   `yaml:"action" json:"action"`
 	// Notices explain decisions that depart from a plain present or
 	// missing result; plan.Build moves them into the plan's notices.
 	Notices []string `yaml:"-" json:"-"`
+	// Covered is set for a component with a hidden or linked binary: the
+	// build removes Links, its links into the overmount home, and checks
+	// after the installation that its binaries are on the PATH. Linked is set
+	// when only a link made it count as missing, and LinkProblem when a link
+	// cannot be removed, so that no fragment helps either. plan.Build turns
+	// them into ImageSetup.RemovedLinks and Component.PathBins.
+	Covered     bool     `yaml:"-" json:"-"`
+	Links       []string `yaml:"-" json:"-"`
+	Linked      bool     `yaml:"-" json:"-"`
+	LinkProblem bool     `yaml:"-" json:"-"`
 }
 
 // Component is one resolved component with its rendered fragment.
@@ -242,8 +263,15 @@ type Component struct {
 	Fragment      string   `yaml:"fragment" json:"fragment"`
 	Profiles      []string `yaml:"profiles,omitempty" json:"profiles,omitempty"`
 	Bins          []string `yaml:"bins,omitempty" json:"bins,omitempty"`
-	RuntimeGlobs  []string `yaml:"runtime_globs,omitempty" json:"runtime_globs,omitempty"`
-	Check         Check    `yaml:"check" json:"check"`
+	// Provides are the names the component provides besides Bins (OpenShell
+	// target): the build checks that none of them leads into the workspace.
+	Provides []string `yaml:"provides,omitempty" json:"provides,omitempty"`
+	// PathBins are the names that must be on the PATH after the
+	// installation, the primary binary first. Set only for a component with
+	// a binary that was hidden by the workspace or linked into it.
+	PathBins     []string `yaml:"path_bins,omitempty" json:"path_bins,omitempty"`
+	RuntimeGlobs []string `yaml:"runtime_globs,omitempty" json:"runtime_globs,omitempty"`
+	Check        Check    `yaml:"check" json:"check"`
 }
 
 // Check is the component check verify runs in the built image.
@@ -263,6 +291,10 @@ type ImageSetup struct {
 	// overmount home only: Env sets them to the empty value, and the
 	// session script unsets them (#18). Sorted.
 	Cleared []string `yaml:"cleared,omitempty" json:"cleared,omitempty"`
+	// RemovedLinks are the links into the overmount home that the build
+	// removes before the first installation, so that they cannot win over the
+	// installed copies. Sorted.
+	RemovedLinks []string `yaml:"removed_links,omitempty" json:"removed_links,omitempty"`
 }
 
 // EnvVar is one image environment variable.

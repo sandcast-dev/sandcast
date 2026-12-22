@@ -18,14 +18,14 @@ const (
 	lineHomeRC = "homerc"
 	linePath   = "path"
 	lineEnv    = "env"
+	lineLinks  = "links"
 	lineCheck  = "check"
 	factsLines = 4
 )
 
 // rawCheck is one check line of the probe output. Timeout is set when the
 // check was stopped at the time limit, by timeout(1) or the script's
-// watchdog. The script also prints "paths", the hits of the first binary,
-// which bins holds as well, so the parser ignores them.
+// watchdog.
 type rawCheck struct {
 	Key     string    `json:"key"`
 	Exit    int       `json:"exit"`
@@ -54,13 +54,17 @@ type pathLine struct {
 	Dirs []string `json:"dirs"`
 }
 
+type linksLine struct {
+	Resolves bool `json:"resolves"`
+}
+
 type envLine struct {
 	Vars []EnvVar `json:"vars"`
 }
 
 // Parse reads the output of a probe script. facts is nil when the output has
 // no facts lines (a partial probe); when one facts line is present, the os,
-// pkgmgr, user and shells lines must be. The homerc, path and env lines are optional. Lines that do not start with "{" are ignored, unknown line types
+// pkgmgr, user and shells lines must be. The homerc, path, links and env lines are optional. Lines that do not start with "{" are ignored, unknown line types
 // too. A malformed JSON line, a duplicate line or an output without any probe
 // line is an error.
 func Parse(stdout []byte) (*Facts, []rawCheck, error) {
@@ -109,6 +113,10 @@ func Parse(stdout []byte) (*Facts, []rawCheck, error) {
 			if len(facts.Path) == 0 {
 				facts.Path = nil
 			}
+		case lineLinks:
+			var ll linksLine
+			err = json.Unmarshal(line, &ll)
+			facts.ResolvesLinks = ll.Resolves
 		case lineEnv:
 			var el envLine
 			err = json.Unmarshal(line, &el)
@@ -135,7 +143,7 @@ func Parse(stdout []byte) (*Facts, []rawCheck, error) {
 		return nil, nil, errNoProbeLines
 	}
 	required := len(seen)
-	for _, optional := range []string{lineHomeRC, linePath, lineEnv} {
+	for _, optional := range []string{lineHomeRC, linePath, lineLinks, lineEnv} {
 		if seen[optional] {
 			required--
 		}
@@ -181,6 +189,12 @@ func parseCheck(line []byte, keys map[string]bool) (rawCheck, error) {
 		}
 		if len(b.Real) != len(b.Paths) || len(b.Real) == 0 {
 			b.Real = nil
+		}
+		if len(b.Dangling) == 0 {
+			b.Dangling = nil
+		}
+		if len(b.Session) == 0 {
+			b.Session = nil
 		}
 		bins = append(bins, b)
 	}

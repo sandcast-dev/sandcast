@@ -306,3 +306,36 @@ _jsafe() {
 	printf '%s' "$_r"
 }
 `
+
+// FollowLinks defines _follow, which prints the path its argument, an
+// absolute path, leads to, with every link in it followed, also when the
+// target or a directory on the way does not exist. It needs readlink(1), but
+// not its option -f, which fails for a missing directory. It returns 1
+// without output when a link cannot be read or a loop does not end, and uses
+// the globals _fo, _fr, _fn, _fc and _ft, so callers run it in $(...).
+const FollowLinks = `_follow() {
+	_fo= _fr=$1 _fn=0
+	while [ -n "$_fr" ]; do
+		case $_fr in
+		/*) _fr=${_fr#/}; continue ;;
+		*/*) _fc=${_fr%%/*} _fr=${_fr#*/} ;;
+		*) _fc=$_fr _fr= ;;
+		esac
+		case $_fc in
+		.) continue ;;
+		..) _fo=${_fo%/*}; continue ;;
+		esac
+		if [ -L "$_fo/$_fc" ]; then
+			_fn=$((_fn + 1))
+			[ "$_fn" -le 40 ] || return 1
+			_ft=$(readlink "$_fo/$_fc" 2>/dev/null) || return 1
+			[ -n "$_ft" ] || return 1
+			case $_ft in /*) _fo= ;; esac
+			_fr=$_ft${_fr:+/$_fr}
+		else
+			_fo=$_fo/$_fc
+		fi
+	done
+	printf '%s' "${_fo:-/}"
+}
+`

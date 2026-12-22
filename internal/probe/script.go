@@ -16,7 +16,7 @@ const MaxOutput = 2048
 
 // ScriptOptions selects the sections of a probe script.
 type ScriptOptions struct {
-	// Facts adds the os, pkgmgr, user, shells, homerc, path and env sections. Without it the
+	// Facts adds the os, pkgmgr, user, shells, homerc, path, links and env sections. Without it the
 	// script only runs the checks (a partial probe).
 	Facts bool
 }
@@ -36,9 +36,14 @@ const CheckTimeout = 120 * time.Second
 //
 // The second argument of _check is the component's binaries, separated by
 // spaces, the first one primary. path is what command -v finds for the
-// primary binary, paths its PATH hits; bins holds, per binary, every PATH hit
-// and its readlink -f target ("" when the image has no readlink -f or the
-// target cannot be resolved), in the same order (T060).
+// primary binary. bins holds, per binary, every PATH hit (paths) and the file
+// it resolves to (real, "" when the image has no readlink or the target
+// cannot be resolved), in the same order (T060). dangling lists the links on
+// PATH that are no hit, because their target is missing or not an executable
+// file, with the path they lead to: a mounted workspace can supply it later.
+// session lists the hits and such links in the directories of
+// DefaultSessionPath that PATH lacks. Both are kept apart, because a program
+// run in the image does not see them (spec 004 FR-018).
 //
 // A coreutils timeout(1) moves itself and the check into a new process
 // group and signals that group, so the check runs under it, as a background
@@ -87,7 +92,7 @@ const CheckTimeout = 120 * time.Second
 // Its TERM trap stops the pending sleep when the check ends first; a
 // watchdog stopped before the trap is set leaves its sleep(1) behind, with
 // every stream on /dev/null, until $_tmax seconds have passed.
-const scriptHelpers = shell.JSONHelpers + `_cut='?'
+const scriptHelpers = shell.JSONHelpers + shell.FollowLinks + `_cut='?'
 while [ ${#_cut} -lt "$_max" ]; do _cut=$_cut$_cut; done
 _to=
 if timeout 10 /bin/sh -c : >/dev/null 2>&1; then _to=1; fi
@@ -99,6 +104,17 @@ _hd=
 if [ "$(printf abc | head -c 2 2>/dev/null)" = ab ] && command -v cat >/dev/null 2>&1; then _hd=1; fi
 _rl=
 if [ "$(readlink -f / 2>/dev/null)" = / ]; then _rl=1; fi
+_lk=false
+if command -v readlink >/dev/null 2>&1; then _lk=true; fi
+_sdirs=
+_cifs=$IFS
+IFS=:
+set -f
+for _d in $_sdef; do
+	case ":$PATH:" in *":$_d:"*) ;; *) _sdirs=$_sdirs$_d: ;; esac
+done
+set +f
+IFS=$_cifs
 _run() {
 	if [ -n "$_sg" ]; then
 		setsid /bin/sh -c "$1" 2>&1 </dev/null 3>&- 4>&- &
@@ -131,42 +147,53 @@ _run() {
 		/bin/sh -c "$1" 2>&1 </dev/null 3>&- 4>&-
 	fi
 }
-_paths() {
-	_ps= _rs= _seen=$_nl
+_hits() {
+	_ps= _rs= _ds= _ss= _seen=$_nl
 	_cifs=$IFS
 	IFS=:
 	set -f
-	for _d in $PATH; do
-		case $_d in '' | [!/]*) continue ;; esac
-		case $_seen in *"$_nl$_d/$1$_nl"*) continue ;; esac
-		if [ -f "$_d/$1" ] && [ -x "$_d/$1" ]; then
-			_seen=$_seen$_d/$1$_nl
-			_ps=$_ps\"$(_jsafe "$_d/$1")\",
+	for _d in $PATH $_nl $_sdirs; do
+		case $_d in "$_nl") _in=1; continue ;; '' | [!/]*) continue ;; esac
+		_f=$_d/$1
+		case $_seen in *"$_nl$_f$_nl"*) continue ;; esac
+		if [ -f "$_f" ] && [ -x "$_f" ]; then _dl=; elif [ -L "$_f" ]; then _dl=1; else continue; fi
+		_seen=$_seen$_f$_nl
+		IFS=$_cifs
+		if [ -n "$_rl" ] && [ -z "$_dl" ]; then
+			_r=$(readlink -f "$_f" 2>/dev/null) || _r=
+		elif [ "$_lk" = true ]; then
+			_r=$(_follow "$_f") || _r=
+		else
 			_r=
-			if [ -n "$_rl" ]; then _r=$(readlink -f "$_d/$1" 2>/dev/null) || _r=; fi
-			_rs=$_rs\"$(_jsafe "$_r")\",
 		fi
+		_j=\"$(_jsafe "$_f")\" _r=\"$(_jsafe "$_r")\"
+		if [ -n "$_in" ]; then
+			_ss="$_ss{\"path\":$_j,\"target\":$_r${_dl:+,\"dangling\":true}},"
+		elif [ -n "$_dl" ]; then
+			_ds="$_ds{\"path\":$_j,\"target\":$_r},"
+		else
+			_ps=$_ps$_j,
+			_rs=$_rs$_r,
+		fi
+		IFS=:
 	done
 	set +f
 	IFS=$_cifs
-	_ps=${_ps%,}
-	_rs=${_rs%,}
 }
 _check() {
-	_p= _ps= _p1= _bs=
+	_p= _bs=
 	if [ -n "$2" ]; then
 		_p=$(command -v "${2%% *}" 2>/dev/null) || _p=
 		_bifs=$IFS
 		IFS=' '
 		set -f
 		for _b in $2; do
-			_paths "$_b"
-			[ -n "$_bs" ] || _p1=$_ps
-			_bs="$_bs{\"name\":\"$(_jsafe "$_b")\",\"paths\":[$_ps],\"real\":[$_rs]},"
+			_in=
+			_hits "$_b"
+			_bs="$_bs{\"name\":\"$(_jsafe "$_b")\",\"paths\":[${_ps%,}],\"real\":[${_rs%,}],\"dangling\":[${_ds%,}],\"session\":[${_ss%,}]},"
 		done
 		set +f
 		IFS=$_bifs
-		_ps=$_p1
 		_bs=${_bs%,}
 	fi
 	if [ -n "$_hd" ]; then
@@ -189,16 +216,17 @@ _check() {
 		_t=${_o#$_cut}
 		if [ "$_t" != "$_o" ]; then _o=${_o%"$_t"}; fi
 	fi
-	printf '{"type":"check","key":"%s","exit":%d,"path":"%s","paths":[%s],"bins":[%s],"out":"%s","timeout":%s}\n' \
-		"$(_jsafe "$1")" "$_e" "$(_jsafe "$_p")" "$_ps" "$_bs" "$(_jsafe "$_o")" "$_x"
+	printf '{"type":"check","key":"%s","exit":%d,"path":"%s","bins":[%s],"out":"%s","timeout":%s}\n' \
+		"$(_jsafe "$1")" "$_e" "$(_jsafe "$_p")" "$_bs" "$(_jsafe "$_o")" "$_x"
 }
 `
 
-// scriptFacts prints the os, pkgmgr, user, shells, homerc, path and env
-// lines. The path line lists the directories of PATH in order. The env line
+// scriptFacts prints the os, pkgmgr, user, shells, homerc, path, links and
+// env lines. The links line says whether the image has a readlink(1), without
+// which nothing tells where a link leads. The path line lists the directories of PATH in order. The env line
 // lists the exported variables other than PATH, PWD, OLDPWD and _ whose
 // value has at least one absolute colon-separated entry, and the names of
-// LoaderPathEnv and StartupEnv with any value, in the order
+// SearchPaths and StartupEnv with any value, in the order
 // export -p prints them. The names come from export -p (export NAME=... or
 // declare -x NAME=...) and each value from the variable itself, so a value
 // that spans lines is skipped and cannot fake an entry. The
@@ -305,6 +333,7 @@ done
 set +f
 IFS=$_cifs
 printf '{"type":"path","dirs":[%s]}\n' "${_pdirs%,}"
+printf '{"type":"links","resolves":%s}\n' "$_lk"
 _evars=
 while IFS= read -r _line; do
 	case $_line in
@@ -335,11 +364,9 @@ _SANDCAST_ENV_
 printf '{"type":"env","vars":[%s]}\n' "${_evars%,}"
 `
 
-// LoaderPathEnv are the search path variables of the dynamic loader and of
-// language runtimes, whose empty or relative entry loads code from the
-// working directory. The env fact records them whatever their value, so the
-// plan can clean them (#18).
-var LoaderPathEnv = []string{"LD_LIBRARY_PATH", "NODE_PATH", "PERL5LIB", "PYTHONPATH", "RUBYLIB"}
+// DefaultSessionPath is the PATH an OpenShell session falls back to when the
+// sandbox process has none.
+var DefaultSessionPath = []string{"/usr/local/bin", "/usr/bin", "/bin"}
 
 // StartupEnv are the variables that name a file or directory a shell reads
 // its startup configuration from (BASH_ENV for every non-interactive bash,
@@ -361,12 +388,13 @@ func Script(reqs []Request, opts ScriptOptions) string {
 	b.WriteString("_sysroot=\n")
 	fmt.Fprintf(&b, "_max=%d\n", MaxOutput)
 	fmt.Fprintf(&b, "_tmax=%d\n", int(CheckTimeout/time.Second))
+	fmt.Fprintf(&b, "_sdef=%s\n", shell.Quote(strings.Join(DefaultSessionPath, ":")))
 	b.WriteString(scriptHelpers)
 	if opts.Facts {
-		b.WriteString(strings.Replace(scriptFacts, "@RECORDED_ENV@", strings.Join(slices.Concat(LoaderPathEnv, StartupEnv), " | "), 1))
+		b.WriteString(strings.Replace(scriptFacts, "@RECORDED_ENV@", strings.Join(slices.Concat(searchPathNames(), StartupEnv), " | "), 1))
 	}
 	for _, r := range reqs {
-		fmt.Fprintf(&b, "_check %s %s %s\n", shell.Quote(r.Key), shell.Quote(strings.Join(r.Bins, " ")), shell.Quote(r.Command))
+		fmt.Fprintf(&b, "_check %s %s %s\n", shell.Quote(r.Key), shell.Quote(strings.Join(slices.Concat(r.Bins, r.Provides), " ")), shell.Quote(r.Command))
 	}
 	b.WriteString("exit 0\n")
 	return b.String()

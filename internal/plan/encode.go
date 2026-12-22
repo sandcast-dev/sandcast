@@ -13,6 +13,7 @@ import (
 
 	"github.com/rhuss/sandcast/internal/fsutil"
 	"github.com/rhuss/sandcast/internal/manifest"
+	"github.com/rhuss/sandcast/internal/probe"
 	"github.com/rhuss/sandcast/internal/shell"
 )
 
@@ -156,7 +157,7 @@ func SessionPathDirsFor(p *Plan) []string {
 // when the sandbox process has none. A session normally gets the PATH of that
 // process, which carries the image ENV; the fallback is the barest PATH a
 // session can start with, so the session script and verify build on it.
-var OpenShellDefaultPath = []string{"/usr/local/bin", "/usr/bin", "/bin"}
+var OpenShellDefaultPath = probe.DefaultSessionPath
 
 // plainDirRe matches a directory the session script can name without
 // quoting: an absolute path of plain characters.

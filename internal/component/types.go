@@ -172,6 +172,20 @@ func (c *Component) Bins() []string {
 	return bins
 }
 
+// ExtraBins returns the names in provides that Bins does not hold. The
+// workspace rule judges them for links into the overmount home only (spec
+// 004 FR-018).
+func (c *Component) ExtraBins() []string {
+	bins := c.Bins()
+	var out []string
+	for _, p := range c.Provides {
+		if !slices.Contains(bins, p) && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // ProvidedBinaries returns provides, falling back to the installer bins; it
 // is the set used for conflict detection.
 func (c *Component) ProvidedBinaries() []string {
@@ -199,11 +213,11 @@ func (c *Component) VersionSelector(override string) string {
 }
 
 // CheckHash is the sha256 of the check command, its expected outcome and the
-// binaries whose PATH hits the probe records; it keys per-component probe
-// cache entries (FR-012).
+// names whose PATH hits the probe records (Bins and ExtraBins); it keys
+// per-component probe cache entries (FR-012).
 func (c *Component) CheckHash(selector string) string {
 	h := sha256.New()
-	for _, s := range []string{c.Check.Command, strconv.Itoa(c.Check.Expect.Exit), selector, c.Check.Expect.StdoutContains, strings.Join(c.Bins(), " ")} {
+	for _, s := range []string{c.Check.Command, strconv.Itoa(c.Check.Expect.Exit), selector, c.Check.Expect.StdoutContains, strings.Join(slices.Concat(c.Bins(), c.ExtraBins()), " ")} {
 		h.Write([]byte(s))
 		h.Write([]byte{0})
 	}

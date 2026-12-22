@@ -94,6 +94,7 @@ func testProbe(wanted []Wanted) *probe.Result {
 			User:             probe.User{Name: "sandbox", UID: 1000, GID: 1000, Group: "sandbox", Home: "/sandbox", Shell: "/bin/bash"},
 			Shells:           []string{"/bin/bash", "/bin/sh"},
 			HomeRCResetsPath: []string{".bashrc"},
+			ResolvesLinks:    true,
 			ProbedAt:         "2026-10-08T12:00:00Z",
 		},
 		Checks: checks,
@@ -1352,7 +1353,7 @@ func TestBuildClearsBaseEnvEdges(t *testing.T) {
 		{Name: "CACHE_URL", Value: "file:///sandbox/.cache"},
 		{Name: "LD_LIBRARY_PATH_X", Value: "/opt/lib;/sandbox/lib"},
 		{Name: "PERL5LIB", Value: "/opt/perl;lib"},
-		{Name: "CLASSPATH", Value: "/sandbox/lib:src"},
+		{Name: "SRC_LIST", Value: "/sandbox/lib:src"},
 		{Name: "MANPATH", Value: ":/sandbox/.local/share/man:/opt/man"},
 		{Name: "NODE_PATH", Value: "/usr/lib/node_modules:"},
 		{Name: "OTHER_LIST", Value: "src:/opt/x"},
@@ -1373,7 +1374,7 @@ func TestBuildClearsBaseEnvEdges(t *testing.T) {
 	assert.NotContains(t, env, "MIRROR", "a URL outside the home is left as it is")
 	assert.NotContains(t, env, "LD_LIBRARY_PATH_X", "only LD_LIBRARY_PATH splits on ';'")
 	assert.NotContains(t, env, "PERL5LIB", "PERL5LIB has one absolute entry: only LD_LIBRARY_PATH splits on ';'")
-	assert.Equal(t, "src", env["CLASSPATH"], "only loader search paths drop relative entries")
+	assert.Equal(t, "src", env["SRC_LIST"], "only loader search paths drop relative entries")
 	assert.Equal(t, ":/opt/man", env["MANPATH"], "an empty MANPATH entry stands for the system default")
 	assert.Equal(t, "/usr/lib/node_modules", env["NODE_PATH"], "a loader path drops its empty entry without any entry under the home")
 	assert.NotContains(t, env, "OTHER_LIST", "another variable without an entry under the home is left as it is")

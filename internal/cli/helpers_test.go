@@ -62,6 +62,7 @@ func (s *scriptedEngine) run(spec engine.RunSpec) ([]byte, []byte, error) {
 		out.WriteString(`{"type":"pkgmgr","name":"apt-get"}` + "\n")
 		out.WriteString(`{"type":"user","name":"sandbox","uid":1000,"gid":1000,"group":"sandbox","home":"/sandbox","shell":"/bin/bash"}` + "\n")
 		out.WriteString(`{"type":"shells","list":["/bin/bash","/bin/sh"]}` + "\n")
+		out.WriteString(`{"type":"links","resolves":true}` + "\n")
 	}
 	inBuilt := strings.Contains(spec.Image, "localhost/")
 	for _, m := range checkLineRe.FindAllStringSubmatch(spec.Script, -1) {

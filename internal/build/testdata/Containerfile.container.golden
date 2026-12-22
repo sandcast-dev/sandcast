@@ -34,6 +34,7 @@ ENV MISE_DATA_DIR=/opt/mise \
     PATH=/opt/mise/shims:$PATH
 COPY mise/mise.toml mise/mise.lock /etc/mise/
 RUN chmod 0644 /etc/mise/mise.toml /etc/mise/mise.lock \
+ && rm -f /usr/local/bin/mise \
  && for attempt in 1 2 3; do \
       if curl -fsSL --connect-timeout 20 --max-time 300 -o /usr/local/bin/mise https://github.com/jdx/mise/releases/download/v2026.10.4/mise-v2026.10.4-linux-arm64-musl; then break; fi; \
       if [ "$attempt" = 3 ]; then echo "sandcast: could not download mise v2026.10.4 after 3 attempts: https://github.com/jdx/mise/releases/download/v2026.10.4/mise-v2026.10.4-linux-arm64-musl" >&2; exit 1; fi; \

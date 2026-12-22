@@ -46,7 +46,8 @@ Reasons: `encrypted`, `damaged`, `over the limit of <limit>`, `unsupported forma
 | Field | Change |
 |---|---|
 | `checks[].paths` | removed, `bins[0].paths` is the source (group 1, without a format change; the probe script stops printing it in group 5) |
-| `checks[].bins[].dangling` | new: links on the `PATH` without an existing target, each with path and target |
+| `checks[].bins[].dangling` | new: links on the `PATH` whose target is missing or no executable file, each with path and target |
+| `checks[].bins[].session` | new: hits and such links in the default session directories that the image `PATH` lacks, each with path, target and `dangling` |
 | `checks[].bins` | covers the installer list first, then the other `provides` names |
 | `facts.resolves_links` | new: whether the image can resolve links |
 | `facts.env` | also records every variable of the search path table |
@@ -70,6 +71,7 @@ Cleaning: drop entries under the overmount home, empty entries and entries that 
 | `probe_delta[].status` | a linked binary makes the component `missing`, except a locked mise component, which stays `shadow` |
 | `probe_delta[].ignored_paths` | also lists links into the home, as `<path> -> <target>` |
 | `image.removed_links` | new, optional: absolute paths of links to remove, sorted, unique |
+| `components[].provides` | new, optional: names of the `provides` list that `bins` lacks (OpenShell target), so that the check after the installation covers them for every component |
 | `components[].path_bins` | new, optional: names to check after installation, primary first, only for covered components |
 | `image.env` | always holds `UV_PYTHON_INSTALL_DIR` for the OpenShell target |
 | `image.dirs` | holds `/opt/sandcast/uv/python`, owner `user`, when the default is used |
