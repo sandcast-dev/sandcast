@@ -55,7 +55,7 @@ A developer, or the build skill on their behalf, starts a build that takes many 
 1. **Given** a build with verify and push, **When** it succeeds, **Then** the build log contains one marker per phase in this order: context scan, pass 1, resolve, pass 2, output scan, verify, push, and a last line that says the build succeeded.
 2. **Given** a build that fails or is interrupted in some phase, **When** sandcast ends, **Then** the last marker names the outcome and that phase.
 3. **Given** a running push, **When** the engine has written a complete line, **Then** that line is in the build log before the push ends.
-4. **Given** push output that contains a credential, **When** the build log is read at any moment during or after the push, **Then** the credential is not in it.
+4. **Given** push output that contains a credential within one line or a private key block, **When** the build log is read at any moment during or after the push, **Then** the credential is not in it. A credential that is recognizable only across several lines is gone when the push has ended.
 5. **Given** a build with verify and push, **When** a check fails, **Then** nothing is pushed, the report says that the image was not pushed, and the exit status is 1.
 6. **Given** a build whose resolve or verify phase is quiet for more than 25 minutes, **When** the build skill applies its stall rule, **Then** it does not report a stall, because those phases have their own time limits.
 
@@ -97,7 +97,7 @@ A developer stops sandcast, or it is killed by the system. The commands it start
 
 ### User Story 4 - The default platform fits the engine (Priority: P2)
 
-A developer on an arm64 Mac uses a remote amd64 engine and sets no platform. Lock, probe, plan and build all choose amd64, so the image is built natively instead of through emulation. Text from a base image cannot send control sequences to the terminal.
+A developer on an arm64 Mac uses a remote amd64 engine and sets no platform. Lock, probe, plan and build all choose amd64, so the image is built natively instead of through emulation. Text from a base image cannot send control sequences to the terminal, except in the raw engine output that `--verbose` shows.
 
 **Why this priority**: The wrong default leads to slow or failing builds, but an explicit platform already works around it.
 
@@ -201,7 +201,7 @@ A contributor can change one step of the build without reading the whole functio
 
 - **FR-018**: A component with any binary, primary or secondary, whose first `PATH` hit lies outside the overmount home but resolves into it MUST be treated like a component with a binary that is hidden at every hit: it is re-provisioned to a persistent location, or reported as unresolved when nothing can install it. This applies to every installer kind. A mise component without a lock entry MUST lead to the existing error that asks for `sandcast lock`. The behavior of a locked mise component, which is shadowed today, MUST NOT get weaker. For FR-018, FR-019 and FR-024:
   - The first `PATH` hit is the first one that is left after the directories that the image and session `PATH` leave out (under the overmount home, or not absolute) are removed.
-  - The binaries of a component are the names in its installer list and in its `provides` list. A name that has no hit at all changes nothing.
+  - The binaries of a component are the names in its installer list, followed by the other names in its `provides` list, or its key when both are empty. The first one is the primary binary. Verify and the adapted profiles keep using the installer list. A name that has no hit at all changes nothing.
   - A link into the overmount home counts as a hit even when its target does not exist in the image, because the workspace can supply the target later.
 - **FR-019**: For every component re-provisioned because of a hidden or linked binary, the build MUST remove the links of its binaries on the `PATH` that resolve into the overmount home, so that they cannot win over the installed copy. It MUST remove only links, never files, and record each removal in the build log. The links MUST be removed before the first installation step of the image, because an installer that writes through a link would put its file into the overmount home.
 - **FR-020**: The image MUST set uv's Python install directory to a directory under `/opt/sandcast` that exists, belongs to the final user and is read-write in the image policy. The value MUST reach sessions and the default agent. A value set by a component, by a harness or by the base image outside the overmount home MUST win. Whichever value wins, the session environment script MUST export it. A relative value of the base image counts as missing. A value of a component or a harness inside the overmount home MUST fail the plan.
@@ -253,7 +253,7 @@ A contributor can change one step of the build without reading the whole functio
 |---|---|
 | Credential inside an archive | Exit 1 before pass 1, finding with archive, entry and line |
 | Archive cannot be scanned completely | Notice `unscanned-archive`, the build continues |
-| Verify fails or cannot run, push requested | Exit 1, `pushed: false`, no push |
+| Verify fails or cannot run, push requested | Exit 1 (2 for a usage error), `pushed: false`, no push |
 | Push fails | Exit 1 as today, `pushed: false`, the redacted output is in the build log |
 | Engine does not report its architecture | Message on stderr, architecture of the binary |
 | Component linked into the overmount home, nothing can install it | Unresolved: exit 2 at build unless optional |
