@@ -1,4 +1,4 @@
-package harness
+package redact
 
 import (
 	"fmt"
@@ -7,11 +7,22 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/rhuss/sandcast/internal/redact"
 )
 
-// Redactor replaces the credentials an adapter finds during discovery with
+// Redaction records a secret replaced by a placeholder.
+type Redaction struct {
+	// Path is where the value was, e.g. mcp_servers[docs].env.API_KEY.
+	Path string `json:"path" yaml:"path"`
+	// Kind is the credential shape that matched.
+	Kind string `json:"kind" yaml:"kind"`
+	// Placeholder is the ${SANDCAST_SECRET_N} that replaced it.
+	Placeholder string `json:"placeholder" yaml:"placeholder"`
+	// EnvVar is the environment variable the value was assigned to, if any;
+	// supply it as a provider credential at runtime.
+	EnvVar string `json:"env_var,omitempty" yaml:"env_var,omitempty"`
+}
+
+// Redactor replaces the credentials harness discovery finds with
 // ${SANDCAST_SECRET_N} placeholders. Numbers start at 1 and run across every
 // value redacted through the same Redactor, so one discovery never reuses a
 // number. Values are redacted in call order; callers sort first to keep the
@@ -25,7 +36,7 @@ type Redactor struct {
 // redactedText is the memoized result of redacting one input text.
 type redactedText struct {
 	out  string
-	hits []redact.Hit
+	hits []Hit
 }
 
 // NewRedactor returns a Redactor whose first placeholder is
@@ -36,11 +47,11 @@ func NewRedactor() *Redactor {
 
 // Text replaces every credential shape redact recognizes in s. The same
 // input text always yields the same output and placeholders.
-func (d *Redactor) Text(s string) (string, []redact.Hit) {
+func (d *Redactor) Text(s string) (string, []Hit) {
 	if r, ok := d.texts[s]; ok {
 		return r.out, r.hits
 	}
-	rep := redact.NewReplacer(d.next)
+	rep := NewReplacer(d.next)
 	out, hits := rep.Replace(s)
 	d.next = rep.Next()
 	d.texts[s] = redactedText{out: out, hits: hits}
@@ -54,14 +65,23 @@ func (d *Redactor) Secret(v string) string {
 	if ph, ok := d.whole[v]; ok {
 		return ph
 	}
-	ph := redact.Placeholder(d.next)
+	ph := Placeholder(d.next)
 	d.next++
 	d.whole[v] = ph
 	return ph
 }
 
-// Server replaces every credential in s in place and returns what it
-// replaced. It covers credential shapes in the url, the command arguments
+// MCPEntry holds the fields of an MCP server entry that Redactor.Server
+// checks.
+type MCPEntry struct {
+	Name    string
+	Command []string
+	URL     string
+	Env     map[string]string
+}
+
+// Server replaces every credential in s in place, including the elements of
+// Command and Env, and returns what it replaced. It covers credential shapes in the url, the command arguments
 // and the env values, and additionally treats as credentials, whatever their
 // length: env values under secret-looking keys, URL query values under
 // secret-looking parameter names, URL passwords, credential-like URL path
@@ -73,13 +93,13 @@ func (d *Redactor) Secret(v string) string {
 // the variable that carries the credential at runtime: the env key when the
 // whole value became the placeholder, else the placeholder's own
 // SANDCAST_SECRET_N.
-func (d *Redactor) Server(s *MCPServer) []Redaction {
+func (d *Redactor) Server(s *MCPEntry) []Redaction {
 	base := fmt.Sprintf("mcp_servers[%s]", s.Name)
 	var out []Redaction
 	record := func(path, kind, placeholder, envVar string) {
 		out = append(out, Redaction{Path: path, Kind: kind, Placeholder: placeholder, EnvVar: envVar})
 	}
-	recordHits := func(path string, hits []redact.Hit) {
+	recordHits := func(path string, hits []Hit) {
 		for _, h := range hits {
 			record(path, h.Kind, h.Placeholder, "")
 		}
@@ -101,38 +121,38 @@ func (d *Redactor) Server(s *MCPServer) []Redaction {
 		switch {
 		case pendingHeader != "" && !strings.HasPrefix(a, "-"):
 			// -H NAME VALUE: the value of a credential header.
-			prefix, token := redact.HeaderSecret(pendingHeader, a)
+			prefix, token := HeaderSecret(pendingHeader, a)
 			if Forceable(token) {
 				ph := d.Secret(token)
-				record(path, redact.KindKeyValue, ph, "")
+				record(path, KindKeyValue, ph, "")
 				a = prefix + ph
 			}
 		case prevSecretFlag && !strings.HasPrefix(a, "-") && Forceable(a):
 			ph := d.Secret(a)
-			record(path, redact.KindKeyValue, ph, "")
+			record(path, KindKeyValue, ph, "")
 			a = ph
 		case assignment(a):
 			// KEY=value or --flag=value: the whole value is the credential,
 			// unless the value is itself a header (--header=Authorization: ...).
 			k, v, _ := strings.Cut(a, "=")
-			if redact.SecretParam(strings.TrimLeft(k, "-")) && Forceable(v) {
+			if SecretParam(strings.TrimLeft(k, "-")) && Forceable(v) {
 				ph := d.Secret(v)
-				record(path, redact.KindKeyValue, ph, "")
+				record(path, KindKeyValue, ph, "")
 				a = k + "=" + ph
-			} else if ik, iv, ok := strings.Cut(v, "="); ok && assignment(v) && redact.SecretParam(ik) && Forceable(iv) {
+			} else if ik, iv, ok := strings.Cut(v, "="); ok && assignment(v) && SecretParam(ik) && Forceable(iv) {
 				// --env=KEY=value
 				ph := d.Secret(iv)
-				record(path, redact.KindKeyValue, ph, "")
+				record(path, KindKeyValue, ph, "")
 				a = k + "=" + ik + "=" + ph
 			} else if isCredentialHeader(v) {
 				if h, ph, ok := d.redactHeader(v); ok {
-					record(path, redact.KindKeyValue, ph, "")
+					record(path, KindKeyValue, ph, "")
 					a = k + "=" + h
 				}
 			}
 		case isCredentialHeader(a):
 			if h, ph, ok := d.redactHeader(a); ok {
-				record(path, redact.KindKeyValue, ph, "")
+				record(path, KindKeyValue, ph, "")
 				a = h
 			}
 		}
@@ -141,10 +161,10 @@ func (d *Redactor) Server(s *MCPServer) []Redaction {
 		a = d.redactURLs(a, argURL)
 		pendingHeader = ""
 		if i > 0 && strings.HasPrefix(s.Command[i-1], "-") && !strings.Contains(s.Command[i-1], "=") &&
-			headerNameRe.MatchString(a) && redact.IsCredentialHeader(a) {
+			headerNameRe.MatchString(a) && IsCredentialHeader(a) {
 			pendingHeader = a
 		}
-		prevSecretFlag = strings.HasPrefix(a, "-") && !strings.Contains(a, "=") && redact.SecretParam(strings.TrimLeft(a, "-"))
+		prevSecretFlag = strings.HasPrefix(a, "-") && !strings.Contains(a, "=") && SecretParam(strings.TrimLeft(a, "-"))
 		s.Command[i] = a
 	}
 
@@ -161,9 +181,9 @@ func (d *Redactor) Server(s *MCPServer) []Redaction {
 			}
 			record(path, h.Kind, h.Placeholder, envVar)
 		}
-		if len(hits) == 0 && redact.SecretName(k) && Forceable(v) {
+		if len(hits) == 0 && SecretName(k) && Forceable(v) {
 			v = d.Secret(v)
-			record(path, redact.KindKeyValue, v, k)
+			record(path, KindKeyValue, v, k)
 		} else {
 			v = d.redactURLs(v, func(kind, placeholder string) {
 				record(path, kind, placeholder, PlaceholderVar(placeholder))
@@ -243,11 +263,11 @@ func (d *Redactor) redactURL(raw string, found func(kind, placeholder string)) s
 			switch {
 			case hasPass && Forceable(pass):
 				ph := d.Secret(pass)
-				found(redact.KindURLSecret, ph)
+				found(KindURLSecret, ph)
 				authority = user + ":" + ph + authority[at:]
 			case !hasPass && user != "git" && Forceable(user):
 				ph := d.Secret(user)
-				found(redact.KindURLSecret, ph)
+				found(KindURLSecret, ph)
 				authority = ph + authority[at:]
 			}
 		}
@@ -255,7 +275,7 @@ func (d *Redactor) redactURL(raw string, found func(kind, placeholder string)) s
 		for i, seg := range segments {
 			if credentialSegment(seg) {
 				ph := d.Secret(seg)
-				found(redact.KindURLPath, ph)
+				found(KindURLPath, ph)
 				segments[i] = ph
 			}
 		}
@@ -265,9 +285,9 @@ func (d *Redactor) redactURL(raw string, found func(kind, placeholder string)) s
 		pairs := strings.Split(query, "&")
 		for i, pair := range pairs {
 			k, v, ok := strings.Cut(pair, "=")
-			if ok && redact.SecretParam(k) && Forceable(v) {
+			if ok && SecretParam(k) && Forceable(v) {
 				ph := d.Secret(v)
-				found(redact.KindKeyValue, ph)
+				found(KindKeyValue, ph)
 				pairs[i] = k + "=" + ph
 			}
 		}
@@ -389,10 +409,10 @@ func Forceable(v string) bool {
 	case "", "true", "false", "yes", "no", "on", "off", "0", "1", "none", "null":
 		return false
 	}
-	if redact.IsPlaceholder(t) || strings.Contains(t, "${") || isEnvRef(t) || strings.Contains(t, "://") {
+	if IsPlaceholder(t) || strings.Contains(t, "${") || isEnvRef(t) || strings.Contains(t, "://") {
 		return false
 	}
-	return !redact.IsPathLike(t)
+	return !IsPathLike(t)
 }
 
 // headerNameRe matches an HTTP header name.
@@ -409,7 +429,7 @@ func assignment(a string) bool {
 // argument, keeping the scheme word, and reports the placeholder.
 func (d *Redactor) redactHeader(a string) (string, string, bool) {
 	name, value, _ := strings.Cut(a, ":")
-	prefix, token := redact.HeaderSecret(name, value)
+	prefix, token := HeaderSecret(name, value)
 	if !Forceable(token) {
 		return a, "", false
 	}
@@ -425,11 +445,11 @@ func isCredentialHeader(a string) bool {
 	if !ok || !headerNameRe.MatchString(name) {
 		return false
 	}
-	return redact.IsCredentialHeader(name)
+	return IsCredentialHeader(name)
 }
 
 func isEnvRef(v string) bool {
-	_, ok := redact.EnvRef(v)
+	_, ok := EnvRef(v)
 	return ok
 }
 

@@ -288,7 +288,7 @@ func pluginCommands(in harness.ScaffoldInput, files map[string]string) (plugins,
 
 // checkSourceCredentials refuses a marketplace source that would put a
 // credential into the Containerfile. It applies the rule discovery redacts
-// with (harness.Redactor.URL: credential shapes, URL user information other
+// with (redact.Redactor.URL: credential shapes, URL user information other
 // than the git user, secret-looking query values) and also refuses a
 // placeholder, which "claude plugin marketplace add" cannot expand.
 func checkSourceCredentials(plugin, source string) error {
@@ -304,7 +304,7 @@ func checkSourceCredentials(plugin, source string) error {
 // query values) or a placeholder, which "claude plugin marketplace add"
 // cannot expand.
 func sourceCarriesCredential(source string) bool {
-	_, reds := harness.NewRedactor().URL("source", source)
+	_, reds := redact.NewRedactor().URL("source", source)
 	return len(reds) > 0 || strings.Contains(source, "${")
 }
 
@@ -488,11 +488,11 @@ func mcpServerEntry(s manifest.MCPServer) (mcpEntry, error) {
 
 // literalCredentials dry-runs discovery's redactor on a copy of s and returns
 // what it would have replaced.
-func literalCredentials(s manifest.MCPServer) []harness.Redaction {
-	probe := harness.MCPServer{MCPServer: s}
+func literalCredentials(s manifest.MCPServer) []redact.Redaction {
+	probe := s
 	probe.Command = slices.Clone(s.Command)
 	probe.Env = maps.Clone(s.Env)
-	return harness.NewRedactor().Server(&probe)
+	return harness.RedactServer(redact.NewRedactor(), &probe)
 }
 
 // literalCredentialError refuses a literal value where a credential belongs,

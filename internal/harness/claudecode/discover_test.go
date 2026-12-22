@@ -105,7 +105,7 @@ func TestDiscover(t *testing.T) {
 		server("shared", local, []string{"local-shared"}, "", nil),
 	}, d.MCPServers)
 
-	assert.Equal(t, []harness.Redaction{
+	assert.Equal(t, []redact.Redaction{
 		{Path: "mcp_servers[anthropic-proxy].env.ANTHROPIC_API_KEY", Kind: redact.KindAnthropic, Placeholder: "${SANDCAST_SECRET_1}", EnvVar: "ANTHROPIC_API_KEY"},
 		{Path: "mcp_servers[basic].env.MCP_BASIC_TOKEN", Kind: redact.KindKeyValue, Placeholder: "${SANDCAST_SECRET_2}", EnvVar: "MCP_BASIC_TOKEN"},
 		{Path: "mcp_servers[db].command[2]", Kind: redact.KindKeyValue, Placeholder: "${SANDCAST_SECRET_3}", EnvVar: "SANDCAST_SECRET_3"},
@@ -189,7 +189,7 @@ func TestDiscoverEmptyHome(t *testing.T) {
 		MCPServers: []harness.MCPServer{},
 		Plugins:    []harness.Extension{},
 		Skills:     []harness.Extension{},
-		Redacted:   []harness.Redaction{},
+		Redacted:   []redact.Redaction{},
 		Notes:      []string{},
 	}, d)
 }
