@@ -3,6 +3,7 @@ package profile
 import (
 	"errors"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -59,7 +60,7 @@ func validateGithubAppTemplate(template string) error {
 
 // validateTokenEndpoint mirrors validate_token_endpoint.
 func validateTokenEndpoint(u *url.URL) error {
-	host := u.Hostname()
+	host := strings.ToLower(u.Hostname())
 	if host == "" {
 		return errNoHost
 	}
@@ -82,20 +83,65 @@ func validateTokenEndpoint(u *url.URL) error {
 }
 
 // isTokenEndpointLoopbackHost mirrors is_loopback_host in token_endpoint.rs.
+// host is lowercase and, unlike upstream, never bracketed: url.URL.Hostname
+// strips the brackets of an IPv6 literal.
 func isTokenEndpointLoopbackHost(host string) bool {
 	switch host {
-	case "localhost", "127.0.0.1", "::1", "[::1]":
+	case "localhost", "127.0.0.1", "::1":
 		return true
 	}
 	return false
 }
 
+// parseAbsoluteURL parses raw the way the upstream WHATWG parser reads http and
+// https URLs, as far as the rules here depend on it (see normalizeHTTPURL).
 func parseAbsoluteURL(raw string) (*url.URL, error) {
-	u, err := url.Parse(raw)
+	u, err := url.Parse(normalizeHTTPURL(raw))
 	if err != nil || u.Scheme == "" {
 		return nil, errNotAbsoluteURL
 	}
+	if isHTTPScheme(u.Scheme) && u.Hostname() == "" {
+		return nil, errNotAbsoluteURL
+	}
+	if port := u.Port(); port != "" {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			return nil, errNotAbsoluteURL
+		}
+	}
 	return u, nil
+}
+
+func isHTTPScheme(scheme string) bool {
+	return strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")
+}
+
+// normalizeHTTPURL rewrites the spellings of an http or https URL that net/url
+// reads differently from the WHATWG parser upstream uses: surrounding
+// whitespace, backslashes and any number of slashes after the scheme, a caret
+// in the user information, and percent-encoded dot segments. Other URLs are
+// returned unchanged.
+func normalizeHTTPURL(raw string) string {
+	trimmed := strings.TrimFunc(raw, func(r rune) bool { return r <= ' ' })
+	scheme, rest, ok := strings.Cut(trimmed, ":")
+	if !ok || !isHTTPScheme(scheme) {
+		return raw
+	}
+	tail := ""
+	if i := strings.IndexAny(rest, "?#"); i >= 0 {
+		rest, tail = rest[:i], rest[i:]
+	}
+	rest = strings.TrimLeft(strings.ReplaceAll(rest, `\`, "/"), "/")
+	authority, path, _ := strings.Cut(rest, "/")
+	if i := strings.LastIndex(authority, "@"); i >= 0 {
+		authority = strings.ReplaceAll(authority[:i], "^", "%5E") + authority[i:]
+	}
+	segments := strings.Split(path, "/")
+	for i, s := range segments {
+		if dots := strings.ReplaceAll(strings.ToLower(s), "%2e", "."); dots == "." || dots == ".." {
+			segments[i] = dots
+		}
+	}
+	return scheme + "://" + authority + "/" + strings.Join(segments, "/") + tail
 }
 
 // effectivePath is the path after dot-segment removal, as the URL parser

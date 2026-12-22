@@ -169,8 +169,10 @@ func lintProfile(p *Profile, source string, ids map[string]bool) []Diagnostic {
 	return l.diags
 }
 
-// credential checks env vars, auth_style and the enums of the pass-through
-// refresh and token_grant blocks.
+// credential checks stable_placeholder, env vars and auth_style. Of the
+// pass-through refresh and token_grant blocks it checks the enums, the
+// github_app_installation rules and the caret rule for token URLs. coMinted
+// holds the names of credentials that another credential's refresh produces.
 func (l *linter) credential(c *Credential, envVars map[string]bool, coMinted map[string]bool) {
 	// Each credential has one placeholder owner (v0.1.13): gateway-managed
 	// credentials, including co-minted outputs, derive their own handle.

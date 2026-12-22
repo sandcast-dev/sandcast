@@ -155,7 +155,7 @@ Pins change only on purpose and always with a [CHANGELOG](CHANGELOG.md) entry. [
 | `make lint` | runs golangci-lint |
 | `make verify` | runs `test` and `lint` |
 | `make test-integration` | builds the binary and runs the podman integration tests (tag `integration`) |
-| `make test-gateway` | builds the binary and runs the tests against an OpenShell gateway container (tag `gateway`) |
+| `make test-gateway` | builds the binary and runs the tests against an OpenShell gateway container (tag `gateway`); needs `OPENSHELL_GATEWAY_IMAGE` set to an image with a podman driver, which the default v0.1.13 image lacks |
 
 The design is specified in [specs/001-sandcast-standalone-build/spec.md](specs/001-sandcast-standalone-build/spec.md), with the research and decisions in [research.md](specs/001-sandcast-standalone-build/research.md) next to it.
 

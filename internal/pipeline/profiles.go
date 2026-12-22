@@ -239,7 +239,8 @@ type ImportReport struct {
 	// empty when the import changed nothing (dry run, conflicts, error).
 	Index string `json:"index,omitempty"`
 	// Warnings are gateway notices, for example a localhost/ image with a
-	// remote active gateway (FR-014). They never fail the import.
+	// remote active gateway (FR-014) or an openshell CLI older than the pin.
+	// They never fail the import.
 	Warnings []string `json:"warnings"`
 	// Error is set when the import stopped part way; the lists above then
 	// hold what the gateway already accepted.
@@ -267,10 +268,14 @@ func Import(ctx context.Context, gw *gateway.Client, dir string, o ImportOptions
 		}
 		defer unlock()
 	}
-	if err := gw.CheckVersion(ctx); err != nil {
+	versionWarning, err := gw.CheckVersion(ctx)
+	if err != nil {
 		return nil, err
 	}
 	warnings := []string{}
+	if versionWarning != "" {
+		warnings = append(warnings, versionWarning)
+	}
 	if idx, err := profile.ReadIndex(filepath.Join(dir, IndexFile)); err == nil && idx.Image.Name != "" {
 		image := idx.Image.Name
 		if idx.Image.Tag != "" {
@@ -306,6 +311,9 @@ func Import(ctx context.Context, gw *gateway.Client, dir string, o ImportOptions
 	}
 	existing, err := gw.ListProfiles(ctx, o.Scope, o.Workspace)
 	if err != nil {
+		if versionWarning != "" {
+			err = fmt.Errorf("%w (%s)", err, versionWarning)
+		}
 		return nil, err
 	}
 	have := map[string]bool{}

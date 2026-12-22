@@ -202,7 +202,7 @@ The hooks and the launcher never resolve bash through the `PATH`: the hooks exec
 
 When the curated shell cannot be executed (a layered image removed it, or the runtime applies a filesystem policy stricter than the image policy, which grants `/opt/sandcast` read-only), an interactive session does not end with status 126: the hook prints one `sandcast:` line naming the target and the policy grant and starts `bash --noprofile --norc` instead, which reads no workspace file but has no curated configuration either. The command of a `bash -i -c` session still runs.
 
-These guarantees are verified by `make test-integration` (an OpenShell spawn simulation with planted workspace startup files under `env -i` and `script`) and `make test-gateway` (the same checks through a real OpenShell v0.1.13 gateway).
+These guarantees are verified by `make test-integration` (an OpenShell spawn simulation with planted workspace startup files under `env -i` and `script`) and, up to OpenShell v0.1.3, `make test-gateway` (the same checks through a real gateway). They have not run against a v0.1.13 gateway yet, because the default v0.1.13 gateway image contains no compute driver (see [refreshing pins](../pins.md#openshell), step 11).
 
 **Known limitations.**
 
@@ -248,7 +248,7 @@ Because the shims are on the `PATH` through `ENV`, every process started with th
 
 ### The session environment
 
-OpenShell v0.1.13 starts its exec and terminal sessions with a cleared environment (the default agent inherits the image `ENV`). Such a session gets only `HOME`, `USER`, `TERM`, `SHELL`, the default `PATH` `/usr/local/bin:/usr/bin:/bin` and the variables of the sandbox spec, and it always starts bash: `openshell sandbox connect` runs an interactive `bash -i` and `openshell sandbox exec` runs `bash -lc '<command>'`. The `ENV` lines of the image never reach such a session, and `$SHELL` or the login shell in `/etc/passwd` are ignored. sandcast therefore sets up the session environment through one script that every entry point it controls sources before it replaces the shell:
+OpenShell v0.1.13 starts its exec and terminal sessions with a cleared environment (the default agent inherits the image `ENV`). Such a session gets only `HOME`, `USER`, `TERM`, `SHELL`, `PATH` and the variables of the sandbox spec, and it always starts bash: `openshell sandbox connect` runs an interactive `bash -i` and `openshell sandbox exec` runs `bash -lc '<command>'`. The `PATH` is the one of the sandbox process, normally the image `PATH`, and `/usr/local/bin:/usr/bin:/bin` when that process has none; `sandcast verify` checks sessions with this bare fallback. No other `ENV` line of the image reaches such a session, and `$SHELL` or the login shell in `/etc/passwd` are ignored. sandcast therefore sets up the session environment through one script that every entry point it controls sources before it replaces the shell:
 
 | File | When | Content |
 |------|------|---------|
@@ -340,7 +340,7 @@ sandcast verify
 
 `verify` runs every component check of the plan inside the built image, as the final user, in one container under the container engine. No gateway is involved. It reports every result before it exits, writes `verify.yaml` next to the plan, and exits 1 when any check failed. `sandcast build --verify` runs the build and then verify. For the example, verify passed 9 of 9 component checks.
 
-For the OpenShell target, verify always adds session checks in the same container, with no flag to turn them off. Each runs under `env -i HOME=<home> USER=<user> TERM=xterm-256color PATH=/usr/local/bin:/usr/bin:/bin`, the environment of an OpenShell session:
+For the OpenShell target, verify always adds session checks in the same container, with no flag to turn them off. Each runs under `env -i HOME=<home> USER=<user> TERM=xterm-256color PATH=/usr/local/bin:/usr/bin:/bin`, the barest environment an OpenShell session can start with (see [the session environment](#the-session-environment)):
 
 | Check | Condition | Passes when |
 |-------|-----------|-------------|

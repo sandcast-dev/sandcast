@@ -35,23 +35,33 @@ func TestCheckVersion(t *testing.T) {
 	ctx := context.Background()
 
 	// Every release on the pinned minor line is accepted: the exact pin, an
-	// older patch, a newer patch, and a pre-release or build suffix.
-	for _, v := range []string{"0.1.3", "0.1.2", "0.1.9", "0.1.3-dev.102", "v0.1.3"} {
+	// older patch, a newer patch, and a pre-release or build suffix. Only an
+	// older patch comes with a warning.
+	for v, older := range map[string]bool{
+		"0.1.13": false, "v0.1.13": false, "0.1.13-dev.4": false, "0.1.14": false, "0.1.100": false,
+		"0.1.3": true, "0.1.2": true, "0.1.9": true, "0.1.3-dev.102": true, "v0.1.3": true,
+	} {
 		c := &Client{Runner: &fakeRunner{answers: map[string]string{"--version": "openshell " + v + "\n"}}}
-		require.NoErrorf(t, c.CheckVersion(ctx), "version %s should be accepted", v)
+		warning, err := c.CheckVersion(ctx)
+		require.NoErrorf(t, err, "version %s should be accepted", v)
+		if older {
+			assert.Contains(t, warning, "is older than the pinned v0.1.13", v)
+		} else {
+			assert.Empty(t, warning, v)
+		}
 	}
 
 	// A different minor or major line is rejected.
 	for _, v := range []string{"0.2.0", "0.0.9", "1.0.0"} {
 		c := &Client{Runner: &fakeRunner{answers: map[string]string{"--version": "openshell " + v + "\n"}}}
-		err := c.CheckVersion(ctx)
+		_, err := c.CheckVersion(ctx)
 		require.ErrorIsf(t, err, ErrVersion, "version %s should be rejected", v)
 		assert.Contains(t, err.Error(), "requires an openshell 0.1.x release")
 		assert.Contains(t, err.Error(), "pinned to v0.1.13")
 	}
 
 	missing := &Client{Runner: &fakeRunner{err: &exec.Error{Name: "openshell", Err: exec.ErrNotFound}}}
-	err := missing.CheckVersion(ctx)
+	_, err := missing.CheckVersion(ctx)
 	require.ErrorIs(t, err, ErrMissing)
 	assert.Contains(t, err.Error(), "v0.1.13")
 }

@@ -152,7 +152,10 @@ func SessionPathDirsFor(p *Plan) []string {
 	return sessionPathDirs(p.ImageFacts.Path, OvermountPrefix(p))
 }
 
-// OpenShellDefaultPath is the PATH OpenShell v0.1.13 gives a session.
+// OpenShellDefaultPath is the PATH an OpenShell v0.1.13 session falls back to
+// when the sandbox process has none. A session normally gets the PATH of that
+// process, which carries the image ENV; the fallback is the barest PATH a
+// session can start with, so the session script and verify build on it.
 var OpenShellDefaultPath = []string{"/usr/local/bin", "/usr/bin", "/bin"}
 
 // plainDirRe matches a directory the session script can name without

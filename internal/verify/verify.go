@@ -298,8 +298,8 @@ exit "$_rc"
 `
 }
 
-// sessionEnv is the env -i prefix that reproduces the environment OpenShell
-// gives a session: only HOME, USER, TERM and the default PATH.
+// sessionEnv is the env -i prefix that reproduces the barest environment
+// OpenShell gives a session: only HOME, USER, TERM and the fallback PATH.
 func sessionEnv(u plan.FinalUser) string {
 	return "env -i HOME=" + shell.QuoteIfNeeded(u.Home) + " USER=" + shell.QuoteIfNeeded(u.Name) +
 		" TERM=" + sessionTerm + " PATH=" + strings.Join(plan.OpenShellDefaultPath, ":")

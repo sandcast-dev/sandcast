@@ -1,0 +1,8 @@
+id: example
+display_name: Example
+credentials:
+  - name: token
+    env_vars: [EXAMPLE_TOKEN]
+    refresh:
+      strategy: github_app_installation
+      token_url: https://user:pass@ghe.example.com/app/installations/{installation_id}/access_tokens

@@ -171,7 +171,7 @@ sandcast profiles import --scope workspace
 
 The command works in this order:
 
-1. It runs `openshell --version` and stops with exit 3 unless the CLI reports a release on the pinned minor line (any 0.1.x for the v0.1.13 pin; a pre-release suffix such as `0.1.3-dev.1` counts as its base version). Nothing contacts the gateway before this check passes.
+1. It runs `openshell --version` and stops with exit 3 unless the CLI reports a release on the pinned minor line (any 0.1.x for the v0.1.13 pin; a pre-release suffix such as `0.1.3-dev.1` counts as its base version). Nothing contacts the gateway before this check passes. A CLI older than the pin gets a warning: it may reject profiles that use newer schema fields, or drop those fields.
 2. It applies the id strategy: upstream ids for workspace scope, suffixed ids for platform scope or `--suffix`.
 3. It lists the profiles that exist at the scope with `openshell profile list -o json`.
 4. It imports every adapted profile whose id does not exist yet, one file at a time with `openshell profile import --file`. Platform scope adds `--global` to each call. At workspace scope, sandcast passes `--workspace <name>` when you give that flag, and otherwise lets the CLI use its current workspace.
@@ -194,7 +194,7 @@ sandcast profiles import --scope workspace --gateway staging
 OPENSHELL_GATEWAY_ENDPOINT=http://127.0.0.1:18180 sandcast profiles import --scope workspace
 ```
 
-Running the same import twice is safe: the second run reports every id as existing and leaves the gateway unchanged. `make test-gateway` checks this against a v0.1.13 gateway started by `tests/integration/gateway.sh`.
+Running the same import twice is safe: the second run reports every id as existing and leaves the gateway unchanged. `make test-gateway` checks this against a gateway started by `tests/integration/gateway.sh`. The check last ran against v0.1.3; it cannot run against v0.1.13 yet, because the default v0.1.13 gateway image contains no compute driver (see [refreshing pins](../pins.md#openshell), step 11).
 
 ## Harness MCP servers
 

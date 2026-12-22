@@ -142,8 +142,8 @@ func overmountHomeOf(target, home string) (string, error) {
 // always mounts at DefaultOvermountHome, so with that driver the guard would
 // protect the wrong path.
 func overmountHomeNotice(home string) string {
-	return fmt.Sprintf("base image overmount home %s is not %s: it is the image WORKDIR, which the OpenShell podman driver mounts the workspace over; the Kubernetes driver of OpenShell v0.1.13 always mounts at %s, so use this base image with the podman driver only",
-		home, DefaultOvermountHome, DefaultOvermountHome)
+	return fmt.Sprintf("base image overmount home %s is not %s: it is the image WORKDIR, which the OpenShell podman driver mounts the workspace over; the Kubernetes driver of OpenShell %s always mounts at %s, so use this base image with the podman driver only",
+		home, DefaultOvermountHome, policy.Pin, DefaultOvermountHome)
 }
 
 // UnderOvermount reports whether an absolute image path would resolve under

@@ -31,15 +31,27 @@ func startGateway(t *testing.T) []string {
 	if sock, err := exec.Command("podman", "info", "--format", "{{.Host.RemoteSocket.Path}}").Output(); err != nil || strings.TrimSpace(string(sock)) == "" {
 		missingTool(t, "podman socket not available")
 	}
+	// Registered before up, so a gateway that fails to start leaves nothing
+	// behind. Exit 3 means up stopped before it created anything.
+	created := true
+	t.Cleanup(func() {
+		if created {
+			_ = exec.Command("sh", "gateway.sh", "down").Run()
+		}
+	})
 	up := exec.Command("sh", "gateway.sh", "up")
+	var stderr strings.Builder
+	up.Stderr = &stderr
 	endpoint, err := up.Output()
 	if err != nil {
-		if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 3 && !toolsRequired() {
-			t.Skip("podman socket not available")
+		if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 3 {
+			created = false
+			if !toolsRequired() {
+				t.Skip("podman socket not available")
+			}
 		}
-		t.Fatalf("gateway.sh up: %v\n%s", err, endpoint)
+		t.Fatalf("gateway.sh up: %v\n%s%s", err, endpoint, stderr.String())
 	}
-	t.Cleanup(func() { _ = exec.Command("sh", "gateway.sh", "down").Run() })
 	return []string{"OPENSHELL_GATEWAY_ENDPOINT=" + strings.TrimSpace(string(endpoint))}
 }
 

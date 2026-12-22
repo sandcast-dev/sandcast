@@ -39,7 +39,7 @@ When creating or editing documentation (Markdown, AsciiDoc, README):
   - `make build`: the binary at `./sandcast`
   - `make test`, `make lint`, `make verify` (test plus lint), `make fmt`
   - `make test-integration`: build-tagged tests against podman (`tests/integration/`, tag `integration`)
-  - `make test-gateway`: additionally starts a throwaway OpenShell v0.1.13 gateway (tag `gateway`, `tests/integration/gateway.sh`)
+  - `make test-gateway`: additionally starts a throwaway OpenShell v0.1.13 gateway (tag `gateway`, `tests/integration/gateway.sh`); it fails with the default image, which has no compute driver, so set `OPENSHELL_GATEWAY_IMAGE` (`docs/pins.md`, step 11)
   - `make cross`: linux and darwin binaries for amd64 and arm64 in `dist/`
 - Golden files regenerate with `UPDATE_GOLDEN=1 go test ./...` (see `tests/golden/README.md`).
 - Container runtime: podman by default. Never require docker-specific features.
