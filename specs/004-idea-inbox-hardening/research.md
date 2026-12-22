@@ -32,7 +32,7 @@ Decisions for [spec.md](spec.md), based on the code at `a6b5a4d`. Facts about ot
 
 - **Decision**: A new leaf package `internal/proc` with `Command(ctx, grace, name, args...)` and `Run(cmd)`. `Command` sets the SIGTERM cancel and the wait delay. On Linux `Run` sets `Pdeathsig: SIGTERM` and locks the goroutine to its thread until the command has ended. `engine`, `mise`, `gateway`, `harness` (git) and `capture` (host versions) use it. A test fails when production code outside `internal/proc` calls `exec.Command` or `exec.CommandContext`.
 - **Rationale**: The kernel sends the parent death signal when the thread that created the child ends, not the process. Go may end a thread, so without the lock a child could be stopped while sandcast still runs (second sentence of FR-012). Go's fork code already handles a parent that dies before the signal is set: the child compares its parent process and signals itself (checked in `syscall/exec_linux.go`).
-- **Grace periods**: 15 seconds for engine, mise and `openshell`, 2 seconds for git, host versions and `podman info`.
+- **Grace periods**: 15 seconds for engine, mise and `openshell`, 2 seconds for git and host versions. `podman info` runs through the engine and keeps 15 seconds.
 - **macOS**: no equivalent. The guide explains how to find a leftover `podman build` and stop it. The container side is covered by `--init` only when the client gets a signal.
 - **Test**: a Linux-only test starts a helper process that runs a child through `proc`, kills the helper with SIGKILL and waits for the child to end. On this Mac it runs as a cross-compiled test binary in a small container.
 
@@ -79,6 +79,15 @@ Decisions for [spec.md](spec.md), based on the code at `a6b5a4d`. Facts about ot
 - **Image**: A section `05-links`, directly after `FROM` and with `USER root` (the base image user may not write to `/usr/local/bin`), removes each listed path when it is still a link that resolves into the home and its directory does not. It prints one line per removal. Without links the section is absent.
 - **Check after installation**: The resolve script also prints, for every component, the first hit and its target for both `PATH` orders. The build fails when one lies in the home, for every component, or when the primary binary of a covered component has no hit (with `/usr/sbin` and `/sbin` added). It is part of the resolve phase, so the stage image is kept for debugging.
 - **Why not a `RUN` check**: the resolve step already runs as the final user in the finished stage and gives a clear error with component, binary and path.
+
+- **Additions from the plan review**:
+  - The check that no first hit resolves into the home covers every component. The rules for a missing hit cover only components with a hidden or linked binary.
+  - The `30-mise` section removes `/usr/local/bin/mise` with `rm -f` before the download, because `curl -o` writes through a link and every shim runs that file.
+  - A wanted component without a definition but with an active stored fragment is probed with `DeclaredBins` and `DefaultCheck`. The result is used only for the link rule.
+  - Only paths that match `plainDirRe` go into `image.removed_links`, and the section quotes them with `shell.Quote`. For any other path the component is unresolved with the reason.
+  - The probe also searches the directories of `OpenShellDefaultPath` that the image `PATH` lacks and reports these hits separately, so that they do not change versions or existing decisions.
+  - A link counts as dangling when it is no regular hit because its target is missing or is not an executable file.
+  - `build.Run` writes the planned removals to the log before pass 1, because a cached layer does not repeat its output.
 
 ## R-11 uv's Python directory (#23)
 
