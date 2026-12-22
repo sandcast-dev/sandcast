@@ -309,15 +309,14 @@ func TestSessionEnvironment(t *testing.T) {
 	pathOut, err := exec.Command(engine, "image", "inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", img).Output()
 	require.NoError(t, err)
 	var extra []string
-	cleared := map[string]bool{}
+	replaced := map[string]string{}
 	for _, line := range strings.Split(string(pathOut), "\n") {
 		// #18: the community base image's VIRTUAL_ENV and
 		// UV_PYTHON_INSTALL_DIR point under the overmount home; the image
-		// ENV clears them.
+		// ENV clears the first and replaces the second (spec 004 FR-020).
 		for _, name := range []string{"VIRTUAL_ENV", "UV_PYTHON_INSTALL_DIR"} {
 			if v, ok := strings.CutPrefix(line, name+"="); ok {
-				assert.Empty(t, v, "image ENV %s", name)
-				cleared[name] = true
+				replaced[name] = v
 			}
 		}
 		if v, ok := strings.CutPrefix(line, "PATH="); ok {
@@ -329,11 +328,11 @@ func TestSessionEnvironment(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, map[string]bool{"VIRTUAL_ENV": true, "UV_PYTHON_INSTALL_DIR": true}, cleared, "the image ENV sets both cleared variables empty")
+	assert.Equal(t, map[string]string{"VIRTUAL_ENV": "", "UV_PYTHON_INSTALL_DIR": "/opt/sandcast/uv/python"}, replaced, "the image ENV")
 	assert.Contains(t, r.stdout, "base image variable VIRTUAL_ENV=/sandbox/.venv points under the overmount home /sandbox and is cleared")
 	out, _, err = run("", false, "/bin/bash", "-lc", `echo "VENV=[${VIRTUAL_ENV-unset}] UVPY=[${UV_PYTHON_INSTALL_DIR-unset}]"`)
 	require.NoError(t, err)
-	assert.Equal(t, "VENV=[unset] UVPY=[unset]\n", out, "a session has neither variable")
+	assert.Equal(t, "VENV=[unset] UVPY=[/opt/sandcast/uv/python]\n", out, "a session")
 	out, _, err = run("", false, "/bin/bash", "-lc", "echo $PATH")
 	require.NoError(t, err)
 	assert.Equal(t, strings.Join(append(append([]string{"/opt/mise/shims"}, extra...), "/usr/local/bin", "/usr/bin", "/bin"), ":")+"\n", out,
