@@ -303,14 +303,7 @@ func (r *Replacer) Replace(text string) (string, []Hit) {
 	hits := make([]Hit, 0, len(ms))
 	prev := 0
 	for _, m := range ms {
-		secret := text[m.start:m.end]
-		n, ok := r.seen[secret]
-		if !ok {
-			n = r.next
-			r.next++
-			r.seen[secret] = n
-		}
-		ph := Placeholder(n)
+		ph := r.placeholder(text[m.start:m.end])
 		b.WriteString(text[prev:m.start])
 		b.WriteString(ph)
 		prev = m.end
@@ -318,6 +311,25 @@ func (r *Replacer) Replace(text string) (string, []Hit) {
 	}
 	b.WriteString(text[prev:])
 	return b.String(), hits
+}
+
+// placeholder returns the placeholder of secret, a new one when secret was
+// not seen before.
+func (r *Replacer) placeholder(secret string) string {
+	n, ok := r.seen[secret]
+	if !ok {
+		n = r.next
+		r.next++
+		r.seen[secret] = n
+	}
+	return Placeholder(n)
+}
+
+// fresh returns a placeholder that no other secret has.
+func (r *Replacer) fresh() string {
+	n := r.next
+	r.next++
+	return Placeholder(n)
 }
 
 // Placeholder returns the placeholder for secret number n.

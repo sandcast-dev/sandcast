@@ -47,7 +47,7 @@
 
 **Independent Test**: `go test ./internal/build ./internal/pipeline ./internal/redact ./internal/cli` with a test engine whose push writes with pauses.
 
-- [ ] T013 [P] [US1] Add `LineWriter` in `internal/redact/linewriter.go` with tests in `linewriter_test.go`: line ends `\n`, `\r` and `\r\n`, a credential split over two writes, a key block (complete, unfinished, above the limit), a line above 1 MiB, a missing last line end, a failing target, the redacted tail (data-model.md `Line writer.pending`, `Line writer.held`, `Line writer.tail`, `Line writer.err`; FR-004, FR-005)
+- [X] T013 [P] [US1] Add `LineWriter` in `internal/redact/linewriter.go` with tests in `linewriter_test.go`: line ends `\n`, `\r` and `\r\n`, a credential split over two writes, a key block (complete, unfinished, above the limit), a line above 1 MiB, a missing last line end, a failing target, the redacted tail (data-model.md `Line writer.pending`, `Line writer.held`, `Line writer.tail`, `Line writer.err`; FR-004, FR-005)
 - [ ] T014 [US1] Add the build log type in `internal/build/log.go` with `OpenLog`, `Phase`, `Finish` and `Close` after contracts/build-log.md, with tests for the order, a single outcome line, failure and interrupt per phase, and no error text (data-model.md `Build log.phase`; FR-001, FR-002)
 - [ ] T015 [US1] Open the log in `internal/pipeline/build.go` directly after the lock and before the plan outputs are written, pass it to `build.Run`, and write the markers from the steps; keep the pass and push marker texts; keep the refusal to follow a link at `build.log` (FR-001)
 - [ ] T016 [US1] Announce planning, probing (with pull) and building on stderr in `internal/cli` and `internal/pipeline/probe.go` without changing stdout or `--json` output (FR-003)
