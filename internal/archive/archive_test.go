@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
@@ -74,7 +75,7 @@ func decode(t testing.TB, s string) []byte {
 func walked(name string, data []byte, l Limits) (map[string]string, []string) {
 	got := map[string]string{}
 	total := int64(MaxTotal)
-	reasons := Walk(name, data, l, &total, func(entry string, content []byte) { got[entry] += string(content) })
+	reasons := Walk(context.Background(), name, data, l, &total, func(entry string, content []byte) { got[entry] += string(content) })
 	return got, reasons
 }
 
@@ -201,11 +202,11 @@ func TestWalkLimits(t *testing.T) {
 	// The limit of one scan is shared by its archives.
 	total := int64(70)
 	visit := func(string, []byte) {}
-	assert.Empty(t, Walk("1.zip", zipOf(t, file{"1", big}), DefaultLimits, &total, visit))
+	assert.Empty(t, Walk(context.Background(), "1.zip", zipOf(t, file{"1", big}), DefaultLimits, &total, visit))
 	assert.Equal(t, int64(10), total)
-	assert.Equal(t, []string{"over the limit of 2 GiB of expanded content in one scan"}, Walk("2.zip", zipOf(t, file{"1", big}), DefaultLimits, &total, visit))
+	assert.Equal(t, []string{"over the limit of 2 GiB of expanded content in one scan"}, Walk(context.Background(), "2.zip", zipOf(t, file{"1", big}), DefaultLimits, &total, visit))
 	assert.Zero(t, total)
-	assert.Equal(t, []string{"over the limit of 2 GiB of expanded content in one scan"}, Walk("3.zip", zipOf(t, file{"1", "x"}), DefaultLimits, &total, visit))
+	assert.Equal(t, []string{"over the limit of 2 GiB of expanded content in one scan"}, Walk(context.Background(), "3.zip", zipOf(t, file{"1", "x"}), DefaultLimits, &total, visit))
 
 	assert.Equal(t, Limits{Entries: 10000, Bytes: 256 << 20, Levels: 3}, DefaultLimits)
 	assert.Equal(t, 2<<30, MaxTotal)

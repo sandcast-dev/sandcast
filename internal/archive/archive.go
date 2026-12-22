@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"compress/bzip2"
 	"compress/gzip"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -44,7 +45,12 @@ const (
 	ReasonEncrypted = "encrypted"
 	ReasonDamaged   = "damaged"
 	ReasonMetadata  = "contains version control metadata"
+	ReasonOutside   = "contains data outside its entries"
 )
+
+// maxParts is the number of archives that may follow one another in one
+// file, such as a zip behind a gzip.
+const maxParts = 16
 
 // MetadataDirs are the directories version control systems keep in a working
 // tree. Their history is compressed in formats of its own, so the credential
@@ -62,20 +68,24 @@ const Separator = "!/"
 //
 // Walk returns the sorted reasons why some of the content was not visited,
 // and visits all it can read before and after such a place. It does nothing
-// for data that is no archive.
-func Walk(name string, data []byte, limits Limits, total *int64, visit func(entry string, content []byte)) []string {
-	w := &walker{limits: limits, total: total, visit: visit, reasons: map[string]bool{}}
-	// The only error is a limit, which is a reason already.
+// for data that is no archive. It stops when ctx is cancelled, which is no
+// reason: the caller has to check ctx.
+func Walk(ctx context.Context, name string, data []byte, limits Limits, total *int64, visit func(entry string, content []byte)) []string {
+	w := &walker{ctx: ctx, limits: limits, total: total, visit: visit, reasons: map[string]bool{}}
+	// The only errors are a limit, which is a reason already, and that of
+	// ctx.
 	_ = w.archive("", path.Base(name), data, 1)
 	return slices.Sorted(maps.Keys(w.reasons))
 }
 
 type walker struct {
+	ctx     context.Context
 	limits  Limits
 	total   *int64
 	visit   func(entry string, content []byte)
 	entries int
 	bytes   int64
+	parts   int
 	reasons map[string]bool
 }
 
@@ -92,6 +102,9 @@ func (w *walker) limit(what string) error {
 
 // entry counts one entry.
 func (w *walker) entry() error {
+	if err := w.ctx.Err(); err != nil {
+		return err
+	}
 	if w.entries >= w.limits.Entries {
 		return w.limit(fmt.Sprintf("%d entries", w.limits.Entries))
 	}
@@ -99,25 +112,34 @@ func (w *walker) entry() error {
 	return nil
 }
 
+// left is the size of the content that may still be expanded.
+func (w *walker) left() int64 { return min(w.limits.Bytes-w.bytes, *w.total) }
+
+// charge counts n expanded bytes and returns how many of them are too many,
+// with the limit as the error then.
+func (w *walker) charge(n int64) (int64, error) {
+	over := max(0, n-w.left())
+	w.bytes += n - over
+	*w.total -= n - over
+	switch {
+	case over == 0:
+		return 0, nil
+	case *w.total <= 0:
+		return over, w.limit("2 GiB of expanded content in one scan")
+	default:
+		return over, w.limit(size(w.limits.Bytes) + " of expanded content")
+	}
+}
+
 // read reads r to its end within the limits. The data that was read before
 // an error is returned with it.
 func (w *walker) read(r io.Reader) ([]byte, error) {
-	left := min(w.limits.Bytes-w.bytes, *w.total)
-	data, err := io.ReadAll(io.LimitReader(r, left+1))
-	over := int64(len(data)) > left
-	if over {
-		data = data[:left]
+	data, err := io.ReadAll(io.LimitReader(r, w.left()+1))
+	over, limit := w.charge(int64(len(data)))
+	if limit != nil {
+		return data[:int64(len(data))-over], limit
 	}
-	w.bytes += int64(len(data))
-	*w.total -= int64(len(data))
-	switch {
-	case !over:
-		return data, err
-	case *w.total <= 0:
-		return data, w.limit("2 GiB of expanded content in one scan")
-	default:
-		return data, w.limit(size(w.limits.Bytes) + " of expanded content")
-	}
+	return data, err
 }
 
 func size(n int64) string {
@@ -171,6 +193,11 @@ func signature(data []byte) string {
 			return s.format
 		}
 	}
+	// A zstd file can start with a frame to skip, whose magic number ends in
+	// any digit.
+	if len(data) >= 4 && data[0]&0xf0 == 0x50 && string(data[1:4]) == "\x2a\x4d\x18" {
+		return "zstd"
+	}
 	// BZh1 to BZh9 and the signature of a block or of an empty stream.
 	if len(data) >= 10 && bytes.HasPrefix(data, []byte("BZh")) && data[3] >= '1' && data[3] <= '9' {
 		if m := string(data[4:10]); m == "1AY&SY" || m == "\x17\x72\x45\x38\x50\x90" {
@@ -183,31 +210,39 @@ func signature(data []byte) string {
 // archive walks data, an archive at the given level. prefix is put before
 // the entry names, name is the file name of the archive.
 func (w *walker) archive(prefix, name string, data []byte, level int) error {
-	format := signature(data)
-	end := zipEnd(data)
-	switch format {
-	case "zip":
-		return w.zip(prefix, data, level, true)
-	case "gzip", "bzip2":
-		// Data behind a gzip stream is damage, unless it is a zip.
-		if err := w.compressed(prefix, name, format, data, level, end >= 0); err != nil {
+	switch format := signature(data); format {
+	case "zip", "":
+		if format == "" && isTar(data) {
+			return w.tars(prefix, name, data, level, tarMode{counted: level > 1})
+		}
+		return w.zip(prefix, name, data, level)
+	case "gzip":
+		return w.compressed(prefix, name, format, data, level)
+	case "bzip2":
+		if err := w.compressed(prefix, name, format, data, level); err != nil {
 			return err
 		}
-	case "xz", "zstd", "7z", "rar":
-		w.problem("unsupported format " + format)
 	default:
-		if isTar(data) {
-			used, err := w.tar(prefix, data, level, tarMode{counted: level > 1})
-			if err != nil || end < used {
-				// A zip that ends inside the tar is one of its entries.
-				return err
-			}
-		}
+		w.problem("unsupported format " + format)
 	}
-	if end >= 0 {
-		return w.zip(prefix, data, level, false)
+	if zipEnd(data) >= 0 {
+		return w.zip(prefix, name, data, level)
 	}
 	return nil
+}
+
+// more walks data that lies in the same file as an archive, before or behind
+// it, when it is an archive too. It reports whether it is one.
+func (w *walker) more(prefix, name string, data []byte, level int) (bool, error) {
+	data = bytes.TrimLeft(data, "\x00")
+	if !recognized(data) {
+		return false, nil
+	}
+	if w.parts++; w.parts > maxParts {
+		w.problem(ReasonOutside)
+		return true, nil
+	}
+	return true, w.archive(prefix, name, data, level)
 }
 
 const (
@@ -234,12 +269,19 @@ func zipEnd(data []byte) int {
 	}
 }
 
-// zip walks a zip file. certain is false for data that only ends like one:
-// when it cannot be read, it is a plain file and not a damaged archive.
-func (w *walker) zip(prefix string, data []byte, level int, certain bool) error {
+// Signatures of the records of a zip file.
+var (
+	zipLocal   = []byte("PK\x03\x04")
+	zipCentral = []byte("PK\x01\x02")
+)
+
+// zip walks a zip file. Data that has the end record of one, but neither
+// starts like a zip nor holds another record of one, is a plain file and not
+// a damaged archive.
+func (w *walker) zip(prefix, name string, data []byte, level int) error {
 	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
-		if certain {
+		if signature(data) == "zip" || zipEnd(data) >= 0 && (bytes.Contains(data, zipLocal) || bytes.Contains(data, zipCentral)) {
 			w.problem(ReasonDamaged)
 		}
 		return nil
@@ -251,6 +293,11 @@ func (w *walker) zip(prefix string, data []byte, level int, certain bool) error 
 		dir := strings.HasSuffix(f.Name, "/")
 		w.metadata(f.Name, dir)
 		if dir && f.UncompressedSize64 == 0 {
+			// archive/zip does not open it. An empty stream of any method
+			// takes a few bytes.
+			if f.CompressedSize64 > 16 || f.Method == zip.Store && f.CompressedSize64 > 0 {
+				w.problem(ReasonOutside)
+			}
 			continue
 		}
 		if f.Flags&1 != 0 {
@@ -271,6 +318,52 @@ func (w *walker) zip(prefix string, data []byte, level int, certain bool) error 
 		if err := w.member(prefix+entryName(f.Name), content, err, level); err != nil {
 			return err
 		}
+	}
+	return w.zipGaps(prefix, name, data, r.File, level)
+}
+
+// zipGaps looks at the parts of a zip file that belong to no entry of its
+// directory. What precedes the first entry can be another archive. An entry
+// anywhere else is one that the directory does not name: its raw bytes are
+// scanned, but nothing expands them.
+func (w *walker) zipGaps(prefix, name string, data []byte, files []*zip.File, level int) error {
+	type span struct{ from, to int }
+	var spans []span
+	for _, f := range files {
+		body, err := f.DataOffset()
+		if err != nil {
+			continue
+		}
+		// The local header ends where the body starts and holds two fields
+		// of up to 64 KiB.
+		low := max(0, int(body)-30-2*(1<<16))
+		from := bytes.LastIndex(data[low:body], zipLocal)
+		spans = append(spans, span{low + max(0, from), int(min(uint64(body)+f.CompressedSize64, uint64(len(data))))})
+	}
+	directory := len(data)
+	if end := zipEnd(data); end >= 0 {
+		directory = end
+		if n := int(binary.LittleEndian.Uint32(data[end+12:])); n <= end {
+			directory = end - n
+		}
+	}
+	slices.SortFunc(spans, func(a, b span) int { return a.from - b.from })
+	spans = append(spans, span{directory, directory})
+	at := 0
+	for i, s := range spans {
+		if gap := data[min(at, s.from):s.from]; len(gap) > 0 {
+			found := false
+			if i == 0 {
+				var err error
+				if found, err = w.more(prefix, name, gap, level); err != nil {
+					return err
+				}
+			}
+			if !found && bytes.Contains(gap, zipLocal) {
+				w.problem(ReasonOutside)
+			}
+		}
+		at = max(at, s.to)
 	}
 	return nil
 }
@@ -293,15 +386,14 @@ func entryName(name string) string { return strings.TrimPrefix(name, "./") }
 
 // compressed walks a gzip or bzip2 stream: a tar at the same level, or one
 // file.
-func (w *walker) compressed(prefix, name, format string, data []byte, level int, more bool) error {
-	content, err := w.expand(format, data, more)
+func (w *walker) compressed(prefix, name, format string, data []byte, level int) error {
+	content, rest, err := w.expand(format, data)
 	cut := errors.Is(err, errLimit)
 	if err != nil && !cut {
 		w.problem(ReasonDamaged)
 	}
 	if isTar(content) {
-		mode := tarMode{counted: true, stream: prefix + tarName(name), cut: cut}
-		if _, terr := w.tar(prefix, content, level, mode); terr != nil {
+		if terr := w.tars(prefix, tarName(name), content, level, tarMode{counted: true, stream: prefix + tarName(name), cut: cut}); terr != nil {
 			return terr
 		}
 	} else if len(content) > 0 || err == nil {
@@ -318,7 +410,14 @@ func (w *walker) compressed(prefix, name, format string, data []byte, level int,
 	if cut {
 		return err
 	}
-	return nil
+	if len(rest) == 0 {
+		return nil
+	}
+	found, err := w.more(prefix, name, rest, level)
+	if !found {
+		w.problem(ReasonDamaged)
+	}
+	return err
 }
 
 // tarName returns the name of the tar inside the compressed file name.
@@ -331,32 +430,42 @@ func tarName(name string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(name, ".gz"), ".bz2")
 }
 
-// expand returns the content of a compressed stream. more says that a zip
-// file follows the stream.
-func (w *walker) expand(format string, data []byte, more bool) ([]byte, error) {
+// expand returns the content of a compressed stream and what follows it.
+func (w *walker) expand(format string, data []byte) (content, rest []byte, err error) {
 	if format == "bzip2" {
-		return w.read(bzip2.NewReader(bytes.NewReader(data)))
+		content, err = w.read(bzip2.NewReader(bytes.NewReader(data)))
+		return content, nil, err
 	}
 	// The members of a gzip file are read one by one, because gzip accepts
 	// zeros behind the last one, which compress/gzip does not.
 	src := bytes.NewReader(data)
-	var content []byte
+	end := len(bytes.TrimRight(data, "\x00"))
 	r, err := gzip.NewReader(src)
 	for err == nil {
+		if err = w.ctx.Err(); err != nil {
+			break
+		}
 		r.Multistream(false)
 		var part []byte
 		part, err = w.read(r)
-		content = append(content, part...)
+		if content == nil {
+			content = part
+		} else {
+			content = append(content, part...)
+		}
 		if err != nil {
 			break
 		}
-		rest := data[len(data)-src.Len():]
-		if len(bytes.Trim(rest, "\x00")) == 0 || more && !bytes.HasPrefix(rest, []byte("\x1f\x8b")) {
-			return content, nil
+		at := len(data) - src.Len()
+		if at >= end {
+			return content, nil, nil
+		}
+		if !bytes.HasPrefix(data[at:], []byte("\x1f\x8b")) {
+			return content, data[at:], nil
 		}
 		err = r.Reset(src)
 	}
-	return content, err
+	return content, nil, err
 }
 
 const tarBlock = 512
@@ -398,7 +507,17 @@ type tarMode struct {
 	cut bool
 }
 
-// tar walks a tar file and returns how many bytes of data belong to it.
+// tars walks a tar file, or several in a row, and an archive behind them.
+func (w *walker) tars(prefix, name string, data []byte, level int, mode tarMode) error {
+	used, err := w.tar(prefix, data, level, mode)
+	if err != nil || mode.cut {
+		return err
+	}
+	_, err = w.more(prefix, name, data[used:], level)
+	return err
+}
+
+// tar walks tar files and returns how many bytes of data belong to them.
 func (w *walker) tar(prefix string, data []byte, level int, mode tarMode) (int, error) {
 	src := bytes.NewReader(data)
 	// tar.Reader reads whole blocks from src, so the position is exact.
@@ -435,9 +554,14 @@ func (w *walker) tar(prefix string, data []byte, level int, mode tarMode) (int, 
 				w.visit(entry, []byte(headerText(h)))
 			}
 			if h.Typeflag != tar.TypeDir && h.Size > 0 {
-				content, err := w.tarContent(r, mode)
+				content, err := w.tarContent(r, src, mode)
 				if err := w.member(entry, content, err, level); err != nil {
 					return used(), err
+				}
+				// The rest of the last block is no part of the content.
+				at := used()
+				if pad := data[at:min(at+(tarBlock-at%tarBlock)%tarBlock, len(data))]; mode.stream != "" && len(bytes.Trim(pad, "\x00")) > 0 {
+					w.visit(mode.stream, pad)
 				}
 			}
 			next = used()
@@ -456,12 +580,19 @@ func (w *walker) tar(prefix string, data []byte, level int, mode tarMode) (int, 
 	}
 }
 
-// tarContent reads the content of a tar entry.
-func (w *walker) tarContent(r io.Reader, mode tarMode) ([]byte, error) {
+// tarContent reads the content of a tar entry. src is what r reads from.
+func (w *walker) tarContent(r io.Reader, src *bytes.Reader, mode tarMode) ([]byte, error) {
 	if !mode.counted {
 		return w.read(r)
 	}
-	content, err := io.ReadAll(r)
+	// The bytes of the entry are counted, but not the holes of a sparse one:
+	// the reader makes zeros of them, as many as the header says.
+	before := int64(src.Len())
+	content, err := io.ReadAll(io.LimitReader(r, before+w.left()+1))
+	holes := int64(len(content)) - (before - int64(src.Len()))
+	if over, limit := w.charge(max(0, holes)); limit != nil {
+		return content[:int64(len(content))-over], limit
+	}
 	if err != nil && mode.cut {
 		// The entry at the end of the cut stream.
 		err = errLimit

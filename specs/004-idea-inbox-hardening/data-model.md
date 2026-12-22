@@ -32,7 +32,7 @@ Rules: only complete, redacted lines are written. `Close` flushes. The same secr
 | Problem | path of the outermost archive, reason |
 | Finding | file path, entry (optional), key path or line, kind, masked excerpt |
 
-Reasons: `encrypted`, `damaged`, `over the limit of <limit>`, `unsupported format <name>`, `contains version control metadata`.
+Reasons: `encrypted`, `damaged`, `over the limit of <limit>`, `unsupported format <name>`, `contains data outside its entries`, `contains version control metadata`.
 
 ## Default platform (`internal/pipeline`)
 

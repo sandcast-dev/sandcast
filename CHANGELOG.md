@@ -30,7 +30,7 @@ Changing a pin below requires an entry in this file.
 ### Archives in the credential scan
 
 - Every credential scan of the build directory looks inside zip, tar, gzip and bzip2 files, recognized by content, up to three levels deep. A credential in an archive now fails the build, and the finding names the archive, the entry and the line.
-- An archive that cannot be checked completely (encrypted, damaged, xz, zstd, 7z or rar, above 10,000 entries or 256 MiB of expanded content, or with version control metadata) is copied unchanged and reported with the new notice kind `unscanned-archive`, on stderr before pass 1 and in the build report.
+- An archive that cannot be checked completely (encrypted, damaged, xz, zstd, 7z or rar, above 10,000 entries or 256 MiB of expanded content, with data outside its entries, or with version control metadata) is copied unchanged and reported with the new notice kind `unscanned-archive`, on stderr before pass 1 and in the build report.
 
 ### Platform and printed text
 

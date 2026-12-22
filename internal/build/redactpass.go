@@ -1,6 +1,7 @@
 package build
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -148,7 +149,7 @@ func scanFile(name string, data []byte, total *int64) ([]finding, []string) {
 		}
 	}
 	add("", name, data)
-	reasons := archive.Walk(name, data, archive.DefaultLimits, total, func(entry string, content []byte) {
+	reasons := archive.Walk(context.Background(), name, data, archive.DefaultLimits, total, func(entry string, content []byte) {
 		add(entry, entry, content)
 	})
 	// An entry that is stored without compression shows in the raw bytes of

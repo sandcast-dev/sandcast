@@ -336,7 +336,7 @@ After pass 2, sandcast removes the per-run stage image. With `--keep-stage` it i
 
 sandcast scans the build directory three times: the build context before pass 1, the adapted profiles before pass 2, and everything, including `build.log`, after pass 2. A finding before a pass stops the build with exit 1 before anything reaches an image. A finding after pass 2 removes the image.
 
-The scan also looks into zip files (and formats built on zip, such as Office documents and wheels), tar, gzip and bzip2 files. It recognizes them by their content, so the file name does not matter, and it follows archives inside archives. A finding names the archive, the entry and the line, never the credential:
+The scan also looks into zip files (and formats built on zip, such as Office documents and wheels), tar, gzip and bzip2 files. It recognizes them by their content, so the file name does not matter, and it follows archives inside archives and archives that follow one another in one file. A finding names the archive, the entry and the line, never the credential:
 
 ```text
 harness/claude-code/skills/report/template.docx!/word/settings.txt (line 3): github-token ghp_***
@@ -354,6 +354,7 @@ unscanned-archive: harness/claude-code/skills/report/data.tar.xz: unsupported fo
 | `damaged` | The archive or one of its entries cannot be read to the end. |
 | `unsupported format <name>` | The file, or one inside it, is an xz, zstd, 7z or rar file, or a zip entry uses a compression method that sandcast cannot read. |
 | `over the limit of <limit>` | One archive is checked up to 10,000 entries, 256 MiB of expanded content and three levels of nesting, all archives of one scan together up to 2 GiB. A compressed tar counts as one level. |
+| `contains data outside its entries` | A zip file holds an entry that its directory does not name, or more than 16 archives follow one another in one file. |
 | `contains version control metadata` | The archive holds a `.git`, `.hg`, `.svn` or similar directory, whose compressed history cannot be checked. |
 
 What can be read is still checked, so the build may name an archive in a notice and fail on a credential in another part of it. Decide for each notice whether the archive belongs in the image; repack it as `tar.gz` or zip to have it checked. sandcast expands archives in memory and never writes their content to disk.
