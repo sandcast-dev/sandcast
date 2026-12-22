@@ -91,7 +91,7 @@ Goal alignment was skipped, because the branch has no pull request. CodeRabbit, 
 |----------|-------|-------|-----------|
 | Critical | 2 | 2 | 0 |
 | Important | 22 | 22 | 0 |
-| Minor | 20 | 11 | 9 |
+| Minor | 20 | 14 | 6 |
 | Notable | 2 | - | 2 |
 
 ### Critical and Important findings (all fixed)
@@ -136,9 +136,9 @@ The findings 1 to 17 were reproduced or measured before the fix, except that the
 3. `CLAUDE.md:59` still says that `engine/` holds the scripted fake, and does not list `archive`, `binname`, `proc`, `safetext` and `engine/enginetest`. Not changed here, because an agent may not edit that file on its own authority. Fix: update the project structure.
 4. `internal/build/redactpass.go`, `internal/redact/redact.go`: a scan needs about seven times the expanded size of an archive in memory (715 MiB for 100 MiB). The build guide now says so. Fix: scan large entries in overlapping windows.
 5. `internal/pipeline/platform.go:46-62`: when `podman info` hangs, sandcast can exit before the grace period ends, and nobody sends the kill. Fix: a shorter grace period for this query, and wait for it before the command ends.
-6. `tests/integration/workspace_test.go:193-200` proves that uv's directory is writable, but does not run `uv python install` (User Story 5, scenario 4). Fix: install an interpreter in the session and look it up with `uv python find`.
-7. `internal/pipeline/pipeline.go:330`: no test checks the escaping of a profile override notice.
-8. `skills/build/SKILL.md:39` says that the two scan phases have limits of their own. They have none in time. Fix: say that they are bounded by size.
+6. Fixed after the review (bb4ee5e). `tests/integration/workspace_test.go:193-200` proves that uv's directory is writable, but does not run `uv python install` (User Story 5, scenario 4). Fix: install an interpreter in the session and look it up with `uv python find`.
+7. Fixed after the review (63a1081). `internal/pipeline/pipeline.go:330`: no test checks the escaping of a profile override notice.
+8. Fixed after the review (63a1081). `skills/build/SKILL.md:39` says that the two scan phases have limits of their own. They have none in time. Fix: say that they are bounded by size.
 9. `internal/archive/archive.go` (`tar`): a credential in a header of a compressed tar is listed twice, because the raw and the decoded header are scanned together.
 
 **Notable**
@@ -152,14 +152,18 @@ The deep-review skill asks for Notable findings in `brainstorm/idea-inbox.md`. T
 
 | Commit | Group |
 |--------|-------|
-| b84ca73 fix(archive): bound sparse tar entries and report what no entry covers | general |
-| 4d83da0 fix(build): make the credential scan interruptible and linear | general |
-| 42cb3db fix(build): quote a failed push from the checked part of the log | general |
-| b99ad99 test: cover streaming, build notices, grace periods and the empty check directory | general |
-| 51d90ea fix(archive): survive wrong header lengths, walk every gap of a zip | general |
-| fbec6b1 fix(plan): keep every absolute uv directory outside the workspace | workspace (#23) |
-| 75b6313 fix(plan): judge every step of a link, and linked PATH directories | workspace (#22, #23) |
-| 41b146a fix(build): count YAML list markers whatever the space between them | general |
+| b9a947f fix(archive): bound sparse tar entries and report what no entry covers | general |
+| 8bca568 fix(build): make the credential scan interruptible and linear | general |
+| dfcc896 fix(build): quote a failed push from the checked part of the log | general |
+| 9de408f test: cover streaming, build notices, grace periods and the empty check directory | general |
+| 57d4bad fix(archive): survive wrong header lengths, walk every gap of a zip | general |
+| 09dacfe fix(plan): keep every absolute uv directory outside the workspace | workspace (#23) |
+| f3a1d8a fix(plan): judge every step of a link, and linked PATH directories | workspace (#22, #23) |
+| 81ee0df fix(build): count YAML list markers whatever the space between them | general |
+
+### After the review
+
+The orchestrating session closed the minor findings 6, 7 and 8, added the stricter behavior to FR-010, FR-018 and FR-024 of the spec, and named the formats without a notice (deb, cab, lz4) in the build guide. It then moved the general fixes in front of the workspace group (NFR-004) without a change in the resulting files. The commit names in this report are those after the move. The workspace group starts at 8c1f9f1; everything up to 63a1081 stands alone.
 
 ### Test suite results
 
@@ -169,7 +173,7 @@ The deep-review skill asks for Notable findings in `brainstorm/idea-inbox.md`. T
 | after the workspace fixes | `TestWorkspaceLinksDoNotRun` (podman, mise 2026.10.4) | passed in 78 s, nothing left behind |
 | after the last fix | `make verify` | exit 0, all packages passed, 0 lint issues |
 
-The other integration tests were not run again. The Linux-only code was vetted with `GOOS=linux go vet`, not run.
+After the move, the orchestrating session ran on the final code: all unit tests and the linter on macOS, both at the end of the branch and at the split point 63a1081; the tests of `internal/proc` on Linux in a container, including the one that kills the parent with SIGKILL; all 11 integration tests, one after another, with mise 2026.10.4 (581 s), all passed. The full unit suite did not run on Linux, and the gateway tests did not run.
 
 ### Post-fix spec coverage
 
