@@ -27,6 +27,7 @@ var mandatoryPhrases = map[string][]string{
 		"sandcast manifest set-shell",
 		"sandcast manifest validate",
 		"sandcast lock",
+		"else the architecture of the machine the container engine runs on",
 		"${SANDCAST_SECRET_N}",
 		"autoload -Uz compinit && compinit -i -D",
 		"never use `-C`",
@@ -88,6 +89,8 @@ var mandatoryPhrases = map[string][]string{
 		// Long-running commands: a harness timeout is neither a failure nor
 		// an attempt, and the per-target build lock is never removed by hand.
 		"## Long-running commands",
+		// The default platform (spec 004 FR-015).
+		"then the architecture of the machine the container engine runs on",
 		"A harness timeout is not a failure.",
 		"Do not count it as a build attempt",
 		"is not an attempt (see \"Long-running commands\")",

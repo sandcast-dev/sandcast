@@ -96,7 +96,7 @@ Ask where the image will run, because `sandcast init` never asks:
   sandcast init --name <name> --base-image <registry-entry-or-image-ref> --target openshell --image <registry/name> --platform <linux/amd64|linux/arm64> --push
   ```
 
-  When the platform differs from this machine's architecture, point the user to `docs/guides/cross-arch.md`.
+  When the platform differs from the architecture of the machine the container engine runs on, point the user to `docs/guides/cross-arch.md`.
 
 If the manifest already exists, read it, tell the user you will update it, and keep its existing entries unless the user removes them.
 
@@ -350,7 +350,7 @@ targets:
 - `harnesses`: one entry per selected harness with only the MCP servers, plugins and skills the user chose. Copy `name`, `command`, `url`, `env`, and `source` exactly as discovery printed them, placeholders included, except the `source` of a skill or marketplace you moved into the project in Step 2. Drop the `origin` fields. Omit `harnesses` entirely when the user selected none.
 - `shell.components`: the referenced components from Step 4c.
 - `dotfiles`: the confirmed entries from Step 5, each `{path: ...}`. Omit `dotfiles` entirely when the user confirmed none.
-- `platform`: set it (`linux/amd64` or `linux/arm64`) only when the user builds for a platform other than the host's.
+- `platform`: set it (`linux/amd64` or `linux/arm64`) only when the image has to run on another architecture than the machine the container engine runs on. Without it, that machine's architecture is the platform.
 
 Then validate:
 
@@ -363,7 +363,7 @@ If `valid` is false, show every diagnostic with its line, fix what is clearly yo
 
 ## Step 7: Offer the lockfile
 
-Builds install mise tools in locked mode, and `sandcast plan` fails for a platform the lockfile lacks. Offer to generate the lockfile for the target platform (default: the manifest `platform`, else the host architecture). Repeat `--platform` for more than one:
+Builds install mise tools in locked mode, and `sandcast plan` fails for a platform the lockfile lacks. Offer to generate the lockfile for the target platform (default: the manifest `platform`, else the architecture of the machine the container engine runs on). Repeat `--platform` for more than one:
 
 ```sh
 sandcast lock --platform linux/arm64

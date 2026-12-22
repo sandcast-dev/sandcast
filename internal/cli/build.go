@@ -132,7 +132,7 @@ is never retried. --verify runs every component check afterwards.`,
 	}
 	f := cmd.Flags()
 	f.StringVar(&target, "target", "", "openshell or container (default: openshell when the manifest declares it, else container)")
-	f.StringVar(&platform, "platform", "", "linux/amd64 or linux/arm64 (overrides the manifest, default: host)")
+	f.StringVar(&platform, "platform", "", "linux/amd64 or linux/arm64 (overrides the manifest, default: the engine host)")
 	f.BoolVar(&doVerify, "verify", false, "run every component check in the built image afterwards")
 	f.BoolVar(&push, "push", false, "push the final image (default: the target's push field; --push=false skips it)")
 	f.BoolVar(&noCacheLayers, "no-cache-layers", false, "build without the engine layer cache")

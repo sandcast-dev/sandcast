@@ -330,7 +330,33 @@ A runtime that starts sandboxes from the image can read the label to learn which
 podman image inspect localhost/demo:latest --format '{{index .Labels "io.sandcast.profiles-index"}}'
 ```
 
-After pass 2, sandcast removes the per-run stage image. With `--keep-stage` it instead retags the stage to the stable `<image>:sandcast-stage` and keeps it. It then scans every file in the build directory for credential-shaped values. With `--verify`, the checks of [step 4](#step-4-verify) run next. Last, the image is pushed when `--push` or the target field `push: true` asks for it. A failed check, or a verify that cannot run, means that nothing is pushed: the build exits 1, the report says `pushed: false`, and the image stays in local storage under its final tag. The build report shows the fully qualified reference, whether the image was pushed, the registry digest and the `openshell sandbox create --from <ref>` command. A gateway on a cluster can pull only a pushed registry reference, often for another architecture than your machine's; the [cross-architecture guide](cross-arch.md) shows how to build and push such an image.
+After pass 2, sandcast removes the per-run stage image. With `--keep-stage` it instead retags the stage to the stable `<image>:sandcast-stage` and keeps it. It then scans every file in the build directory for credential-shaped values (see [the credential scan](#the-credential-scan)). With `--verify`, the checks of [step 4](#step-4-verify) run next. Last, the image is pushed when `--push` or the target field `push: true` asks for it. A failed check, or a verify that cannot run, means that nothing is pushed: the build exits 1, the report says `pushed: false`, and the image stays in local storage under its final tag. The build report shows the fully qualified reference, whether the image was pushed, the registry digest and the `openshell sandbox create --from <ref>` command. A gateway on a cluster can pull only a pushed registry reference, often for another architecture than your machine's; the [cross-architecture guide](cross-arch.md) shows how to build and push such an image.
+
+### The credential scan
+
+sandcast scans the build directory three times: the build context before pass 1, the adapted profiles before pass 2, and everything, including `build.log`, after pass 2. A finding before a pass stops the build with exit 1 before anything reaches an image. A finding after pass 2 removes the image.
+
+The scan also looks into zip files (and formats built on zip, such as Office documents and wheels), tar, gzip and bzip2 files. It recognizes them by their content, so the file name does not matter, and it follows archives inside archives. A finding names the archive, the entry and the line, never the credential:
+
+```text
+harness/claude-code/skills/report/template.docx!/word/settings.txt (line 3): github-token ghp_***
+```
+
+An archive that sandcast cannot check completely is copied into the image unchanged, and a notice names it on stderr before pass 1 and in the build report:
+
+```text
+unscanned-archive: harness/claude-code/skills/report/data.tar.xz: unsupported format xz; its content was not checked for credentials
+```
+
+| Reason | Meaning |
+|--------|---------|
+| `encrypted` | An entry of a zip file is encrypted. |
+| `damaged` | The archive or one of its entries cannot be read to the end. |
+| `unsupported format <name>` | The file, or one inside it, is an xz, zstd, 7z or rar file, or a zip entry uses a compression method that sandcast cannot read. |
+| `over the limit of <limit>` | One archive is checked up to 10,000 entries, 256 MiB of expanded content and three levels of nesting, all archives of one scan together up to 2 GiB. A compressed tar counts as one level. |
+| `contains version control metadata` | The archive holds a `.git`, `.hg`, `.svn` or similar directory, whose compressed history cannot be checked. |
+
+What can be read is still checked, so the build may name an archive in a notice and fail on a credential in another part of it. Decide for each notice whether the archive belongs in the image; repack it as `tar.gz` or zip to have it checked. sandcast expands archives in memory and never writes their content to disk.
 
 ### Following a build
 

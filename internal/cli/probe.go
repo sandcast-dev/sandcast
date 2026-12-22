@@ -92,7 +92,7 @@ func (a *App) probeCommand() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&platform, "platform", "", "target platform linux/amd64 or linux/arm64 (default: manifest, else host)")
+	f.StringVar(&platform, "platform", "", "target platform linux/amd64 or linux/arm64 (default: manifest, else the engine host)")
 	f.StringVar(&target, "target", "", "target whose components are checked (default: openshell when the manifest declares it, else container)")
 	f.BoolVar(&noCache, "no-cache", false, "discard cached results for this image digest and probe again")
 	return cmd

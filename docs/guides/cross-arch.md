@@ -6,7 +6,9 @@ This guide shows three ways to build one and explains the `emulation` notice tha
 
 ## The platform and the engine host
 
-The manifest field `platform` (or `--platform` on `plan` and `build`) selects the image platform.
+The manifest field `platform` (or `--platform` on `lock`, `probe`, `plan` and `build`) selects the image platform.
+Without either, all four commands use the architecture of the machine the container engine runs on, so an arm64 Mac with a remote amd64 engine builds `linux/amd64`.
+Set the platform when the image has to run somewhere else than on the engine host.
 `sandcast init --platform linux/amd64` writes it into a new manifest.
 The plan and the lockfile use this platform, so run `sandcast lock --platform linux/amd64` (or lock both platforms) before you plan.
 
@@ -66,6 +68,9 @@ podman system connection add amd64-builder \
 CONTAINER_CONNECTION=amd64-builder sandcast lock --platform linux/amd64
 CONTAINER_CONNECTION=amd64-builder sandcast build --platform linux/amd64 --verify --push
 ```
+
+With this connection, `linux/amd64` is the default platform, so you can leave out `--platform`.
+Keep it, or set `platform` in the manifest, when the same project is also built on another engine.
 
 The image is built and stored on the remote host, so the gateway can only pull it from a registry: set `targets.openshell.push: true` (or pass `--push`) and use a registry reference the cluster can reach.
 With `--verify`, the image is pushed only after every check has passed.

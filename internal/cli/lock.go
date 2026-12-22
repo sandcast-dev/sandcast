@@ -106,7 +106,7 @@ per-platform checksums. Builds install in locked mode from this file.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringSliceVar(&platforms, "platform", nil, "target platform(s) linux/amd64 or linux/arm64 (repeatable; default: manifest platform, else host)")
+	cmd.Flags().StringSliceVar(&platforms, "platform", nil, "target platform(s) linux/amd64 or linux/arm64 (repeatable; default: manifest platform, else the engine host)")
 	cmd.Flags().BoolVar(&bump, "bump", false, "re-resolve fuzzy versions (latest, 1.25) to the newest matching releases")
 	return cmd
 }

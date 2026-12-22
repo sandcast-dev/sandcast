@@ -12,7 +12,7 @@ The `sandcast` binary plans, assembles the Containerfile, builds, verifies and w
 ## Arguments
 
 - `--max-attempts <n>`: the number of builds you run before giving up (default 3).
-- `--target <openshell|container>` and `--platform <linux/amd64|linux/arm64>`: pass them unchanged to every `sandcast plan` and `sandcast build` call. Without them the binary builds the `openshell` target when the manifest declares it, else `container`, and selects the platform from the manifest, then the host.
+- `--target <openshell|container>` and `--platform <linux/amd64|linux/arm64>`: pass them unchanged to every `sandcast plan` and `sandcast build` call. Without them the binary builds the `openshell` target when the manifest declares it, else `container`, and selects the platform from the manifest, then the architecture of the machine the container engine runs on (the remote machine of a remote connection).
 
 ## Rules
 
@@ -66,7 +66,7 @@ sandcast plan --json
 
 - Exit 3: the container engine (podman by default, docker through `--engine docker`) is missing. Report and stop.
 - Exit 2 with a JSON plan whose `conflicts` is non-empty: report each conflict (`binary` is provided by every key in `components`), tell the user to remove one of the components from the manifest, and stop.
-- Exit 2 with a message about the lockfile or a platform: the lockfile lacks the selected platform. Offer `sandcast lock --platform <platform>`, run it only when the user agrees, then plan again. Otherwise report and stop.
+- Exit 2 with a message about the lockfile or a platform: the lockfile lacks the selected platform. When nobody chose the platform, the message says that it was taken from the engine host or from the sandcast binary; tell the user. Offer `sandcast lock --platform <platform>`, run it only when the user agrees, then plan again. Otherwise report and stop.
 - Any other non-zero exit: show the message (for example a base image that cannot be pulled) and stop.
 
 Read these fields of the plan:

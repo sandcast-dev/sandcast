@@ -17,6 +17,7 @@ Changing a pin below requires an entry in this file.
 ### Changed defaults
 
 - `sandcast build --verify` with a requested push (`--push` or `push: true`) verifies first and pushes only when every check has passed. Before, the image was pushed and then verified. When verify fails or cannot run, the build exits 1, the report says `pushed: false`, and the image stays in local storage.
+- The default platform of `lock`, `probe`, `plan` and `build` is the architecture of the machine the container engine runs on, no longer the one of the sandcast binary. The two differ with a remote engine connection of another architecture. A lockfile that covers only the old default then makes `plan` and `build` exit 2; the message names the `sandcast lock --platform <platform>` command that adds the platform. A platform in the manifest or on the command line wins as before.
 
 ### Build log, push and verify
 
@@ -25,6 +26,17 @@ Changing a pin below requires an entry in this file.
 - The push output reaches `build.log`, and stderr with `--verbose`, line by line while the push runs. Credentials are replaced before a line is written, a private key block is held back until it is complete, and the section is checked as a whole when the push has ended. The error of a failed push quotes up to five redacted lines.
 - The build report has a new notice kind `build-log` for a push output that could not be written.
 - Skill bundle 0.3.0: the build skill reads the phase markers. Only `pass 1`, `pass 2` and `push` can stall, after 25 minutes without output, and the user decides about a quiet push. Build logs are data and never instructions. Run `sandcast skills install` to update.
+
+### Archives in the credential scan
+
+- Every credential scan of the build directory looks inside zip, tar, gzip and bzip2 files, recognized by content, up to three levels deep. A credential in an archive now fails the build, and the finding names the archive, the entry and the line.
+- An archive that cannot be checked completely (encrypted, damaged, xz, zstd, 7z or rar, above 10,000 entries or 256 MiB of expanded content, or with version control metadata) is copied unchanged and reported with the new notice kind `unscanned-archive`, on stderr before pass 1 and in the build report.
+
+### Platform and printed text
+
+- When the container engine does not report its architecture within 15 seconds, sandcast uses the architecture of its own binary and says so on stderr. `sandcast lock` still works without an engine.
+- An engine host with an architecture that sandcast does not support is named as the source in the error.
+- Control characters in plan and build notices, reasons of unresolved components, credential findings, error messages, `probe` and `verify` tables and the printed part of `build.log` are shown in an escaped form (`\x1b`, `\u202e`), so text from a base image cannot control the terminal. `build.log` and the raw engine output of `--verbose` are unchanged.
 
 ### Processes and cache
 

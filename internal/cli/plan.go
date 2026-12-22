@@ -69,7 +69,7 @@ gaps exit 2 without writing anything.`,
 	}
 	f := cmd.Flags()
 	f.StringVar(&target, "target", "", "openshell or container (default: openshell when the manifest declares it, else container)")
-	f.StringVar(&platform, "platform", "", "linux/amd64 or linux/arm64 (overrides the manifest, default: host)")
+	f.StringVar(&platform, "platform", "", "linux/amd64 or linux/arm64 (overrides the manifest, default: the engine host)")
 	f.BoolVar(&noCache, "no-cache", false, "discard cached probe results for the base image digest and probe again")
 	f.StringVar(&out, "out", "", "write the plan outputs here instead of .sandcast/build/<target>")
 	return cmd

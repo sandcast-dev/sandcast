@@ -38,7 +38,7 @@ Every command accepts these flags.
 
 ## Output conventions
 
-Human-readable output goes to stdout as aligned tables or `key: value` lines. Progress lines, notices and diagnostics go to stderr, for example `probe cache hit: no container started` or `notice: podman not found on PATH; using docker`.
+Human-readable output goes to stdout as aligned tables or `key: value` lines. Control characters in text from a base image, a build or a check are shown in an escaped form such as `\x1b`, except in the raw engine output of `--verbose`. Progress lines, notices and diagnostics go to stderr, for example `probe cache hit: no container started` or `notice: podman not found on PATH; using docker`.
 
 With `--json`, a command prints exactly one JSON document to stdout, with two-space indentation. Diagnostics still go to stderr. These commands support `--json`: `version`, `manifest validate`, `base-images list`, `components list`, `components show`, `components match`, `components refresh`, `lock`, `probe`, `plan`, `build`, `verify`, `profiles lint`, `profiles export`, `profiles import`, `harness list`, `harness discover`, `skills install`, `skills check` and `fragments list`. The commands that change files on request (`init`, `manifest set-shell`, `fragments write`, `promote`, `learnings add`) print one confirmation line and ignore `--json`.
 
@@ -48,7 +48,17 @@ Errors are printed as `sandcast: <message>` on stderr. A command that has alread
 
 Commands that work on one target take `--target openshell` or `--target container`. The default is `openshell` when the manifest declares it, otherwise `container`. A target the manifest does not declare exits 2.
 
-Commands that pull or build images take `--platform linux/amd64` or `--platform linux/arm64`. The platform is selected in this order: the `--platform` flag, the manifest field `platform`, then the host architecture as `linux/<arch>`. The plan records the value and its source (`flag`, `manifest` or `host`). The platform need not match the machine the container engine runs on; the [cross-architecture guide](guides/cross-arch.md) covers Rosetta, remote podman connections (`CONTAINER_CONNECTION`) and CI, and the `emulation` notice for components that fail under emulation.
+Commands that pull or build images take `--platform linux/amd64` or `--platform linux/arm64`. The platform is selected in this order: the `--platform` flag, the manifest field `platform`, then the default. The plan records the value and its source (`flag`, `manifest` or `host` for the default). The platform need not match the machine the container engine runs on; the [cross-architecture guide](guides/cross-arch.md) covers Rosetta, remote podman connections (`CONTAINER_CONNECTION`) and CI, and the `emulation` notice for components that fail under emulation.
+
+#### The default platform
+
+Without a flag and a manifest platform, `lock`, `probe`, `plan` and `build` use `linux/<arch>` of the machine the container engine runs containers on (`podman info` or `docker info`). For a remote connection that is the remote machine, so the image is built natively there. When the engine does not answer within 15 seconds, sandcast uses the architecture of its own binary and says so on stderr:
+
+```text
+the container engine did not report its architecture (<reason>); using linux/arm64 of the sandcast binary
+```
+
+`sandcast lock` works without an engine in the same way. When the lockfile lacks the default platform, `plan` and `build` exit 2; the message says where the platform came from and names the `sandcast lock --platform <platform>` command that adds it.
 
 ## Core build
 
@@ -67,7 +77,7 @@ sandcast init [flags]
 | `--target <openshell\|container>` | `openshell` | The target the skeleton declares. |
 | `--force` | off | Overwrite an existing manifest. |
 | `--image <name[:tag]>` | `localhost/<name>` | Target image. A tag is written to `targets.<target>.tag`; a digest is refused. |
-| `--platform <linux/amd64\|linux/arm64>` | unset (the host at plan time) | Writes the manifest's `platform`. |
+| `--platform <linux/amd64\|linux/arm64>` | unset (the engine host at plan time) | Writes the manifest's `platform`. |
 | `--push` | off | Writes `targets.<target>.push: true`, so every build pushes the image. |
 
 `init` works in `--project` or the current directory, never searches ancestors and never asks questions. The skeleton declares the image for the chosen target and an empty component list. An existing manifest without `--force` exits 2, and so does an unsupported `--platform` or an invalid `--image`.
@@ -199,7 +209,7 @@ sandcast lock [--platform <platform>]... [--bump]
 
 | Flag | Default | Meaning |
 |------|---------|---------|
-| `--platform <platform>` | the manifest `platform`, else the host | `linux/amd64` or `linux/arm64`. Repeat the flag or separate values with commas to lock several platforms. |
+| `--platform <platform>` | the manifest `platform`, else the [engine host's](#the-default-platform) | `linux/amd64` or `linux/arm64`. Repeat the flag or separate values with commas to lock several platforms. |
 | `--bump` | off | Re-resolve fuzzy versions such as `latest` or `1.25` to the newest matching release. Without it, versions already in the lockfile are kept. |
 
 `lock` runs `mise lock` in a temporary workspace that is isolated from your own mise configuration. When one tool cannot be locked (for example offline or without a matching release), the others are still locked, the failed ones are listed, and the command exits 1. A missing host mise or one older than 2026.9.16 exits 3.
@@ -219,7 +229,7 @@ sandcast probe [<ref>] [flags]
 
 | Flag | Default | Meaning |
 |------|---------|---------|
-| `--platform <platform>` | the manifest `platform`, else the host | Platform to pull and probe. |
+| `--platform <platform>` | the manifest `platform`, else the [engine host's](#the-default-platform) | Platform to pull and probe. |
 | `--target <openshell\|container>` | the default target | Target whose components are checked. |
 | `--no-cache` | off | Discard the cached results for this image digest and platform, and probe again. |
 
@@ -236,7 +246,7 @@ sandcast plan [flags]
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `--target <openshell\|container>` | the default target | Target to plan. |
-| `--platform <platform>` | the manifest `platform`, else the host | Target platform. |
+| `--platform <platform>` | the manifest `platform`, else the [engine host's](#the-default-platform) | Target platform. |
 | `--no-cache` | off | Discard the cached probe results for the base image digest and probe again. |
 | `--out <dir>` | `.sandcast/build/<target>` | Write the plan outputs into this directory instead. |
 
@@ -301,7 +311,7 @@ sandcast build [flags]
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `--target <openshell\|container>` | the default target | Target to build. |
-| `--platform <platform>` | the manifest `platform`, else the host | Target platform. |
+| `--platform <platform>` | the manifest `platform`, else the [engine host's](#the-default-platform) | Target platform. |
 | `--verify` | off | Run every component check in the built image afterwards, plus the session checks for the OpenShell target (see [sandcast verify](#sandcast-verify)). |
 | `--push` | the target field `push` | Push the final image. With `--verify`, the push starts only after every check has passed. An explicit `--push` or `--push=false` overrides the target field `push`. |
 | `--no-cache-layers` | off | Build pass 1 without the engine layer cache. |
@@ -334,6 +344,7 @@ Besides the plan notices, `notices` carries notices that depend on the engine ho
 |------|------|
 | `emulation` | A component with `emulation_unsafe: true` is installed and the target platform's architecture differs from the engine host's (`podman info` or `docker info`). See the [cross-architecture guide](guides/cross-arch.md). `sandcast plan` prints it to stderr too. |
 | `gateway` | The `openshell` CLI is installed, its active gateway is remote and the OpenShell image is a `localhost/` reference. |
+| `unscanned-archive` | An archive in the build context could not be checked completely for credentials: it is encrypted, damaged, in an unsupported format or over a limit, or it contains version control metadata. It is copied unchanged. The notice is printed before pass 1 as well. See [the credential scan](guides/build.md#the-credential-scan). |
 | `build-log` | The push output could not be written to `build.log`, or the log was removed because a credential in it could not be replaced (`build_log` is empty then). The push itself is not affected, and the exit status stays the same. |
 | `docker-hub` | The image was pushed to `docker.io`: anonymous pulls from cluster nodes are rate limited, so give the gateway's sandbox service account a pull secret or use a registry the cluster already authenticates to. |
 

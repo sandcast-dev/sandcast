@@ -49,7 +49,7 @@ targets:
 | `name` | string | yes | Kebab-case, 1 to 63 characters (`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`). It becomes the image label that suffixes profile ids and the value of the `io.sandcast.manifest-name` label. |
 | `base_image` | string | yes | A registry entry name, a registry reference, or any other image reference. See [resolving the base image](#resolving-the-base-image). |
 | `engine` | `podman` or `docker` | no | Container engine. The `--engine` flag overrides it. Without either, sandcast uses podman when it is on the `PATH` and docker otherwise, with a notice. |
-| `platform` | `linux/amd64` or `linux/arm64` | no | Target platform. The `--platform` flag overrides it. The default is the host architecture. |
+| `platform` | `linux/amd64` or `linux/arm64` | no | Target platform. The `--platform` flag overrides it. The default is the architecture of the machine the container engine runs on (see [the default platform](cli.md#the-default-platform)). |
 | `components` | list | yes | The components to include. See below. |
 | `harnesses` | list | no | Agent harnesses. See [Harnesses](#harnesses). |
 | `shell` | object | no | The curated shell configuration. See below. |
@@ -429,6 +429,6 @@ sandcast cleans the probe cache whenever a probe has stored a new result. It rem
 | `XDG_CONFIG_HOME` | the same | When set and `SANDCAST_CONFIG_DIR` is not, the configuration directory is `$XDG_CONFIG_HOME/sandcast`. |
 | `SANDCAST_COMPONENT_REGISTRY_URL` | `components refresh` | Overrides the base URL of the remote component registry. |
 | `OPENSHELL_GATEWAY`, `OPENSHELL_GATEWAY_ENDPOINT` | `profiles import` | Not read by sandcast. The `openshell` CLI inherits them and uses them to select the gateway. |
-| `CONTAINER_CONNECTION`, `CONTAINER_HOST` | every command that runs podman | Not read by sandcast. podman inherits them and builds, runs and pushes on the selected connection, for example a remote amd64 host. The `emulation` notice compares the target platform with that host's architecture. See the [cross-architecture guide](guides/cross-arch.md). |
+| `CONTAINER_CONNECTION`, `CONTAINER_HOST` | every command that runs podman | Not read by sandcast. podman inherits them and builds, runs and pushes on the selected connection, for example a remote amd64 host. That host's architecture is the default platform, and the `emulation` notice compares the target platform with it. See the [cross-architecture guide](guides/cross-arch.md). |
 | `DOCKER_HOST` | every command that runs docker | Not read by sandcast. docker inherits it, with the same effect as the podman variables. |
 | `SANDCAST_NO_SHELL_SWITCH` | zsh images (`shell.program: zsh`, or a `zsh` component without a shell section) | Not read by sandcast. Set in a sandbox's environment, it keeps an interactive OpenShell session in bash instead of handing it to the curated zsh: the shell hooks start `bash --noprofile --norc -i` with the session environment, which reads no startup file from the workspace home either. A bash started inside the curated zsh stays bash without it (`SANDCAST_SESSION`). |
