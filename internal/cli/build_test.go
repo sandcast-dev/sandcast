@@ -390,6 +390,31 @@ func TestBuildReportImageRefAndPush(t *testing.T) {
 	})
 }
 
+// TestBuildFailedVerifySkipsThePush checks the report and the exit status of
+// a build whose image fails a check (spec 004 FR-006).
+func TestBuildFailedVerifySkipsThePush(t *testing.T) {
+	for _, args := range [][]string{{"--push"}, nil} {
+		ta := newTestApp(t)
+		ta.project(t)
+		if args == nil {
+			ta.write(t, ".sandcast/manifest.yaml", strings.Replace(testManifest, "image: localhost/demo\n", "image: localhost/demo\n    push: true\n", 1))
+		}
+		ta.eng.failing["go"] = true
+		assert.Equal(t, ExitFailure, ta.run(append([]string{"build", "--verify", "--json"}, args...)...))
+		var rep buildReport
+		require.NoError(t, json.Unmarshal(ta.stdout.Bytes(), &rep))
+		assert.False(t, rep.Pushed)
+		assert.Empty(t, rep.Digest)
+		require.NotNil(t, rep.Verify)
+		assert.Positive(t, rep.Verify.Failed)
+		assert.Zero(t, ta.eng.CountOp("push"))
+		assert.Contains(t, ta.eng.ImageNames(), "localhost/demo:latest", "the image stays for inspection")
+
+		assert.Equal(t, ExitFailure, ta.run(append([]string{"build", "--verify"}, args...)...))
+		assert.Regexp(t, `pushed:\s+no`, ta.stdout.String())
+	}
+}
+
 const rustManifest = `schema_version: 1
 name: demo
 base_image: nvidia-community-base

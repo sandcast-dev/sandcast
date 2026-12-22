@@ -107,11 +107,10 @@ type RelocationNotice struct {
 	To string `yaml:"to,omitempty" json:"to,omitempty"`
 }
 
-// Hidden reports whether the workspace rule found every copy of the tool
-// under the overmount home: the tool counts as missing and its hits are the
-// ignored paths. plan.Build reports such a tool as re-provisioned when its
-// installer, or a stored fragment, provisions it, and as hidden when
-// nothing can.
+// Hidden reports whether every PATH hit of one of the tool's binaries is
+// hidden: the tool counts as missing and its hits are the ignored paths.
+// plan.Build reports such a tool as re-provisioned when its installer, or a
+// stored fragment, provisions it, and as hidden when nothing can.
 func (e DeltaEntry) Hidden() bool {
 	return e.Status == string(probe.StatusMissing) && len(e.IgnoredPaths) > 0
 }

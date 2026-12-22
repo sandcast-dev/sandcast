@@ -39,13 +39,23 @@ func (OSCommander) Command(ctx context.Context, bin string, args []string, out i
 	if out != nil {
 		cmd.Stdout = out
 		cmd.Stderr = out
-		return nil, nil, cmd.Run()
+		return nil, nil, runCommand(cmd)
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err := runCommand(cmd)
 	return stdout.Bytes(), stderr.Bytes(), err
+}
+
+// runCommand runs cmd. A command that succeeded but left a process behind
+// that keeps its output open is a success: os/exec reports ErrWaitDelay then
+// once it has waited for the output for cmd.WaitDelay.
+func runCommand(cmd *exec.Cmd) error {
+	if err := cmd.Run(); !errors.Is(err, exec.ErrWaitDelay) {
+		return err
+	}
+	return nil
 }
 
 // Exec drives podman or docker through their command-line interface.

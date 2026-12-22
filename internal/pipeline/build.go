@@ -34,21 +34,19 @@ type Built struct {
 	AllowedDomains string
 }
 
-// Build writes the plan outputs, builds the image in two passes and, when
-// asked, verifies it. A failed verify still returns the report. The phases
-// under the build lock are marked in build.log.
-func Build(ctx context.Context, env Env, planned *Planned, opts BuildOptions) (built *Built, err error) {
-	p := planned.Plan
-	t := env.Manifest.Target(p.Target)
+// Build writes the plan outputs, builds the image in two passes, verifies it
+// when asked and then pushes it when asked. A failed verify still returns
+// the report. The phases under the build lock are marked in build.log.
+func Build(ctx context.Context, env Env, planned *Planned, opts BuildOptions) (*Built, error) {
 	out := &Built{}
-	if p.Target == manifest.TargetContainer {
+	if t := env.Manifest.Target(planned.Plan.Target); planned.Plan.Target == manifest.TargetContainer {
 		path, err := allowedDomainsPath(planned.Dir, t.AllowedDomains())
 		if err != nil {
 			return nil, err
 		}
 		out.AllowedDomains = path
 	}
-	// One lock covers the plan outputs, both passes and verify.
+	// One lock covers the plan outputs, both passes, verify and push.
 	unlock, err := lockBuildDir(env, planned)
 	if err != nil {
 		return nil, err
@@ -60,14 +58,22 @@ func Build(ctx context.Context, env Env, planned *Planned, opts BuildOptions) (b
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		log.Finish(ctx, err)
-		_ = log.Close()
-	}()
+	defer func() { _ = log.Close() }()
 	log.DirPhase(build.PhaseContext)
-	if err := writePlan(env, planned); err != nil {
-		return nil, err
+	if err = writePlan(env, planned); err == nil {
+		err = buildLocked(ctx, env, planned, opts, log, out)
 	}
+	// Not deferred: after a panic the log must not name an outcome.
+	log.Finish(ctx, err)
+	return out, err
+}
+
+// buildLocked runs the phases after the plan outputs are written and records
+// their results in out. The order is the contract of FR-006: an image is
+// pushed only after verify has passed, when verify was asked for.
+func buildLocked(ctx context.Context, env Env, planned *Planned, opts BuildOptions, log *build.Log, out *Built) error {
+	p := planned.Plan
+	t := env.Manifest.Target(p.Target)
 	var after func(set *profile.AdaptedSet) error
 	if out.AllowedDomains != "" {
 		after = func(set *profile.AdaptedSet) error {
@@ -84,23 +90,24 @@ func Build(ctx context.Context, env Env, planned *Planned, opts BuildOptions) (b
 		Profiles:      planned.Profiles,
 		NoCacheLayers: opts.NoCacheLayers,
 		KeepStage:     opts.KeepStage,
-		Push:          resolvePush(opts.Push, t.Push),
 		Log:           log,
 		AfterResolve:  after,
 	})
 	out.Build = res
 	if err != nil {
-		return out, err
+		return err
 	}
 	if opts.Verify {
 		log.Phase(build.PhaseVerify, res.Image)
-		report, err := Verify(ctx, env, planned.Dir, res.Image, p.Platform.Value, planned)
-		out.Verify = report
+		out.Verify, err = Verify(ctx, env, planned.Dir, res.Image, p.Platform.Value, planned)
 		if err != nil {
-			return out, err
+			return err
 		}
 	}
-	return out, nil
+	if resolvePush(opts.Push, t.Push) {
+		return build.Push(ctx, env.Engine, log, res)
+	}
+	return nil
 }
 
 // resolvePush returns the command-line choice when one was given, else the

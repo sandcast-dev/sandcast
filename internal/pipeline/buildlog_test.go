@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/rhuss/sandcast/internal/build"
 	"github.com/rhuss/sandcast/internal/engine"
+	"github.com/rhuss/sandcast/internal/engine/enginetest"
 	"github.com/rhuss/sandcast/internal/plan"
 )
 
@@ -79,7 +81,7 @@ func TestBuildLogStartsWithTheLock(t *testing.T) {
 }
 
 func TestBuildLogOutcomeNamesThePhase(t *testing.T) {
-	boom := errors.New("boom hunter2")
+	boom, push := errors.New("boom hunter2"), true
 	tests := []struct {
 		name string
 		prep func(t *testing.T, e *scriptedBuild)
@@ -94,6 +96,9 @@ func TestBuildLogOutcomeNamesThePhase(t *testing.T) {
 		{"pass 2", func(_ *testing.T, e *scriptedBuild) { e.build[2] = boom }, BuildOptions{}, "pass 2"},
 		{"outputs", func(_ *testing.T, e *scriptedBuild) { e.output = "ghp_" + strings.Repeat("x", 36) + "\n" }, BuildOptions{}, "scan outputs"},
 		{"verify", func(_ *testing.T, e *scriptedBuild) { e.run[2] = boom }, BuildOptions{Verify: true}, "verify"},
+		{"push", func(_ *testing.T, e *scriptedBuild) {
+			e.eng.PushFunc = func(string, io.Writer) (string, error) { e.onError(); return "", boom }
+		}, BuildOptions{Push: &push}, "push"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,6 +131,7 @@ func TestBuildLogOutcomeNamesThePhase(t *testing.T) {
 type scriptedBuild struct {
 	env     Env
 	planned *Planned
+	eng     *enginetest.Fake
 	dir     string
 	build   map[int]error
 	run     map[int]error
@@ -139,7 +145,7 @@ func newScriptedBuild(t *testing.T) *scriptedBuild {
 	t.Helper()
 	env, planned, eng := lockEnv(t)
 	require.NoError(t, os.MkdirAll(planned.Dir, 0o755))
-	s := &scriptedBuild{env: env, planned: planned, dir: planned.Dir, build: map[int]error{}, run: map[int]error{}, onError: func() {}}
+	s := &scriptedBuild{env: env, planned: planned, eng: eng, dir: planned.Dir, build: map[int]error{}, run: map[int]error{}, onError: func() {}}
 	planned.Plan.Components = append(planned.Plan.Components, toolComponent())
 	builds, runs := 0, 0
 	eng.BuildFunc = func(spec engine.BuildSpec) error {

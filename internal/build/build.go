@@ -63,8 +63,6 @@ type Options struct {
 	NoCacheLayers bool
 	// KeepStage keeps the pass-1 image under <image>:sandcast-stage.
 	KeepStage bool
-	// Push pushes the final image.
-	Push bool
 	// Log receives the phase markers and the engine output. The caller opens
 	// it (OpenLog), writes the marker of the scan context phase before it
 	// writes the plan outputs, and finishes and closes the log.
@@ -111,8 +109,9 @@ type run struct {
 // Run executes the steps of a build in order: it writes and scans the build
 // context, builds pass 1 under a per-invocation stage tag, resolves binary
 // paths and writes the adapted profile set, builds pass 2 from that stage
-// with the profile set and the labels under the final tag (R-09), scans the
-// outputs, and pushes when asked. A failure leaves the Containerfile and
+// with the profile set and the labels under the final tag (R-09), and scans
+// the outputs. It does not push: the caller verifies the image first and
+// then calls Push. A failure leaves the Containerfile and
 // build.log in Dir, keeps a completed stage image as <image>:sandcast-debug,
 // and is never retried. The caller holds the build lock of Dir (LockTarget)
 // for the whole call; Run does not lock.
@@ -140,15 +139,7 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 	}
 	r.cleanupStage(ctx)
 	r.Log.DirPhase(PhaseOutputs)
-	if err := r.scanOutputs(ctx); err != nil {
-		return r.res, err
-	}
-	if o.Push {
-		if err := Push(ctx, o.Engine, o.Log, r.res); err != nil {
-			return r.res, err
-		}
-	}
-	return r.res, nil
+	return r.res, r.scanOutputs(ctx)
 }
 
 // LockDir takes an exclusive lock on dir/.lock without waiting, so that two
