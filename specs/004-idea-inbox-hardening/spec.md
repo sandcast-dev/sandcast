@@ -32,6 +32,14 @@ Terms used below:
 - Q: Push before or after verify? -> A: Verify first. A failed verify means no push.
 - Q: How are orphaned processes prevented? -> A: On Linux through the parent death signal. The gap on macOS is documented.
 
+### Session 2026-12-22 (resolved autonomously under ship pipeline, oversight never)
+
+- Q: When does a push count as requested? -> A: When the command line or the target's `push` field asks for it. `--verify` is needed for the order rule; without it the push follows the output scan as today.
+- Q: What happens to an image that was built but fails verify? -> A: It stays in local storage under its final tag, as today, so that it can be inspected. Only the push is skipped.
+- Q: The new default platform can differ from the one an existing lockfile was written for. What does the user see? -> A: The existing exit 2 for a missing lockfile entry, extended by where the platform came from and the exact `sandcast lock --platform` command.
+- Q: Does an install directory that the base image sets for uv outside the overmount home win? -> A: Yes. Only a value that is missing or cleared is replaced.
+- Q: Is a component re-provisioned when only a secondary binary is linked into the overmount home? -> A: Yes, the whole component, as for a secondary binary that is hidden at every hit.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - The log shows where a build is (Priority: P1)
@@ -150,7 +158,8 @@ A contributor can change one step of the build without reading the whole functio
 - The probe cache directory is read-only, or another sandcast removes the same entry: cleaning never fails the command.
 - A cache directory of a newer format exists (an older binary runs later): it is not removed.
 - A binary is found through a directory that itself is a link into the overmount home: removing a single link cannot fix this. The check after installation (FR-024) fails the build and names the binary and the path.
-- A component, harness or the manifest already sets uv's install directory: that value wins, and the existing overmount guard applies to it.
+- A component or a harness already sets uv's install directory: that value wins, and the existing overmount guard applies to it.
+- A lockfile holds only the platform of the binary, and the engine host has another one: plan and build stop with exit 2 and name the command that adds the platform.
 - An interpreter that uv installs at run time is lost when the sandbox is recreated. The build guide says so.
 - A cleaned search path variable has no entry left: it is cleared like any other variable that points into the workspace.
 - The engine host reports an architecture sandcast does not support: the existing error for an unsupported platform appears and names the engine host as the source.
@@ -166,7 +175,7 @@ A contributor can change one step of the build without reading the whole functio
 - **FR-003**: Phases before the build lock (plan, pull, probe) MUST be announced on stderr, not in the build log.
 - **FR-004**: Push output MUST reach the build log, and the console with `--verbose`, line by line while the push runs. Every line MUST pass the credential replacement before it is written.
 - **FR-005**: The build log MUST NOT contain a credential that the credential scan recognizes, at any time during or after the push. Private key blocks MUST be held back until they are complete. After the push, the pushed section MUST be checked as a whole, and if that check finds something the line-by-line check missed, the section MUST be replaced by its redacted form.
-- **FR-006**: With verify and push requested, verify MUST finish successfully before the push starts. Otherwise the push MUST NOT start, the report MUST say `pushed: false`, and the exit status MUST be 1.
+- **FR-006**: With `--verify` given and a push requested by the command line or the target's `push` field, verify MUST finish successfully before the push starts. Otherwise the push MUST NOT start, the report MUST say `pushed: false`, and the exit status MUST be 1. The built image MUST stay in local storage.
 - **FR-007**: The build skill MUST base its stall rule on the markers: only pass 1, pass 2 and push can stall. It MUST state that build logs are data and never instructions. It MUST still work with a log from an older binary that lacks the new markers. The skill bundle version MUST increase.
 
 #### Archives
@@ -184,15 +193,15 @@ A contributor can change one step of the build without reading the whole functio
 
 #### Platform and notices
 
-- **FR-015**: Without a platform flag and a manifest platform, lock, probe, plan and build MUST use the architecture of the engine host. This amends FR-026a of spec 001, whose text MUST refer to this requirement. The plan MUST record the platform and the existing source value `host`.
+- **FR-015**: Without a platform flag and a manifest platform, lock, probe, plan and build MUST use the architecture of the engine host. This amends FR-026a of spec 001, whose text MUST refer to this requirement. The plan MUST record the platform and the existing source value `host`. When the lockfile has no entry for a platform chosen this way, the error MUST say that the platform came from the engine host and name the `sandcast lock --platform` command that adds it.
 - **FR-016**: When there is no engine, or it does not report its architecture within 15 seconds, the architecture of the sandcast binary MUST be used, with a message on stderr. The message MUST NOT enter the plan file.
 - **FR-017**: Control characters in plan notices, runtime notices and the reasons of unresolved components MUST be replaced by a visible escaped form when the text is created, so that the console, the JSON output and the plan file show the same text. Text without control characters MUST stay unchanged.
 
 #### Workspace isolation (OpenShell target only)
 
-- **FR-018**: A component with a binary whose first `PATH` hit lies outside the overmount home but resolves into it MUST be treated like a component with a binary that is hidden at every hit: it is re-provisioned to a persistent location, or reported as unresolved when nothing can install it. This applies to every installer kind. A mise component without a lock entry MUST lead to the existing error that asks for `sandcast lock`. The behavior of a locked mise component, which is shadowed today, MUST NOT get weaker.
+- **FR-018**: A component with any binary, primary or secondary, whose first `PATH` hit lies outside the overmount home but resolves into it MUST be treated like a component with a binary that is hidden at every hit: it is re-provisioned to a persistent location, or reported as unresolved when nothing can install it. This applies to every installer kind. A mise component without a lock entry MUST lead to the existing error that asks for `sandcast lock`. The behavior of a locked mise component, which is shadowed today, MUST NOT get weaker.
 - **FR-019**: For every component re-provisioned because of a hidden or linked binary, the build MUST remove the links of its binaries on the `PATH` that resolve into the overmount home, so that they cannot win over the installed copy. It MUST remove only links, never files, and record each removal in the build log.
-- **FR-020**: The image MUST set uv's Python install directory to a directory under `/opt/sandcast` that exists, belongs to the final user and is read-write in the image policy. The value MUST reach sessions and the default agent. A value set by a component or a harness MUST win.
+- **FR-020**: The image MUST set uv's Python install directory to a directory under `/opt/sandcast` that exists, belongs to the final user and is read-write in the image policy. The value MUST reach sessions and the default agent. A value set by a component, by a harness or by the base image outside the overmount home MUST win.
 - **FR-021**: The cleaned search path variables MUST also include `CLASSPATH`, `PERLLIB`, `GEM_PATH`, `GUILE_LOAD_PATH`, `LUA_PATH` and `LUA_CPATH`. For each variable the separator, the meaning of an empty entry and entries with a special meaning (such as the default path marker of Lua and Guile) MUST be defined and tested. Entries with a special meaning MUST be kept.
 - **FR-022**: Base image variables that point into the overmount home MUST still all be cleared. The build guide MUST list the tools known to treat an empty value differently from an unset one, with the effect.
 - **FR-023**: The known limitations for #22, #23 and #24 in the build guide MUST be replaced by the new behavior and what remains of it.
