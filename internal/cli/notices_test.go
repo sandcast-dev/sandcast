@@ -67,6 +67,20 @@ func TestPlanNoticesProjectOverrides(t *testing.T) {
 	assert.Empty(t, noticeWith(p.Notices, "profile gitlab: "), "profiles without a project copy have no notice")
 }
 
+// TestPlanEscapesProfileOverrideNotice covers the notice that is added after
+// plan.Build: it quotes a file name of the project.
+func TestPlanEscapesProfileOverrideNotice(t *testing.T) {
+	ta := newTestApp(t)
+	ta.project(t)
+	upstreamGithub, err := os.ReadFile(filepath.Join("..", "..", "profiles", "upstream", version.OpenShellPin, "github.yaml"))
+	require.NoError(t, err)
+	ta.write(t, ".sandcast/profiles/git\x1b[2Jhub.yaml", string(upstreamGithub))
+
+	prof := noticeWith(planJSON(t, ta).Notices, "profile github: ")
+	assert.Contains(t, prof, `.sandcast/profiles/git\x1b[2Jhub.yaml overrides`)
+	assert.NotContains(t, prof, "\x1b")
+}
+
 func TestPlanPullFailureWithoutLocalImage(t *testing.T) {
 	ta := newTestApp(t)
 	ta.project(t)

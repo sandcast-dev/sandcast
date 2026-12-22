@@ -357,6 +357,8 @@ unscanned-archive: harness/claude-code/skills/report/data.tar.xz: unsupported fo
 | `contains data outside its entries` | A zip file holds an entry that its directory does not name, or more than 16 archives follow one another in one file. |
 | `contains version control metadata` | The archive holds a `.git`, `.hg`, `.svn` or similar directory, whose compressed history cannot be checked. |
 
+Packed formats that are not in this section, such as deb, cab and lz4, are not recognized: they are scanned as plain bytes only and get no notice.
+
 What can be read is still checked, so the build may name an archive in a notice and fail on a credential in another part of it. Decide for each notice whether the archive belongs in the image; repack it as `tar.gz` or zip to have it checked. sandcast expands archives in memory and never writes their content to disk. An archive near the limit can need more than 1 GiB of memory and a minute or more to scan.
 
 ### Following a build
