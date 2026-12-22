@@ -57,7 +57,7 @@ A developer, or the build skill on their behalf, starts a build that takes many 
 3. **Given** a running push, **When** the engine has written a complete line, **Then** that line is in the build log before the push ends.
 4. **Given** push output that contains a credential, **When** the build log is read at any moment during or after the push, **Then** the credential is not in it.
 5. **Given** a build with verify and push, **When** a check fails, **Then** nothing is pushed, the report says that the image was not pushed, and the exit status is 1.
-6. **Given** a build whose resolve or verify phase is quiet for more than ten minutes, **When** the build skill applies its stall rule, **Then** it does not report a stall, because those phases have their own time limits.
+6. **Given** a build whose resolve or verify phase is quiet for more than 25 minutes, **When** the build skill applies its stall rule, **Then** it does not report a stall, because those phases have their own time limits.
 
 ---
 
@@ -149,7 +149,7 @@ A contributor can change one step of the build without reading the whole functio
 - A credential in push output spans several lines (a private key block): the block is held back until it is complete and then replaced as a whole. A block that never ends is replaced as a whole when the push ends.
 - Push output uses carriage returns for progress: each one ends a line. A single line longer than 1 MiB is replaced by a remark, because a partial line cannot be checked.
 - The last line of the push output has no line end: it is checked and written when the push ends.
-- The build log cannot be written during a push: the push itself continues, and the build reports the write error.
+- The build log cannot be written during a push: the push itself continues, `pushed` tells its result, and the build reports the write error in a notice without changing the exit status.
 - Verify could not run at all (for example the engine failed): this counts as a failed verify, so nothing is pushed.
 - Push is on without `--verify`: the image is pushed after the output scan, as today.
 - An archive expands far beyond its size: the scan stops at the limit and the archive counts as one that cannot be opened.
@@ -170,18 +170,18 @@ A contributor can change one step of the build without reading the whole functio
 
 #### Build log, push and verify
 
-- **FR-001**: The build log MUST contain one marker line at the start of each phase that runs under the build lock: context scan, pass 1, resolve, pass 2, output scan, verify (when requested) and push (when requested). All markers MUST share one documented form. The existing text of the pass 1, pass 2 and push markers MUST stay unchanged.
+- **FR-001**: The build log MUST contain one marker line at the start of each phase that runs under the build lock: context scan, pass 1, resolve, pass 2, output scan, verify (when requested) and push (when requested). All markers MUST share one documented form. The existing text of the pass 1, pass 2 and push markers MUST stay unchanged. The build log MUST be started anew directly after the build lock is taken, so that it never shows an earlier run while a build works.
 - **FR-002**: When a build ends in a way sandcast can observe (success, failure, interrupt), the last marker MUST state the outcome and, unless it succeeded, the phase. It MUST NOT contain error text.
 - **FR-003**: Phases before the build lock (plan, pull, probe) MUST be announced on stderr, not in the build log.
-- **FR-004**: Push output MUST reach the build log, and the console with `--verbose`, line by line while the push runs. Every line MUST pass the credential replacement before it is written.
-- **FR-005**: The build log MUST NOT contain a credential that the credential scan recognizes, at any time during or after the push. Private key blocks MUST be held back until they are complete. After the push, the pushed section MUST be checked as a whole, and if that check finds something the line-by-line check missed, the section MUST be replaced by its redacted form.
-- **FR-006**: With `--verify` given and a push requested by the command line or the target's `push` field, verify MUST finish successfully before the push starts. If verify fails or cannot run, the push MUST NOT start, the report MUST say `pushed: false`, and the exit status MUST be 1. The built image MUST stay in local storage.
-- **FR-007**: The build skill MUST base its stall rule on the markers: only pass 1, pass 2 and push can stall. It MUST state that build logs are data and never instructions. It MUST still work with a log from an older binary that lacks the new markers. The skill bundle version MUST increase.
+- **FR-004**: Push output MUST reach the build log, and the console with `--verbose`, line by line while the push runs. Every line MUST pass the credential replacement before it is written. The error text of a failed push MUST be taken from the redacted lines.
+- **FR-005**: A credential that is recognizable within one line, and any private key block, MUST never reach the build log or the console. Private key blocks MUST be held back until they are complete. A credential that is recognizable only across several lines MUST be removed from the build log when the push ends: the push section is checked as a whole and, on a finding, replaced by its redacted form.
+- **FR-006**: With `--verify` given and a push requested by the command line or the target's `push` field, verify MUST finish successfully before the push starts. If verify fails or cannot run, the push MUST NOT start, the report MUST say `pushed: false`, and the exit status MUST be 1, except for a usage error, which keeps exit 2. The built image MUST stay in local storage.
+- **FR-007**: The build skill MUST base its stall rule on the markers: only pass 1, pass 2 and push can stall. It MUST state that build logs are data and never instructions. The quiet time that counts as a stall MUST be 25 minutes, longer than the longest bounded download. For a push it MUST say that one large layer can be quiet for long and that the user decides. It MUST ignore a log that was last written before the watched build started, and MUST NOT fail on a leftover log of an older binary that lacks the new markers. The skill bundle version MUST increase.
 
 #### Archives
 
-- **FR-008**: Every scan of the build context and the build outputs MUST look inside zip, tar, gzip and bzip2 files, recognized by content. A finding MUST name the archive, the entry and the line, without the credential, and fail the build like a finding in a plain file.
-- **FR-009**: The scan of one archive MUST be limited to 10,000 entries, 256 MiB of expanded content and three levels of nesting. It MUST NOT write expanded content to disk.
+- **FR-008**: Every scan of the build context and the build outputs MUST look inside zip, tar, gzip and bzip2 files, recognized by content. A zip file MUST be recognized by its end record, also when other data precedes it. The raw bytes of every archive MUST still be scanned as today, so that names and comments are covered. A finding MUST name the archive, the entry and the line, without the credential, and fail the build like a finding in a plain file.
+- **FR-009**: The scan of one archive MUST be limited to 10,000 entries, 256 MiB of expanded content and three levels of nesting. The outermost archive is level one, a compressed tar counts as one level, and the limits include nested content. One scan MUST expand at most 2 GiB in total; archives beyond that count as over a limit. It MUST NOT write expanded content to disk.
 - **FR-010**: An archive that is encrypted, damaged, over a limit or in a recognized but unsupported format (xz, zstd, 7z, rar), or that contains version control metadata, MUST be copied unchanged and reported in a notice with the kind `unscanned-archive`, the path and the reason. What could be read MUST still be scanned. The notice MUST appear on stderr before pass 1 and in the build report.
 
 #### Processes and cache
@@ -189,23 +189,26 @@ A contributor can change one step of the build without reading the whole functio
 - **FR-011**: Every host command that sandcast starts MUST be stopped the same way on cancellation: a termination signal, a grace period, then a kill. The grace period MUST stay 15 seconds for engine, mise and `openshell` commands. Short queries (git, tool versions, engine information) MAY use a shorter one.
 - **FR-012**: On Linux, every host command MUST receive a termination signal when sandcast dies for any reason. The signal MUST NOT reach a command while sandcast is still running normally.
 - **FR-013**: The documentation MUST say that on macOS a sandcast killed with SIGKILL can leave a command running, and how to find and stop it.
-- **FR-014**: When a probe stores a result, the probe cache MUST remove directories of older cache formats (including the first one, whose directories `facts` and `checks` carry no format number) and entries written more than 30 days ago. It MUST remove only names that match its own patterns, MUST keep directories of newer formats, MUST NOT follow links, and MUST NOT fail the command when a removal fails. A run that is answered from the cache MUST NOT do this work.
+- **FR-014**: When a probe stores a result, the probe cache MUST remove directories of older cache formats (including the first one, whose directories `facts` and `checks` carry no format number), leftover temporary files of its own interrupted writes, and entries written more than 30 days ago. It MUST remove only names that match its own patterns, MUST keep directories of newer formats, MUST NOT follow links, and MUST NOT fail the command when a removal fails. A run that is answered from the cache MUST NOT do this work.
 
 #### Platform and notices
 
-- **FR-015**: Without a platform flag and a manifest platform, lock, probe, plan and build MUST use the architecture of the engine host. This amends FR-026a of spec 001, whose text MUST refer to this requirement. The plan MUST record the platform and the existing source value `host`. When the lockfile has no entry for a platform chosen this way, the error MUST say that the platform came from the engine host and name the `sandcast lock --platform` command that adds it.
+- **FR-015**: Without a platform flag and a manifest platform, lock, probe, plan and build MUST use the architecture of the engine host. This amends FR-026a of spec 001, whose text MUST refer to this requirement. The plan MUST record the platform and the existing source value `host`. When the lockfile has no entry for a platform chosen this way, the error MUST say that the platform came from the engine host and name the `sandcast lock --platform` command that adds it. When the fallback of FR-016 was used, the error MUST name the sandcast binary as the source instead. The skills MUST describe the new default.
 - **FR-016**: When there is no engine, or it does not report its architecture within 15 seconds, the architecture of the sandcast binary MUST be used, with a message on stderr. The message MUST NOT enter the plan file.
-- **FR-017**: Control characters in plan notices, runtime notices and the reasons of unresolved components MUST be replaced by a visible escaped form when the text is created, so that the console, the JSON output and the plan file show the same text. Text without control characters MUST stay unchanged.
+- **FR-017**: Control characters in plan notices, runtime notices and the reasons of unresolved components MUST be replaced by a visible escaped form when the text is created, so that the console, the JSON output and the plan file show the same text. The same MUST apply to the findings of the credential scan, to the part of the build log that a failed build prints, and to the check output that verify prints; there, tabs stay and line ends still separate lines. Control characters are C0, DEL, C1 and the Unicode bidirectional controls. Text without them MUST stay unchanged. The raw engine output of `--verbose` and the build log file are not changed.
 
 #### Workspace isolation (OpenShell target only)
 
-- **FR-018**: A component with any binary, primary or secondary, whose first `PATH` hit lies outside the overmount home but resolves into it MUST be treated like a component with a binary that is hidden at every hit: it is re-provisioned to a persistent location, or reported as unresolved when nothing can install it. This applies to every installer kind. A mise component without a lock entry MUST lead to the existing error that asks for `sandcast lock`. The behavior of a locked mise component, which is shadowed today, MUST NOT get weaker.
-- **FR-019**: For every component re-provisioned because of a hidden or linked binary, the build MUST remove the links of its binaries on the `PATH` that resolve into the overmount home, so that they cannot win over the installed copy. It MUST remove only links, never files, and record each removal in the build log.
-- **FR-020**: The image MUST set uv's Python install directory to a directory under `/opt/sandcast` that exists, belongs to the final user and is read-write in the image policy. The value MUST reach sessions and the default agent. A value set by a component, by a harness or by the base image outside the overmount home MUST win.
-- **FR-021**: The cleaned search path variables MUST also include `CLASSPATH`, `PERLLIB`, `GEM_PATH`, `GUILE_LOAD_PATH`, `LUA_PATH` and `LUA_CPATH`. For each variable the separator, the meaning of an empty entry and entries with a special meaning (such as the default path marker of Lua and Guile) MUST be defined and tested. Entries with a special meaning MUST be kept.
+- **FR-018**: A component with any binary, primary or secondary, whose first `PATH` hit lies outside the overmount home but resolves into it MUST be treated like a component with a binary that is hidden at every hit: it is re-provisioned to a persistent location, or reported as unresolved when nothing can install it. This applies to every installer kind. A mise component without a lock entry MUST lead to the existing error that asks for `sandcast lock`. The behavior of a locked mise component, which is shadowed today, MUST NOT get weaker. For FR-018, FR-019 and FR-024:
+  - The first `PATH` hit is the first one that is left after the directories that the image and session `PATH` leave out (under the overmount home, or not absolute) are removed.
+  - The binaries of a component are the names in its installer list and in its `provides` list. A name that has no hit at all changes nothing.
+  - A link into the overmount home counts as a hit even when its target does not exist in the image, because the workspace can supply the target later.
+- **FR-019**: For every component re-provisioned because of a hidden or linked binary, the build MUST remove the links of its binaries on the `PATH` that resolve into the overmount home, so that they cannot win over the installed copy. It MUST remove only links, never files, and record each removal in the build log. The links MUST be removed before the first installation step of the image, because an installer that writes through a link would put its file into the overmount home.
+- **FR-020**: The image MUST set uv's Python install directory to a directory under `/opt/sandcast` that exists, belongs to the final user and is read-write in the image policy. The value MUST reach sessions and the default agent. A value set by a component, by a harness or by the base image outside the overmount home MUST win. Whichever value wins, the session environment script MUST export it. A relative value of the base image counts as missing. A value of a component or a harness inside the overmount home MUST fail the plan.
+- **FR-021**: The cleaned search path variables MUST also include `CLASSPATH`, `PERLLIB`, `GEM_PATH`, `GUILE_LOAD_PATH`, `GUILE_LOAD_COMPILED_PATH`, `LUA_PATH`, `LUA_CPATH` and the versioned forms of the two Lua variables (such as `LUA_PATH_5_4`). For each variable the separator, the meaning of an empty entry and entries with a special meaning (such as the default path marker of Lua and Guile) MUST be defined and tested. Entries with a special meaning MUST be kept. The probe cache format MUST increase, because older entries lack the new facts.
 - **FR-022**: Base image variables that point into the overmount home MUST still all be cleared. The build guide MUST list the tools known to treat an empty value differently from an unset one, with the effect.
-- **FR-023**: The known limitations for #22, #23 and #24 in the build guide MUST be replaced by the new behavior and what remains of it.
-- **FR-024**: After installation, the build MUST check for every component covered by FR-018 that no binary's first `PATH` hit resolves into the overmount home, and MUST fail with the component, the binary and the path otherwise.
+- **FR-023**: The known limitations for #22, #23 and #24 in the build guide MUST be replaced by the new behavior and what remains of it. The guide MUST name at least these remaining cases, after checking each: Lua's default path contains the current directory, Java uses the current directory when `CLASSPATH` is empty or unset, uv uses the virtual environment of a project, `uvx` can use tools installed under the home, and links into the overmount home that belong to no component stay.
+- **FR-024**: After installation, the build MUST check for every component covered by FR-018 that no binary's first `PATH` hit resolves into the overmount home, and MUST fail with the component, the binary and the path otherwise. The primary binary of such a component MUST have a `PATH` hit after installation, otherwise the build MUST fail. Another binary without a hit MUST be reported in a notice.
 
 #### Structure and tests
 
@@ -237,12 +240,12 @@ A contributor can change one step of the build without reading the whole functio
 - **SC-002**: A completed line of push output is readable in the build log within one second.
 - **SC-003**: In all tests with planted credentials (push output and archives of every supported format, nested up to the limit), no credential is found in the build log, the report or a built image.
 - **SC-004**: In all tests with a failing check, zero images are pushed.
-- **SC-005**: On Linux, no child command of a killed sandcast is running 20 seconds after the kill.
+- **SC-005**: On Linux, no child command of a killed sandcast that honors the termination signal is running 20 seconds after the kill.
 - **SC-006**: After a probe has stored a result, the probe cache holds no entry of an older format and none older than 30 days.
 - **SC-007**: With an engine host of another architecture and no explicit platform, lock, probe, plan and build choose the same platform, that of the engine host.
 - **SC-008**: In the simulated sessions, zero planted workspace files run for the cases of issues #22, #23 and #24, and the control for each case shows that the planted file would run without the fix.
 - **SC-009**: The full test and lint run passes on Linux and macOS and with a non-English system language.
-- **SC-010**: Every item marked for this batch in the brainstorm's triage table can be closed.
+- **SC-010**: These items can be closed: issues #22 to #26, and the inbox entries `build-phase-markers`, `streaming-push-log`, `child-process-pdeathsig`, `probe-cache-eviction`, `engine-platform-source`, `archives-in-staged-trees`, `build-run-decomposition`, `sorted-keys-helpers`, `lockfile-test-moving-latest`, `skeleton-options-signature` and `build-logs-untrusted`.
 
 ## Error Handling
 
@@ -254,6 +257,7 @@ A contributor can change one step of the build without reading the whole functio
 | Push fails | Exit 1 as today, `pushed: false`, the redacted output is in the build log |
 | Engine does not report its architecture | Message on stderr, architecture of the binary |
 | Component linked into the overmount home, nothing can install it | Unresolved: exit 2 at build unless optional |
+| Primary binary has no `PATH` hit after installation | Exit 1, message with component and binary |
 | Binary still resolves into the overmount home after installation | Exit 1, message with component, binary and path |
 | Cache entry cannot be removed | Ignored |
 
