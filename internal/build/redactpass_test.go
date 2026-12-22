@@ -20,12 +20,14 @@ func TestRedactPass(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "profiles"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "Containerfile"), []byte("FROM x\nRUN echo ok\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "profiles", "a.yaml"), []byte("id: a\nbinaries: [/usr/bin/a]\n"), 0o644))
-	require.NoError(t, RedactPass(dir))
+	problems, err := RedactPass(dir)
+	require.NoError(t, err)
+	assert.Empty(t, problems)
 
 	token := "ghp_" + strings.Repeat("A", 36)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "build.log"), []byte("cloning with "+token+"\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "profiles", "b.yaml"), []byte("id: b\nenv:\n  GITHUB_TOKEN: "+token+"\n"), 0o644))
-	err := RedactPass(dir)
+	_, err = RedactPass(dir)
 	var se *SecretError
 	require.True(t, errors.As(err, &se))
 	joined := strings.Join(se.Findings, "\n")
@@ -41,7 +43,7 @@ func TestRedactPassSkipsOnlyNamedTopLevelEntries(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, f), []byte("t: "+token+"\n"), 0o644))
 	}
-	err := RedactPass(dir, "build.log", "profiles")
+	_, err := RedactPass(dir, "build.log", "profiles")
 	var se *SecretError
 	require.True(t, errors.As(err, &se), "got %v", err)
 	joined := strings.Join(se.Findings, "\n")
@@ -69,7 +71,9 @@ func TestRedactPassAcceptsEveryShippedProfile(t *testing.T) {
 		require.NoError(t, err)
 		dir := t.TempDir()
 		require.NoError(t, adapted.WriteDir(filepath.Join(dir, ProfilesDirName)))
-		assert.NoError(t, RedactPass(dir), "suffix=%v", suffix)
+		problems, err := RedactPass(dir)
+		assert.NoError(t, err, "suffix=%v", suffix)
+		assert.Empty(t, problems)
 	}
 
 	dir := t.TempDir()
@@ -86,5 +90,7 @@ func TestRedactPassAcceptsEveryShippedProfile(t *testing.T) {
 			return os.WriteFile(target, data, 0o644)
 		}))
 	}
-	assert.NoError(t, RedactPass(dir), "shipped files")
+	problems, err := RedactPass(dir)
+	assert.NoError(t, err, "shipped files")
+	assert.Empty(t, problems)
 }

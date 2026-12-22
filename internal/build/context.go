@@ -5,11 +5,30 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
+	"github.com/rhuss/sandcast/internal/archive"
 	"github.com/rhuss/sandcast/internal/fsutil"
 	"github.com/rhuss/sandcast/internal/plan"
 	"github.com/rhuss/sandcast/internal/verify"
 )
+
+// scan runs RedactPass on the build directory and reports the archives that
+// it could not scan completely, each once per build.
+func (r *run) scan(skip ...string) error {
+	problems, err := RedactPass(r.Dir, skip...)
+	for _, p := range problems {
+		n := p.Notice()
+		if slices.Contains(r.res.Notices, n) {
+			continue
+		}
+		r.res.Notices = append(r.res.Notices, n)
+		if r.Notify != nil {
+			r.Notify(n)
+		}
+	}
+	return err
+}
 
 // prepareContext writes the Containerfile of pass 1 and everything it copies
 // into the build directory.
@@ -24,7 +43,7 @@ func (r *run) prepareContext() error {
 // scanContext scans the build context before anything reaches an image
 // (SC-009); outputs of an earlier run are scanned after this build.
 func (r *run) scanContext() error {
-	return RedactPass(r.Dir, LockFileName, BuildLogName, ProfilesDirName, verify.FileName, FinalContainerfileName)
+	return r.scan(LockFileName, BuildLogName, ProfilesDirName, verify.FileName, FinalContainerfileName)
 }
 
 // writeContext writes the Containerfile, the curated shell configuration,
@@ -76,13 +95,10 @@ func writeContext(dir string, p *plan.Plan, containerfile string) error {
 // HarnessContextDir holds harness files in the build context.
 const HarnessContextDir = "harness"
 
-// vcsDirs are version control directories that stageFile leaves out: their
-// history is compressed, so the credential scan cannot see into it, and the
-// agent does not need it at runtime.
-var vcsDirs = map[string]bool{".git": true, ".hg": true, ".svn": true, ".jj": true, ".bzr": true, "_darcs": true, "CVS": true}
-
 // stageFile copies a host file or directory into the build context, without
-// version control metadata. The target must stay inside the context
+// version control metadata (archive.MetadataDirs): its history is
+// compressed, so the credential scan cannot see into it, and the agent does
+// not need it at runtime. The target must stay inside the context
 // directory.
 func stageFile(dir string, f plan.ContextFile) error {
 	target := filepath.Join(dir, filepath.FromSlash(f.Path))
@@ -112,7 +128,7 @@ func stageFile(dir string, f plan.ContextFile) error {
 		if err != nil {
 			return err
 		}
-		if vcsDirs[d.Name()] && rel != "." {
+		if archive.MetadataDirs[d.Name()] && rel != "." {
 			if d.IsDir() {
 				return fs.SkipDir
 			}

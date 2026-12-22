@@ -194,3 +194,25 @@ func checkLines(spec engine.RunSpec, exit int) []byte {
 }
 
 func passingChecks(spec engine.RunSpec) []byte { return checkLines(spec, 0) }
+
+// An archive that cannot be scanned is named on stderr before pass 1 and
+// once in the notices of the build, and the plan file does not name it.
+func TestBuildReportsUnscannedArchives(t *testing.T) {
+	e := newScriptedBuild(t)
+	src := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(src, "x.tar.xz"), []byte("\xfd7zXZ\x00rest"), 0o644))
+	e.planned.Plan.Harnesses = []plan.Harness{{Name: "claude-code", Component: "tool", Files: []plan.ContextFile{{Path: "harness/s", Source: src}}}}
+	var stderr []string
+	e.env.Logf = func(format string, args ...any) {
+		assert.Zero(t, e.eng.CountOp("build"))
+		stderr = append(stderr, fmt.Sprintf(format, args...))
+	}
+	built, err := Build(context.Background(), e.env, e.planned, BuildOptions{})
+	require.NoError(t, err)
+	want := "unscanned-archive: harness/s/x.tar.xz: unsupported format xz; its content was not checked for credentials"
+	assert.Equal(t, []string{"notice: " + want}, stderr)
+	assert.Equal(t, []string{want}, built.Build.Notices)
+	data, err := os.ReadFile(filepath.Join(e.dir, plan.PlanFile))
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "unscanned")
+}

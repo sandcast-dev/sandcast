@@ -9,15 +9,16 @@ import (
 // into the plan file; runtime notices come from the host, the engine or the
 // gateway and appear only on the console and in the build report.
 const (
-	NoticeLockfileShadow = "lockfile-shadow"
-	NoticeUnknownVersion = "unknown-version"
-	NoticeWorkspacePath  = "workspace-path"
-	NoticeHomeRCPath     = "home-rc-path"
-	NoticeReference      = "reference"
-	NoticeEmulation      = "emulation"
-	NoticeGateway        = "gateway"
-	NoticeDockerHub      = "docker-hub"
-	NoticeBuildLog       = "build-log"
+	NoticeLockfileShadow   = "lockfile-shadow"
+	NoticeUnknownVersion   = "unknown-version"
+	NoticeWorkspacePath    = "workspace-path"
+	NoticeHomeRCPath       = "home-rc-path"
+	NoticeReference        = "reference"
+	NoticeEmulation        = "emulation"
+	NoticeGateway          = "gateway"
+	NoticeDockerHub        = "docker-hub"
+	NoticeBuildLog         = "build-log"
+	NoticeUnscannedArchive = "unscanned-archive"
 )
 
 // NoticeSubjectImage is the subject of notices about the image as a whole.

@@ -44,7 +44,7 @@ func (r *run) scanOutputs(ctx context.Context) error {
 	if err := r.Log.file.Sync(); err != nil {
 		return err
 	}
-	err := RedactPass(r.Dir, LockFileName, verify.FileName)
+	err := r.scan(LockFileName, verify.FileName)
 	if err == nil {
 		return nil
 	}

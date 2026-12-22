@@ -79,7 +79,13 @@ var (
 
 // pattern is one credential shape. Submatch 1 of re is the secret.
 type pattern struct {
-	kind    string
+	kind string
+	// need lists literals of which every match of re holds at least one. The
+	// search for them is much cheaper than re, which matters for the large
+	// files and archives of a build context. They are in lower case when fold
+	// is set, which stands for a re that ignores case.
+	need    []string
+	fold    bool
 	re      *regexp.Regexp
 	excerpt func(secret string) string
 	valid   func(text string, start, end int) bool
@@ -90,6 +96,7 @@ type pattern struct {
 var patterns = []pattern{
 	{
 		kind:    KindPrivateKey,
+		need:    []string{"-----BEGIN "},
 		re:      regexp.MustCompile(`(-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----)`),
 		excerpt: func(string) string { return "-----BEGIN PRIVATE KEY-----" + mask },
 	},
@@ -97,6 +104,7 @@ var patterns = []pattern{
 		// An age identity (sops, age): a fixed upper-case prefix and 58
 		// bech32 characters, as written to ~/.config/sops/age/keys.txt.
 		kind:    KindAge,
+		need:    []string{"AGE-SECRET-KEY-1"},
 		re:      regexp.MustCompile(`(?:^|[^A-Z0-9-])(AGE-SECRET-KEY-1[A-Z0-9]{58})`),
 		excerpt: fixedPrefix("AGE-SECRET-KEY-1"),
 		valid: func(text string, _, end int) bool {
@@ -105,26 +113,31 @@ var patterns = []pattern{
 	},
 	{
 		kind:    KindAnthropic,
+		need:    []string{"sk-ant-"},
 		re:      regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(sk-ant-[A-Za-z0-9_-]{20,})`),
 		excerpt: fixedPrefix("sk-ant-"),
 	},
 	{
 		kind:    KindGitHubPAT,
+		need:    []string{"github_pat_"},
 		re:      regexp.MustCompile(`(?:^|[^A-Za-z0-9_])(github_pat_[A-Za-z0-9_]{22,})`),
 		excerpt: fixedPrefix("github_pat_"),
 	},
 	{
 		kind:    KindGitHub,
+		need:    []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_"},
 		re:      regexp.MustCompile(`(?:^|[^A-Za-z0-9_])(gh[pousr]_[A-Za-z0-9]{36,})`),
 		excerpt: leadingPrefix(4),
 	},
 	{
 		kind:    KindGitLab,
+		need:    []string{"glpat-"},
 		re:      regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(glpat-[A-Za-z0-9_-]{20,})`),
 		excerpt: fixedPrefix("glpat-"),
 	},
 	{
 		kind:    KindAWS,
+		need:    []string{"AKIA", "ASIA"},
 		re:      regexp.MustCompile(`(?:^|[^A-Za-z0-9])((?:AKIA|ASIA)[A-Z0-9]{16})`),
 		excerpt: leadingPrefix(4),
 		valid: func(text string, _, end int) bool {
@@ -133,6 +146,7 @@ var patterns = []pattern{
 	},
 	{
 		kind:    KindOpenAI,
+		need:    []string{"sk-"},
 		re:      regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(sk-[A-Za-z0-9_-]{20,})`),
 		excerpt: fixedPrefix("sk-"),
 		valid: func(text string, start, end int) bool {
@@ -141,6 +155,7 @@ var patterns = []pattern{
 	},
 	{
 		kind:    KindGoogleAPI,
+		need:    []string{"AIza"},
 		re:      regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(AIza[0-9A-Za-z_-]{35})`),
 		excerpt: fixedPrefix("AIza"),
 	},
@@ -148,6 +163,7 @@ var patterns = []pattern{
 		// Slack bot, user, refresh and app-level tokens. The digit check
 		// skips documentation samples such as xoxb-your-token-here.
 		kind:    KindSlack,
+		need:    []string{"xox", "xapp-"},
 		re:      regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])((?:xox[abeprs]|xapp)-[A-Za-z0-9-]{10,})`),
 		excerpt: leadingPrefix(5),
 		valid: func(text string, start, end int) bool {
@@ -157,17 +173,20 @@ var patterns = []pattern{
 	{
 		// Stripe secret and restricted keys; publishable pk_ keys are public.
 		kind:    KindStripe,
+		need:    []string{"_live_", "_test_"},
 		re:      regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])((?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,})`),
 		excerpt: leadingPrefix(len("sk_live_")),
 	},
 	{
 		kind:    KindNPM,
+		need:    []string{"npm_"},
 		re:      regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(npm_[A-Za-z0-9]{36,})`),
 		excerpt: fixedPrefix("npm_"),
 		valid:   randomAfter("npm_"),
 	},
 	{
 		kind:    KindHuggingFace,
+		need:    []string{"hf_"},
 		re:      regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(hf_[A-Za-z0-9]{30,})`),
 		excerpt: fixedPrefix("hf_"),
 		valid:   randomAfter("hf_"),
@@ -175,6 +194,7 @@ var patterns = []pattern{
 	{
 		// Notion integration tokens: secret_ (legacy) and ntn_.
 		kind:    KindNotion,
+		need:    []string{"secret_", "ntn_"},
 		re:      regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])((?:secret|ntn)_[A-Za-z0-9]{32,})`),
 		excerpt: func(secret string) string { return secret[:strings.IndexByte(secret, '_')+1] + mask },
 		valid: func(text string, start, end int) bool {
@@ -187,11 +207,14 @@ var patterns = []pattern{
 		// (eyJ is the encoding of `{"`), and an optional signature. It comes
 		// before Bearer so that a bearer JWT keeps this kind.
 		kind:    KindJWT,
+		need:    []string{"eyJ"},
 		re:      regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)`),
 		excerpt: fixedPrefix("eyJ"),
 	},
 	{
 		kind:    KindBearer,
+		need:    []string{"bearer"},
+		fold:    true,
 		re:      regexp.MustCompile(`(?i)\bbearer[ \t]+([A-Za-z0-9._~+/-]{16,}=*)`),
 		excerpt: fixedPrefix("Bearer "),
 		valid: func(text string, start, end int) bool {
@@ -202,6 +225,8 @@ var patterns = []pattern{
 	{
 		// HTTP Basic credentials: base64 of user:password.
 		kind:    KindBasicAuth,
+		need:    []string{"basic"},
+		fold:    true,
 		re:      regexp.MustCompile(`(?i)\bbasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})`),
 		excerpt: fixedPrefix("Basic "),
 		valid: func(text string, start, end int) bool {
@@ -215,6 +240,8 @@ var patterns = []pattern{
 		// Any other Authorization value: "Authorization: Token <opaque>".
 		// Bearer and Basic come first and win where they overlap.
 		kind:    KindAuthHeader,
+		need:    []string{"authorization", "cookie"},
+		fold:    true,
 		re:      regexp.MustCompile(`(?i)\b(?:(?:proxy-)?authorization|(?:set-)?cookie)["']?[ \t]*[:=][ \t]*["']?(?:[A-Za-z][A-Za-z0-9_-]*[ \t]+)?([^\s"',;]{8,})`),
 		excerpt: fixedPrefix("Authorization: "),
 		valid: func(text string, start, end int) bool {
@@ -226,6 +253,7 @@ var patterns = []pattern{
 	{
 		// The password of URL user information: scheme://user:secret@host.
 		kind:    KindURLSecret,
+		need:    []string{"://"},
 		re:      regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@"']*:([^\s/@"']+)@`),
 		excerpt: func(string) string { return "://user:" + mask + "@" },
 		valid: func(text string, start, end int) bool {
@@ -233,6 +261,15 @@ var patterns = []pattern{
 			return !strings.HasPrefix(secret, "$") && strings.Trim(secret, "*") != ""
 		},
 	},
+}
+
+// possible reports whether text can hold a match of p. lower is text in
+// lower case.
+func (p pattern) possible(text, lower string) bool {
+	if p.fold {
+		text = lower
+	}
+	return slices.ContainsFunc(p.need, func(lit string) bool { return strings.Contains(text, lit) })
 }
 
 func fixedPrefix(p string) func(string) string {
@@ -477,7 +514,11 @@ func findMatches(text string) []match {
 			}
 		}
 	}
+	lower := strings.ToLower(text)
 	for _, p := range patterns {
+		if !p.possible(text, lower) {
+			continue
+		}
 		for _, idx := range p.re.FindAllStringSubmatchIndex(text, -1) {
 			s, e := idx[2], idx[3]
 			if s < 0 || overlaps(s, e) {

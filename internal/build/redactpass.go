@@ -6,10 +6,12 @@ import (
 	"os"
 	"path"
 	"slices"
-	"sort"
 	"strings"
 
+	"github.com/rhuss/sandcast/internal/archive"
+	"github.com/rhuss/sandcast/internal/plan"
 	"github.com/rhuss/sandcast/internal/redact"
+	"github.com/rhuss/sandcast/internal/safetext"
 )
 
 // SecretError lists credential-shaped values found in build outputs.
@@ -21,15 +23,56 @@ func (e *SecretError) Error() string {
 	return "credential-shaped values in build outputs (constitution IV):\n  " + strings.Join(e.Findings, "\n  ")
 }
 
+// ArchiveProblem is one reason why an archive was not scanned completely.
+type ArchiveProblem struct {
+	// Path is the archive, relative to the scanned directory. For a problem
+	// of a nested archive it is the outermost one.
+	Path string
+	// Reason is one of the reasons of package archive.
+	Reason string
+}
+
+// Notice returns the notice for the report.
+func (p ArchiveProblem) Notice() string {
+	return plan.Notice(plan.NoticeUnscannedArchive, p.Path, p.Reason+"; its content was not checked for credentials")
+}
+
+// finding is one credential in a file or in an entry of an archive.
+type finding struct {
+	redact.Hit
+	// entry is the path inside the archive, "" for the file itself.
+	entry string
+}
+
+// text renders the finding with its place in file. Names from an archive or
+// a staged directory can hold anything, so control characters are escaped.
+func (f finding) text(file string) string {
+	loc := file
+	if f.entry != "" {
+		loc += archive.Separator + f.entry
+	}
+	if f.Path != "" {
+		loc += " " + f.Path
+	}
+	if f.Line > 0 {
+		loc += fmt.Sprintf(" (line %d)", f.Line)
+	}
+	return safetext.Escape(fmt.Sprintf("%s: %s %s", loc, f.Kind, f.Excerpt))
+}
+
 // RedactPass scans every file under dir (the Containerfiles, the plan, the
 // adapted profiles, mise files, the shell configuration, harness files and
-// build.log) and fails with the file and key path of every hit (R-18).
-// Entries named in skip (top-level files or directories) are not scanned.
-func RedactPass(dir string, skip ...string) error {
+// build.log) and fails with a SecretError that names the file and key path
+// of every hit (R-18). It looks into archives and returns, sorted, those it
+// could not scan completely, also next to a SecretError. Entries named in
+// skip (top-level files or directories) are not scanned.
+func RedactPass(dir string, skip ...string) ([]ArchiveProblem, error) {
 	var findings []string
+	var problems []ArchiveProblem
+	total := int64(archive.MaxTotal)
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return fmt.Errorf("redaction pass: %w", err)
+		return nil, fmt.Errorf("redaction pass: %w", err)
 	}
 	defer func() { _ = root.Close() }()
 	fsys := root.FS()
@@ -51,33 +94,55 @@ func RedactPass(dir string, skip ...string) error {
 		if err != nil {
 			return err
 		}
-		var hits []redact.Hit
-		if ext := path.Ext(rel); ext == ".yaml" || ext == ".yml" {
-			hits, err = redact.ScanYAML(data)
-			if err != nil {
-				hits = redact.Scan(string(data))
-			}
-		} else {
-			hits = redact.Scan(string(data))
+		found, reasons := scanFile(rel, data, &total)
+		for _, f := range found {
+			findings = append(findings, f.text(rel))
 		}
-		for _, h := range hits {
-			loc := rel
-			if h.Path != "" {
-				loc += " " + h.Path
-			}
-			if h.Line > 0 {
-				loc += fmt.Sprintf(" (line %d)", h.Line)
-			}
-			findings = append(findings, fmt.Sprintf("%s: %s %s", loc, h.Kind, h.Excerpt))
+		for _, r := range reasons {
+			problems = append(problems, ArchiveProblem{Path: rel, Reason: r})
 		}
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("redaction pass: %w", err)
+		return nil, fmt.Errorf("redaction pass: %w", err)
 	}
 	if len(findings) > 0 {
-		sort.Strings(findings)
-		return &SecretError{Findings: findings}
+		slices.Sort(findings)
+		return problems, &SecretError{Findings: slices.Compact(findings)}
 	}
-	return nil
+	return problems, nil
+}
+
+// scanFile scans the raw bytes of a file, which cover the names and comments
+// of an archive, and then the entries of an archive with the same rules.
+// total is what the scan may still expand.
+func scanFile(name string, data []byte, total *int64) ([]finding, []string) {
+	var found []finding
+	add := func(entry, name string, content []byte) {
+		for _, h := range scanContent(name, content) {
+			found = append(found, finding{Hit: h, entry: entry})
+		}
+	}
+	add("", name, data)
+	reasons := archive.Walk(name, data, archive.DefaultLimits, total, func(entry string, content []byte) {
+		add(entry, entry, content)
+	})
+	// An entry that is stored without compression shows in the raw bytes of
+	// its archive as well; the finding that names the entry is enough.
+	return slices.DeleteFunc(slices.Clone(found), func(f finding) bool {
+		return slices.ContainsFunc(found, func(o finding) bool {
+			inside := o.entry != "" && f.entry == "" || f.entry != "" && strings.HasPrefix(o.entry, f.entry+archive.Separator)
+			return inside && o.Kind == f.Kind && o.Excerpt == f.Excerpt
+		})
+	}), reasons
+}
+
+// scanContent scans YAML by its values and any other content as text.
+func scanContent(name string, data []byte) []redact.Hit {
+	if ext := path.Ext(name); ext == ".yaml" || ext == ".yml" {
+		if hits, err := redact.ScanYAML(data); err == nil {
+			return hits
+		}
+	}
+	return redact.Scan(string(data))
 }

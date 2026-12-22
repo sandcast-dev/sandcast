@@ -91,6 +91,7 @@ func buildLocked(ctx context.Context, env Env, planned *Planned, opts BuildOptio
 		NoCacheLayers: opts.NoCacheLayers,
 		KeepStage:     opts.KeepStage,
 		Log:           log,
+		Notify:        func(n string) { env.logf("notice: %s", n) },
 		AfterResolve:  after,
 	})
 	out.Build = res

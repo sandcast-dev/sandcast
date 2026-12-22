@@ -67,6 +67,9 @@ type Options struct {
 	// it (OpenLog), writes the marker of the scan context phase before it
 	// writes the plan outputs, and finishes and closes the log.
 	Log *Log
+	// Notify, when set, gets every notice of Result.Notices as soon as it is
+	// known, for example an archive that could not be scanned before pass 1.
+	Notify func(notice string)
 	// AfterResolve runs after the profile set is written, e.g. to write the
 	// container target's allowed-domains file.
 	AfterResolve func(set *profile.AdaptedSet) error
