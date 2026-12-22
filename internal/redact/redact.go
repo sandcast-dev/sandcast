@@ -65,9 +65,16 @@ type Hit struct {
 
 var (
 	placeholderRe = regexp.MustCompile(`^\$\{SANDCAST_SECRET_[1-9][0-9]*\}$`)
-	envRefRe      = regexp.MustCompile(`^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)(?::?[-=?+][^}]*)?\})$`)
-	digestRe      = regexp.MustCompile(`^sha(?:256|384|512):[0-9a-fA-F]+$`)
-	keyValueRe    = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_.-]*)["']?[ \t]*([:=])[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"',;]+))`)
+	// refValueRe matches values that name where a secret comes from instead of
+	// holding it: env:NAME and file:PATH (aprofile auth references) and their
+	// braced forms {env:NAME} and {file:PATH} (OpenCode configuration). NAME
+	// must look like an environment variable and PATH like an absolute or home
+	// path, so a mixed-case value behind such a prefix is still reported. An
+	// upper-case value cannot be told from a variable name and is not.
+	refValueRe = regexp.MustCompile(`^(?:env:[A-Z_][A-Z0-9_]*|file:(?:/|~/)\S+|\{env:[A-Z_][A-Z0-9_]*\}|\{file:(?:/|~/)[^}]+\})$`)
+	envRefRe   = regexp.MustCompile(`^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)(?::?[-=?+][^}]*)?\})$`)
+	digestRe   = regexp.MustCompile(`^sha(?:256|384|512):[0-9a-fA-F]+$`)
+	keyValueRe = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_.-]*)["']?[ \t]*([:=])[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"',;]+))`)
 )
 
 // pattern is one credential shape. Submatch 1 of re is the secret.
@@ -188,7 +195,8 @@ var patterns = []pattern{
 		re:      regexp.MustCompile(`(?i)\bbearer[ \t]+([A-Za-z0-9._~+/-]{16,}=*)`),
 		excerpt: fixedPrefix("Bearer "),
 		valid: func(text string, start, end int) bool {
-			return hasDigit(text[start:end])
+			// The pattern stops at a parenthesis: judge a call as a whole.
+			return hasDigit(text[start:end]) && !callExprRe.MatchString(callHead(text, start))
 		},
 	},
 	{
@@ -211,7 +219,8 @@ var patterns = []pattern{
 		excerpt: fixedPrefix("Authorization: "),
 		valid: func(text string, start, end int) bool {
 			secret := text[start:end]
-			return hasDigit(secret) && !strings.HasPrefix(secret, "$") && !strings.ContainsAny(secret, "{<") && strings.Trim(secret, "*") != ""
+			return hasDigit(secret) && !strings.HasPrefix(secret, "$") && !strings.ContainsAny(secret, "{<") &&
+				!refValueRe.MatchString(secret) && !callExprRe.MatchString(callHead(text, start)) && strings.Trim(secret, "*") != ""
 		},
 	},
 	{
@@ -447,10 +456,25 @@ func findMatches(text string) []match {
 	overlaps := func(s, e int) bool {
 		return slices.ContainsFunc(out, func(m match) bool { return s < m.end && m.start < e })
 	}
+	// addCallSecrets reports the secret arguments of a call that is itself
+	// accepted as a value.
+	addCallSecrets := func(kind, excerpt string, start int) {
+		for _, lit := range callSecrets(text, start) {
+			if !overlaps(lit[0], lit[1]) {
+				out = append(out, match{kind: kind, start: lit[0], end: lit[1], excerpt: excerpt})
+			}
+		}
+	}
 	for _, p := range patterns {
 		for _, idx := range p.re.FindAllStringSubmatchIndex(text, -1) {
 			s, e := idx[2], idx[3]
-			if s < 0 || overlaps(s, e) || (p.valid != nil && !p.valid(text, s, e)) {
+			if s < 0 || overlaps(s, e) {
+				continue
+			}
+			if p.valid != nil && !p.valid(text, s, e) {
+				if p.kind == KindBearer || p.kind == KindAuthHeader {
+					addCallSecrets(p.kind, p.excerpt(""), s)
+				}
 				continue
 			}
 			out = append(out, match{kind: p.kind, start: s, end: e, excerpt: p.excerpt(text[s:e])})
@@ -495,15 +519,19 @@ func findMatches(text string) []match {
 		item := flowItem(v)
 		lead := len(v) - len(strings.TrimLeft(v, "[{"))
 		s, e = s+lead, s+lead+len(item)
+		if sep == ":" {
+			sep = ": "
+		}
+		excerpt := key + sep + mask
 		if !secretPairWith(named, key, item) || overlaps(s, e) {
+			if named(key) {
+				addCallSecrets(KindKeyValue, excerpt, s)
+			}
 			pos = idx[5]
 			continue
 		}
 		pos = e
-		if sep == ":" {
-			sep = ": "
-		}
-		out = append(out, match{kind: KindKeyValue, start: s, end: e, excerpt: key + sep + mask})
+		out = append(out, match{kind: KindKeyValue, start: s, end: e, excerpt: excerpt})
 	}
 	slices.SortFunc(out, func(a, b match) int { return a.start - b.start })
 	return out
@@ -688,7 +716,8 @@ func IsPathLike(v string) bool {
 }
 
 // secretValue reports whether a value under a secret key is long enough and
-// is not a reference, a placeholder, a path, a URL, a digest or a number.
+// is not a reference (including env:, file:, {env:} and {file:} references),
+// a function call, a placeholder, a path, a URL, a digest or a number.
 func secretValue(v string) bool {
 	switch {
 	case len(v) < MinKeyValueLength,
@@ -698,7 +727,9 @@ func secretValue(v string) bool {
 		strings.Contains(v, "://"),
 		digestRe.MatchString(v),
 		strings.HasPrefix(v, "<") && strings.HasSuffix(v, ">"),
-		strings.HasPrefix(v, "{{"):
+		strings.HasPrefix(v, "{{"),
+		refValueRe.MatchString(v),
+		isCall(v):
 		return false
 	}
 	if IsPathLike(v) {
