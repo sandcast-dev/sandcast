@@ -213,8 +213,8 @@ func TestBuildContent(t *testing.T) {
 	assert.Equal(t, ZshRCPath, p.Shell.RCPath)
 	// The relocation env sets ZDOTDIR image-wide for the zsh shell (R3),
 	// merged with the component env and sorted by name.
-	assert.Equal(t, []EnvVar{{Name: "GOPATH", Value: "/opt/go"}, {Name: "ZDOTDIR", Value: ZDotDir}}, p.Image.Env)
-	assert.Equal(t, []Dir{{Path: "/opt/go", Owner: "user"}}, p.Image.Dirs)
+	assert.Equal(t, []EnvVar{{Name: "GOPATH", Value: "/opt/go"}, {Name: UVPythonDirVar, Value: UVPythonDir}, {Name: "ZDOTDIR", Value: ZDotDir}}, p.Image.Env)
+	assert.Equal(t, []Dir{{Path: "/opt/go", Owner: "user"}, {Path: UVPythonDir, Owner: "user"}}, p.Image.Dirs)
 	assert.False(t, p.FinalUser.Created)
 }
 
@@ -1006,7 +1006,7 @@ func TestBuildMergesHarnessNeeds(t *testing.T) {
 	}}
 	p, err := Build(in)
 	require.NoError(t, err)
-	assert.Equal(t, []EnvVar{{Name: "CLAUDE_CONFIG_DIR", Value: "/opt/sandcast/claude-code"}, {Name: "GOPATH", Value: "/opt/go"}, {Name: "ZDOTDIR", Value: ZDotDir}}, p.Image.Env, "component env wins on a clash; relocation ZDOTDIR is added")
+	assert.Equal(t, []EnvVar{{Name: "CLAUDE_CONFIG_DIR", Value: "/opt/sandcast/claude-code"}, {Name: "GOPATH", Value: "/opt/go"}, {Name: UVPythonDirVar, Value: UVPythonDir}, {Name: "ZDOTDIR", Value: ZDotDir}}, p.Image.Env, "component env wins on a clash; relocation ZDOTDIR is added")
 	assert.Contains(t, p.Image.Dirs, Dir{Path: "/opt/sandcast/claude-code", Owner: "user"})
 	assert.Contains(t, p.Policy, "/opt/sandcast/claude-code")
 	require.Len(t, p.Harnesses, 1)
@@ -1293,7 +1293,8 @@ func TestBuildClearsBaseEnvUnderOvermount(t *testing.T) {
 	p, err := Build(in)
 	require.NoError(t, err)
 	env := envMap(p.Image.Env)
-	assert.Equal(t, []string{"UV_PYTHON_INSTALL_DIR", "VIRTUAL_ENV"}, p.Image.Cleared)
+	assert.Equal(t, []string{"VIRTUAL_ENV"}, p.Image.Cleared)
+	assert.Equal(t, UVPythonDir, env[UVPythonDirVar], "replaced, not cleared (spec 004 FR-020)")
 	for _, name := range p.Image.Cleared {
 		v, ok := env[name]
 		assert.True(t, ok, name)
@@ -1312,7 +1313,7 @@ func TestBuildClearsBaseEnvUnderOvermount(t *testing.T) {
 	assert.NotContains(t, notices, "HOME=/sandbox")
 
 	script := SessionEnvScriptFor(p)
-	assert.Contains(t, script, "\tunset UV_PYTHON_INSTALL_DIR VIRTUAL_ENV\n")
+	assert.Contains(t, script, "\tunset VIRTUAL_ENV\n")
 	assert.NotContains(t, script, "export VIRTUAL_ENV")
 	assert.Contains(t, script, "export PYTHONPATH='/usr/lib/extra'")
 

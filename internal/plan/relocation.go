@@ -391,6 +391,8 @@ func checkOvermountGuard(p *Plan, overmount string, policyPaths []string) error 
 	for _, e := range RelocationEnv(p) {
 		guarded[e.Name] = true
 	}
+	// uv would run an interpreter from there (setUVPythonDir).
+	guarded[UVPythonDirVar] = true
 	for _, e := range p.Image.Env {
 		if e.Name == SessionPathMarker {
 			return fmt.Errorf("image env %s is reserved: the session environment script sets it once per session after it dropped the entries under the overmount home %s from the inherited PATH, and an image that carried it would skip that; remove it from the component or harness",
@@ -402,7 +404,7 @@ func checkOvermountGuard(p *Plan, overmount string, policyPaths []string) error 
 			continue
 		}
 		if UnderOvermount(overmount, path.Clean(e.Value)) {
-			return fmt.Errorf("image env %s=%s points under the overmount home %s, so a shell or tool would read its configuration from the mounted workspace; remove it from the component or harness",
+			return fmt.Errorf("image env %s=%s points under the overmount home %s, so a shell or tool would read its configuration or run code from the mounted workspace; remove it from the component or harness",
 				e.Name, safetext.Escape(e.Value), overmount)
 		}
 		if !shell.SafeAbsPath(e.Value) {

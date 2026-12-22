@@ -45,10 +45,14 @@ image:
   env:
     - name: GOPATH
       value: /opt/go
+    - name: UV_PYTHON_INSTALL_DIR
+      value: /opt/sandcast/uv/python
     - name: ZDOTDIR
       value: /opt/sandcast/zdotdir
   dirs:
     - path: /opt/go
+      owner: user
+    - path: /opt/sandcast/uv/python
       owner: user
 probe_delta:
   - component_key: ca-certificates
@@ -335,6 +339,7 @@ policy: |
     read_write:
       - /dev/null
       - /opt/go
+      - /opt/sandcast/uv
       - /tmp
   landlock:
     compatibility: best_effort

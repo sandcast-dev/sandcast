@@ -509,6 +509,10 @@ func Build(in Inputs) (*Plan, error) {
 	for _, d := range hiddenPath {
 		deltaNotices = append(deltaNotices, Notice(NoticeWorkspacePath, NoticeSubjectImage, hiddenPathReason(d, overmount)))
 	}
+	ownUVDir, uvNotice := setUVPythonDir(&p.Image, p.ImageFacts.Env, overmount)
+	if uvNotice != "" {
+		deltaNotices = append(deltaNotices, uvNotice)
+	}
 	// The same holds for the other base image variables that name a path
 	// there, such as VIRTUAL_ENV=/sandbox/.venv: a tool reading one would
 	// use the mounted workspace without activation (#18).
@@ -543,6 +547,9 @@ func Build(in Inputs) (*Plan, error) {
 	// Nothing the plan bakes or declares may land under the overmount home,
 	// and no startup-file variable may point there (SC-004).
 	policyRO, policyRW := policyPaths(installed, in.Harnesses, fragmentDirs, len(miseTools) > 0)
+	if ownUVDir {
+		policyRW = append(policyRW, UVDir)
+	}
 	if err := checkOvermountGuard(p, overmount, append(slices.Clone(policyRO), policyRW...)); err != nil {
 		return nil, err
 	}
@@ -644,7 +651,7 @@ var uriScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
 // ENV instruction carries the result. A variable keeps its entries outside
 // the home in their order; a variable left without any is set to the empty
 // value (an image cannot unset an inherited variable; uv treats an empty
-// VIRTUAL_ENV and UV_PYTHON_INSTALL_DIR as unset) and recorded in
+// VIRTUAL_ENV as unset) and recorded in
 // setup.Cleared, which the session script unsets. A variable that a
 // component, harness or relocation sets, or that MiseEnv sets, keeps that
 // value. A loaderPathEnv variable also drops its empty and relative
@@ -915,6 +922,12 @@ func mergeHarnessNeeds(setup *ImageSetup, harnesses []Harness) {
 	for _, k := range slices.Sorted(maps.Keys(dirs)) {
 		setup.Dirs = append(setup.Dirs, Dir{Path: k, Owner: dirs[k]})
 	}
+}
+
+// sortedDirs sorts dirs by path and drops a second entry for one path.
+func sortedDirs(dirs []Dir) []Dir {
+	slices.SortStableFunc(dirs, func(a, b Dir) int { return strings.Compare(a.Path, b.Path) })
+	return slices.CompactFunc(dirs, func(a, b Dir) bool { return a.Path == b.Path })
 }
 
 // envMap indexes environment variables by name.
