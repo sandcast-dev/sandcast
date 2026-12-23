@@ -35,9 +35,11 @@
 // sandcast:internal/registry/registry.go:150-170
 // sandcast:internal/probe/cache.go:15-50,107-128,161-174
 // sandcast:internal/probe/probe.go:56-122,207-222
-// sandcast:internal/component/remote.go:23-35,75-215
+// sandcast:internal/component/remote.go:23-35,75-226
+// sandcast:internal/component/tiers.go:32-79
+// sandcast:internal/cli/version.go:20-50
 // sandcast:internal/mise/lockcmd.go:83-111,182-215,449-525
-// sandcast:internal/engine/exec.go:33-49
+// sandcast:internal/engine/exec.go:33-49,356-385
 // sandcast:internal/engine/engine.go:106-111
 // sandcast:internal/engine/detect.go:36-65
 // sandcast:internal/gateway/openshell.go:32-52,154-165,182-237
@@ -210,10 +212,10 @@ You do not need to delete the file.
 == Configuration directory
 
 The directory contains one file, which you write yourself: `base-images.yaml`, with xref:platform/base-images.adoc[your own base images].
-sandcast uses the first of these directories whose variable is set:
+sandcast uses the first of these directories that applies:
 
-. `$SANDCAST_CONFIG_DIR`
-. `$XDG_CONFIG_HOME/sandcast`
+. `$SANDCAST_CONFIG_DIR`, if the variable is set
+. `$XDG_CONFIG_HOME/sandcast`, if the variable is set
 . `~/.config/sandcast`, on Linux and macOS
 
 [#cache-directory]
@@ -250,12 +252,15 @@ You can delete each part of it:
 
 |`components/<tag>/`
 |Component definitions from `components refresh`, and `rejected.txt` with the files that it refused
-.2+|Definitions that come only from the registry are missing until the next `components refresh`.
+|If this tag is in use, its definitions are missing until the next refresh.
+A shipped definition with the same key applies instead.
 .2+|None.
-`components refresh` replaces the directory of its tag.
+`components refresh` replaces the directory of its tag and writes `current` again.
 
 |`components/current`
 |The tag of the last refresh, which the other commands use
+|sandcast uses its built-in tag again, which `sandcast version` shows as `component registry`.
+If the cache has no directory for that tag, no definitions from a registry apply.
 |===
 
 * The number in `facts-v4` and `checks-v4` is the version of the cache format.
@@ -307,8 +312,8 @@ xref:developer/update-tools.adoc[Update tools and rebuild] explains when to skip
 |`skills install`
 |The skills; with `--scope project`, they are in `.claude/skills/` in the project
 
-|Directories `sandcast-lock-*`, `sandcast-export-*`, and `sandcast-import-*` in `$TMPDIR`, or in `/tmp` if the variable is not set
-|`lock`, `profiles export`, `profiles import`
+|Directories `sandcast-lock-*`, `sandcast-export-*`, and `sandcast-import-*`, and files `sandcast-digest-*`, in `$TMPDIR`, or in `/tmp` if the variable is not set
+|`lock`, `profiles export`, `profiles import`, and `build` for a push with podman
 |Working files, which the command deletes at its end
 |===
 
@@ -321,6 +326,7 @@ xref:developer/update-tools.adoc[Update tools and rebuild] explains when to skip
 
 |`<image>:<tag>`
 |After both passes of a build, also if a check of `--verify` fails.
+If the credential scan at the end finds something, sandcast removes the image again.
 The tag is `latest` if the manifest has none.
 
 |`<image>:sandcast-debug`
@@ -332,7 +338,8 @@ The next successful build of the same image removes it, see xref:developer/fix-b
 
 |`<image>:sandcast-stage-<suffix>`
 |During a build.
-If it cannot be removed at the end, `build.log` contains a warning.
+If it is still there after a successful build, because podman or docker could not remove or rename it, `build.log` contains a warning.
+A failed build can also leave it, without a warning in the log.
 |===
 
 [#environment-variables]
@@ -362,10 +369,11 @@ Takes precedence over `XDG_CONFIG_HOME`.
 |The address of the component registry, instead of the built-in one.
 
 |`OPENSHELL_GATEWAY`
-|`build` for the target `openshell`, `profiles import`
+|`build` for the target `openshell`, if `openshell` is on the `PATH`; `profiles import`
 |The name of the gateway that sandcast checks if the image name starts with `localhost/`.
 It warns if this gateway is remote.
 `--gateway` of `profiles import` takes precedence.
+Without a name or an address, sandcast checks the active gateway.
 
 |`OPENSHELL_GATEWAY_ENDPOINT`
 |The same
@@ -389,7 +397,7 @@ Must be an absolute path.
 |Where sandcast finds `podman`, `docker`, `mise`, `openshell`, `git`, and `claude`, and the tools that `components match` detects on your machine.
 
 |`TMPDIR`
-|`lock`, `profiles export`, `profiles import`
+|`lock`, `profiles export`, `profiles import`, and `build` for a push with podman
 |The directory for working files.
 
 |`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`
@@ -397,7 +405,7 @@ Must be an absolute path.
 |The proxy for the download.
 |===
 
-An empty `SANDCAST_*`, `XDG_*`, or `OPENSHELL_*` variable counts as not set.
+When sandcast itself reads a `SANDCAST_*`, `XDG_*`, or `OPENSHELL_*` variable, an empty value counts as not set.
 
 [#variables-mise]
 === Passed on to mise
