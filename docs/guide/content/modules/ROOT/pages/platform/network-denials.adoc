@@ -1,5 +1,450 @@
 = Fix import errors and network denials
-:guide-no-sources:
 
-// STUB
-This page will cover import and provider messages, denied connections, the logs, and the effective policy.
+// Sources:
+// sandcast:internal/profile/lint.go:42-68,94-116,205-215,374-389,438-451,645-662
+// sandcast:internal/profile/hostrules.go:22-30,83-88
+// sandcast:internal/profile/load.go:69-95
+// sandcast:internal/profile/tiers.go:77-114
+// sandcast:internal/pipeline/pipeline.go:287-290
+// sandcast:internal/cli/profiles.go:73-103
+// sandcast:internal/build/build.go:188-201
+// sandcast:internal/gateway/openshell.go:28-31,77-93,109-133
+// sandcast:internal/cli/profiles.go:203-216,236-240,254-272
+// sandcast:internal/build/build.go:55,336-344
+// sandcast:internal/pipeline/profiles.go:276-287,424-445
+// sandcast:internal/cli/build.go:176-180,230-233
+// sandcast:internal/profile/adapt.go:99-105
+// sandcast:internal/policy/policy.go:148-158,237-239
+// sandcast:profiles/upstream/v0.1.13/claude-code.yaml:26-55
+// sandcast:profiles/upstream/v0.1.13/github.yaml:22-61
+// openshell:crates/openshell-cli/src/main.rs:98-150,516-526,586-611,1768-1797,2011-2045,2364-2390
+// openshell:crates/openshell-cli/src/run.rs:2062-2073,6890-6993,7284-7382,7388-7419
+// openshell:crates/openshell-cli/src/commands/provider.rs:87-130,302-312,446-454,837-854,917-921
+// openshell:crates/openshell-cli/src/commands/common.rs:1073-1083
+// openshell:crates/openshell-server/src/auth/workspace_authz.rs:150-194,242-259
+// openshell:crates/openshell-server/src/grpc/provider.rs:2886-2909,4089-4110,4304-4316
+// openshell:crates/openshell-server/src/grpc/workspace.rs:125-144
+// openshell:crates/openshell-server/src/grpc/sandbox.rs:200-237,659-667
+// openshell:crates/openshell-server/src/grpc/validation.rs:1192-1206,1293-1296
+// openshell:crates/openshell-policy/src/compose.rs:22-41
+// openshell:crates/openshell-sandbox/src/process.rs:133-162
+// openshell:crates/openshell-sandbox/src/network_broker.rs:1341-1349
+// openshell:crates/openshell-supervisor-network/data/sandbox-policy.rego:37-70,144-172
+// openshell:crates/openshell-supervisor-network/src/proxy.rs:831-869,1165-1207,3170-3207
+// openshell:crates/openshell-supervisor-network/src/l7/rest.rs:3881-3944
+// openshell:crates/openshell-supervisor-network/src/l7/relay.rs:705-724
+// openshell:crates/openshell-supervisor-process/src/log_push.rs:94-150,363-395
+// openshell:crates/openshell-tui/src/lib.rs:1393-1411
+// openshell:tests/suites/conformance/src/policy_enforcement.rs:103-126
+// openshell:docs/observability/overview.mdx:93-101
+// openshell:docs/observability/logs.mdx:11-19
+// openshell:docs/observability/ocsf-events.mdx:395
+// openshell:docs/how-it-works/policies/manage-policies.mdx:44-53,63-84,99-121,204-210,332-353,357-377
+// openshell:docs/how-it-works/policies/network-rules.mdx:57-90,143-153,170-177
+// openshell:docs/how-it-works/policies/default-policy.mdx:15-39
+// openshell:docs/how-it-works/providers/overview.mdx:276-293
+// openshell:docs/how-it-works/providers/profiles.mdx:204-214,1216-1218,1344-1362
+
+Find the message or the symptom that you see, and go from there to the cause and the fix.
+The first three sections cover messages from the lint, from the import, and from creating providers and sandboxes.
+The rest is about programs in a running sandbox that cannot connect.
+
+[NOTE]
+====
+Only the lint messages come from a run of sandcast.
+Nothing on this page was tested against a gateway: the other commands, messages, and log lines were checked against the source code and documentation of sandcast and OpenShell.
+====
+
+The examples use a sandbox, a project, and a workspace that are all called `greeter`.
+xref:network-access.adoc[OpenShell and network access] explains profiles, providers, and policies.
+
+== Messages from the lint
+
+`sandcast profiles lint` prints one line for each problem, with the file, the profile, the field, and the message.
+The build applies the same rules to the profiles that it uses.
+It stops with `provider profile lint failed with <number> error(s):`, but only after it has built most of the image, so lint a new profile first:
+
+[source,bash]
+----
+sandcast profiles lint .sandcast/profiles/tickets.yaml
+----
+// expect: exit 0 and contains "0 diagnostic(s)"
+
+The example is the profile `tickets` from xref:platform/profiles.adoc[Manage provider profiles].
+
+[cols="3,3"]
+|===
+|Message |Fix
+
+|`credentialed endpoint 'tickets.example.com:443' uses L4-only; ...`
+|In a profile with credentials, add `protocol: rest`, `access`, and `enforcement: enforce` to each endpoint.
+
+|`protocol requires rules or access to define allowed traffic`
+|Add `access: read-only`, `read-write`, or `full`, or write `rules`.
+
+|`rules and access are mutually exclusive`
+|Keep one of the two.
+
+|`header_name is required for bearer auth`
+|Add `header_name: authorization` to the credential.
+
+|`provider profile id must be lowercase kebab-case ...`
+|Use lowercase letters, digits, and single hyphens.
+
+|`unsupported provider profile category: <category>`
+|Use `other`, `inference`, `agent`, `source_control`, `messaging`, `data`, or `knowledge`.
+
+|`endpoint host "https://tickets.example.com" is not a valid DNS name, ...`
+|Write the host without `https://` and without a path.
+
+|`invalid endpoint 'tickets.example.com:0'`
+|Add the `port`.
+
+|`port 6443 (Kubernetes API server) is a blocked control-plane port; ...`
+|OpenShell blocks this port, and no profile can open it.
+
+|`[16:5] unknown field "methods"`
+|Go to line 16, column 5.
+Correct the spelling or the indentation, or remove the field.
+
+|`[11:12] could not find alias ".example.com"`
+|Put a host with a wildcard in quotes: `"*.example.com"`.
+|===
+
+The last two are errors in reading the file.
+They stop `sandcast plan` and `sandcast build` before anything is built, even if no component uses the profile.
+
+== Messages from the import
+
+`sandcast profiles import` runs the `openshell` CLI.
+If that fails, sandcast prints the `openshell` command, followed by the error message of the CLI.
+
+[cols="3,2,3"]
+|===
+|Message |Cause |Fix
+
+|`no adapted profile set at <directory>; run "sandcast build" first`
+|This checkout has no build results.
+|Run `sandcast build`, or read the profiles from the image with `sandcast profiles export --image <image>`.
+
+|`openshell CLI not found (...)`
+|The CLI is not on your `PATH` or does not start.
+|Install it, see xref:platform/gateway.adoc[Prepare the gateway and deliver images].
+
+|`openshell CLI version mismatch: found <version>, ...`
+|The first two numbers of the CLI version differ from the release that sandcast expects.
+|Install a release that fits, which the rest of the message names.
+
+|`No active gateway.`
+|You have not selected a gateway.
+|Run `openshell gateway select <name>`, or register one first with `openshell gateway add <endpoint>`.
+
+|`Unknown gateway '<name>'.`
+|The name is not registered on this machine.
+|Look up the name with `openshell gateway list`.
+
+|`workspace '<name>' not found`
+|The workspace does not exist on this gateway.
+|Check the spelling and the gateway, or xref:platform/gateway.adoc[create the workspace].
+
+|`not a member of workspace '<name>'; ...` or `workspace role 'admin' required in workspace '<name>'; ...`
+|You lack the Workspace Admin role, which the import needs.
+|Send the message to a Platform Admin.
+It contains the command that adds you, but the first form suggests `--role user`, and you need `--role admin`.
+
+|`platform admin role required for cross-workspace operations`
+|`--scope platform` needs the Platform Admin role.
+|Import into a workspace, without `--scope platform`.
+
+|`exists: <id> (left unchanged)`
+|The gateway already has a profile with this id.
+|Choose between `--update` and `--suffix`, see xref:platform/profiles.adoc[Manage provider profiles].
+
+|`custom provider profile '<id>' does not exist`
+|You used `--update`, but the existing profile belongs to the whole gateway and not to the workspace.
+|Follow the instructions for this case in xref:platform/profiles.adoc[Manage provider profiles].
+
+|`another sandcast build is running for target <target> in <directory>; wait for it to finish`
+|Another sandcast process uses the build directory.
+|Wait, then repeat the import.
+|===
+
+== Messages from providers and sandbox creation
+
+If you forget `--workspace`, the CLI uses `OPENSHELL_WORKSPACE` or the workspace `default`.
+This is a common reason for the first two messages.
+
+[cols="3,2,3"]
+|===
+|Message |Cause |Fix
+
+|`provider profile '<id>' not found; import a matching profile before using this provider type`
+|The profile is not in this workspace, or it has a suffix.
+|Look up the id with `openshell profile list --workspace greeter`, and import the profile if it is missing.
+
+|`provider '<name>' not found and no provider profile named '<name>' is available. ...`
+|`openshell sandbox create` finds no provider with this name in the workspace.
+|Compare the name with `openshell provider list --workspace greeter`.
+
+|`no credentials resolved for provider type '<id>'. ...`
+|The profile requires a credential.
+|Add `--credential <VARIABLE>`, as shown in xref:developer/run-sandbox.adoc[Start a sandbox].
+
+|`--credential <VARIABLE> requires local env var '<VARIABLE>' to be set to a non-empty value`
+|The variable is empty or not exported in this shell.
+|Export it and repeat the command.
+
+|`provider credentials are not declared by profile '<id>': <VARIABLE>`
+|The profile expects a variable with another name.
+|Use a name from `env_vars` in the profile.
+`openshell profile export <id> --workspace greeter` shows it.
+|===
+
+== What a denied connection looks like
+
+The program in the sandbox can fail in three ways:
+
+A permission error when it connects::
+No rule allows this program to reach this server.
+The program gets the error `EACCES`, which many tools print as `permission denied`.
+The cause is the network policy and not a file permission.
+
+HTTP 403 with `"error":"policy_denied"`::
+Usually a rule allows the connection, but not this request.
+For example, the shipped `github` profile allows `git clone` but not `git push`, and it allows only reading from the GitHub API.
+A program that sends its traffic to an explicit HTTP proxy gets this error for a denied connection too.
+If the response has the field `method`, see <<blocked-request>>.
+
+HTTP 403 with `"error":"credential_endpoint_mismatch"`::
+A rule allows the request, but the profile of the provider does not list this server for the credential in the request.
+See <<wrong-credential-server>>.
+
+Any other error, such as HTTP 401 or a 403 without these texts, probably comes from the server.
+If the tools in the sandbox do not start at all, see <<replaced-policy>>.
+
+== Find the cause
+
+Run these commands on your machine, not in the sandbox.
+
+. Check which providers are attached to the sandbox.
++
+Check: there is a provider for each service that the program needs.
++
+[source,bash]
+----
+openshell sandbox provider list greeter --workspace greeter
+----
+// expect: contains "greeter-go"
++
+If the output is `No providers attached to sandbox greeter.`, continue with <<no-provider>>.
+The error `sandbox not found` means that this workspace has no such sandbox or that you are not a member.
+In the first case, continue with <<wrong-workspace>>.
+
+. Look at the effective policy, which contains the rules from the providers.
++
+Check: `Source` is `sandbox`, and `network_policies` has a rule for each provider.
++
+[source,bash]
+----
+openshell policy get greeter --workspace greeter --full
+----
+// expect: matches /Source:\s+sandbox/ and contains "_provider_greeter_go"
++
+The rule from the provider `greeter-go` is called `_provider_greeter_go`.
+It lists the servers under `endpoints` and the programs under `binaries`.
+If `Source` is `global`, continue with <<global-policy>>.
+
+. Repeat the action that failed in the sandbox, and then read the log.
++
+Check: there is a line with `DENIED` for your attempt.
++
+[source,bash]
+----
+openshell logs greeter --workspace greeter --since 10m --source sandbox
+----
+// expect: contains "DENIED"
++
+[WARNING]
+====
+Do not add `--level warn`.
+OpenShell logs its policy decisions at the level `INFO`, so this filter hides the lines with `DENIED`.
+====
++
+The command shows up to 200 lines.
+For a busy sandbox, add `-n 2000`.
+
+. Read the program and the server from the `DENIED` line.
+This example is from the OpenShell documentation:
++
+----
+[1791996125.789] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/curl(2187) -> github.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+----
++
+Here `/usr/bin/curl` with the process id 2187 tried to reach `github.com` on port 443.
+`NET:OPEN` stands for a denied connection.
+A denied request starts with `HTTP:` and shows the method and the URL instead of the program.
+
+. For a denied connection, look for the exact reason.
+It is in the `DENIED` line itself, or in a line with `Denied staged transparent connection` next to it:
++
+[cols="3,3"]
+|===
+|Reason |Meaning
+
+|`network connections not allowed by policy`
+|The policy has no network rule at all.
+See <<no-provider>>.
+
+|`endpoint <host>:<port> is not allowed by any policy`
+|No rule lists this server.
+See <<new-destination>>.
+
+|`binary '<path>' not allowed in policy '<rule>' ...`
+|The rule lists the server but not this program.
+See <<old-paths>> and <<unlisted-program>>.
+|===
+
+== Fix the cause
+
+[#no-provider]
+=== No provider is attached
+
+The command that `sandcast build` prints at the end creates a sandbox without a provider.
+Importing the profiles does not change that.
+
+Create the provider if it does not exist yet, as shown in xref:developer/run-sandbox.adoc[Start a sandbox], and attach it to the running sandbox:
+
+[source,bash]
+----
+openshell sandbox provider attach greeter greeter-go --workspace greeter --wait
+----
+// expect: exit 0
+
+If the provider has a credential, start the program again, because only new processes get it.
+
+[#wrong-workspace]
+=== The sandbox is in another workspace
+
+A sandbox can use only the providers of its own workspace.
+The command that `sandcast build` prints names no workspace, so its sandbox is often in `default`:
+
+[source,bash]
+----
+openshell sandbox list --workspace default
+----
+
+Create the sandbox again with `--workspace greeter`.
+Before you delete the old one, download the files that you want to keep.
+
+[#old-paths]
+=== The profile has the paths of another image
+
+The path in the log and the path in the rule differ only in the version, for example `/opt/mise/installs/claude/<version>/claude`.
+This happens after a new build if the profiles on the gateway or the sandbox are still the old ones.
+
+* If the sandbox uses the current image, replace the profiles on the gateway.
+This also changes the access of other running sandboxes with these profiles:
++
+[source,bash]
+----
+sandcast profiles import --workspace greeter --update
+----
+// expect: exit 0 and contains "updated:"
+
+* If the sandbox still uses an older image, create it again from the current one.
+xref:developer/run-sandbox.adoc[Start a sandbox] describes the steps after a new build.
+
+[#unlisted-program]
+=== The program is not listed in the profile
+
+The log shows the real path of the executable that opened the connection.
+For a script this is the interpreter, such as `/usr/bin/python3.12`.
+
+Decide first whether this program should have the access.
+If so, refer to the profile from the component of the tool, or add the path to `image.runtime_globs` in the component that already uses the profile.
+Then build the image, import the profiles with `--update`, and create the sandbox again.
+xref:platform/profiles.adoc[Manage provider profiles] shows both changes.
+
+[#blocked-request]
+=== The rule does not allow the request
+
+For `policy_denied` on a request, the fields `method`, `path`, and `host` of the response show what was blocked.
+To allow it, copy the shipped profile to `.sandcast/profiles/`, keep its id, and extend `access` or `rules` of the endpoint.
+Your copy then replaces the shipped profile, see xref:platform/profiles.adoc[Manage provider profiles].
+
+[#wrong-credential-server]
+=== The credential does not belong to the server
+
+With `credential_endpoint_mismatch`, a wider network rule does not help.
+Check first whether the tool is configured for the right server.
+If the server should get this credential, add it under `endpoints` in a project copy of the provider profile.
+
+[#global-policy]
+=== A global policy is active
+
+A global policy replaces the policy of every sandbox, and providers add no rules to it.
+Your profiles and providers therefore give no network access.
+Ask a Platform Admin to add the access to the global policy or to delete that policy.
+
+[#replaced-policy]
+=== Another policy replaced the one in the image
+
+In this case the tools often do not start at all, or the shell configuration is missing, because the policy does not give access to `/opt/mise` and `/opt/sandcast`.
+The network rules from the providers are still there.
+
+Check: the base policy contains the directories under `/opt`.
+
+[source,bash]
+----
+openshell policy get greeter --workspace greeter --base
+----
+// expect: contains "/opt/mise"
+
+If they are missing, the sandbox was probably created with `--policy`, with the variable `OPENSHELL_SANDBOX_POLICY`, or in `openshell term`.
+File rules cannot be added to a running sandbox, so create a new one with the `openshell` CLI and without `--policy`.
+Remove the variable first:
+
+[source,bash]
+----
+unset OPENSHELL_SANDBOX_POLICY
+----
+
+If you need a policy of your own, start from `.sandcast/build/openshell/policy.yaml`.
+
+[#new-destination]
+== Allow a new destination
+
+If no rule lists the server, check whether one of the shipped profiles covers it and only its provider is missing.
+Otherwise there are two ways:
+
+* Write a project profile if everybody who uses the image needs the server, or if it needs a credential.
+xref:platform/profiles.adoc[Manage provider profiles] has an example.
+* Add a rule to the policy of one sandbox, for example for a test.
+OpenShell describes this in link:{openshell-blob}/docs/how-it-works/policies/manage-policies.mdx#add-or-remove-network-access[Add or Remove Network Access].
+A new sandbox does not have this rule.
+
+A rule also applies to everything that the listed program starts, so a wider rule for Claude Code covers every command that it runs.
+
+== Ask the platform team
+
+If you cannot find the cause, send the platform team this information:
+
+* What you did in the sandbox, when, and the complete error message
+* The names of the gateway, the workspace, and the sandbox
+* The `DENIED` line from the log, and the line with the reason
+* The output of these commands:
++
+[source,bash]
+----
+sandcast version
+openshell --version
+openshell sandbox provider list greeter --workspace greeter
+openshell policy get greeter --workspace greeter --full
+----
+* The file `.sandcast/build/openshell/profiles/index.yaml`, which names the image and the paths of its programs
+
+[IMPORTANT]
+====
+Before you send it, remove private data such as internal host names, user names, and URLs with project names.
+Never include the values of credentials or a list of your environment variables.
+====
