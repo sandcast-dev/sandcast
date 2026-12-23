@@ -40,7 +40,7 @@ Its gateway creates the sandboxes, stores the credentials, and hands each sandbo
 sandcast is the command-line program that your developers run in their projects.
 It builds a sandbox image with the tools of the project and writes the _provider profiles_ that its definitions of these tools name.
 A profile names servers and the programs that can connect to them.
-If a tool needs the network and its definition names no profile, as for OpenCode, somebody writes one.
+If a tool needs the network and its definition names no profile, as for OpenCode, somebody adds a fitting one to the definition.
 
 OpenShell recognizes a program by the real path of its executable.
 With hand-written profiles, somebody has to look up these paths in every image.
