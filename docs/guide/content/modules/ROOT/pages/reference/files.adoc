@@ -1,5 +1,511 @@
 = Files, cache and variables
-:guide-no-sources:
 
-// STUB
-This page will describe the `.sandcast` directory, the build outputs, the cache, the configuration directory and the environment variables.
+// Sources:
+// sandcast:internal/fsutil/layout.go:11-32,57-95,97-125,137-164,203-226,228-279
+// sandcast:internal/cli/init.go:66-77,110-121
+// sandcast:internal/cli/plan.go:33-43,69-73
+// sandcast:internal/cli/fragments.go:32-87,96-185,187-212
+// sandcast:internal/cli/manifest.go:105-161
+// sandcast:internal/cli/lock.go:32-90
+// sandcast:internal/cli/verify.go:42-87
+// sandcast:internal/cli/profiles.go:30-65,103-109,183-250
+// sandcast:internal/cli/components.go:122-160
+// sandcast:internal/cli/capture.go:18-70
+// sandcast:internal/cli/harness.go:20-50
+// sandcast:internal/cli/env.go:20-60
+// sandcast:internal/cli/baseimages.go:23-35
+// sandcast:internal/cli/build.go:248-264
+// sandcast:internal/cli/root.go:60-82,224-260
+// sandcast:internal/pipeline/pipeline.go:64-135,266-280,358-398,400-470
+// sandcast:internal/pipeline/build.go:37-114,116-156
+// sandcast:internal/pipeline/probe.go:95-110
+// sandcast:internal/pipeline/profiles.go:103-168,250-300,350-399,423-445
+// sandcast:internal/plan/encode.go:20-32,39-48,338-374
+// sandcast:internal/build/build.go:27-42,101-287,297-345,425-481,486-545
+// sandcast:internal/build/assemble.go:99-150
+// sandcast:internal/build/sections.go:16-35
+// sandcast:internal/build/fragments.go:20-27,179-200
+// sandcast:internal/build/promote.go:38-140
+// sandcast:internal/build/learnings.go:24-104
+// sandcast:internal/verify/verify.go:27-28
+// sandcast:internal/manifest/manifest.go:33-34,122-144,433-467
+// sandcast:internal/manifest/dotfiles.go:14-51
+// sandcast:internal/capture/dotfiles.go:20-49
+// sandcast:internal/capture/match.go:88-140,155-175
+// sandcast:internal/registry/registry.go:150-170
+// sandcast:internal/probe/cache.go:15-50,107-128,161-174
+// sandcast:internal/probe/probe.go:56-122,207-222
+// sandcast:internal/component/remote.go:23-35,75-215
+// sandcast:internal/mise/lockcmd.go:83-111,182-215,449-525
+// sandcast:internal/engine/exec.go:33-49
+// sandcast:internal/engine/engine.go:106-111
+// sandcast:internal/engine/detect.go:36-65
+// sandcast:internal/gateway/openshell.go:32-52,154-165,182-237
+// sandcast:internal/harness/git.go:36-59
+// sandcast:internal/harness/claudecode/discover.go:21-29,94-115,298-315
+// sandcast:internal/harness/claudecode/scaffold.go:208-235,262-285,343-388
+// sandcast:internal/harness/claudecode/skills.go:12-37
+// sandcast:internal/harness/claudecode/component.go:29-39
+// sandcast:internal/skills/check.go:42-75
+// sandcast:internal/shell/hooks.go:72-89,319-333
+// sandcast:internal/plan/plan.go:159-161
+// sandcast:internal/redact/redact.go:67
+// sandcast:skills/build/SKILL.md:23,100
+// mise:docs/dev-tools/github-tokens.md:31-51
+// mise:docs/dev-tools/backends/gitlab.md:44-50
+// mise:docs/directories.md:11-16
+// mise:settings.toml:870-880,1486-1500,1513-1522,1678-1683,2366-2379
+// openshell:crates/openshell-cli/src/main.rs:85-150,485-527
+// openshell:crates/openshell-core/src/paths.rs:27-45
+// url:https://pkg.go.dev/os#UserCacheDir
+// url:https://pkg.go.dev/os#TempDir
+// url:https://pkg.go.dev/net/http#DefaultTransport
+// url:https://docs.podman.io/en/latest/markdown/podman.1.html
+// url:https://docs.docker.com/reference/cli/docker/
+
+This page lists the files and directories that sandcast reads and writes, and the environment variables that have an effect on it.
+
+[#sandcast-directory]
+== Project directory `.sandcast`
+
+`sandcast init` creates `.sandcast/` in the current directory.
+The other commands use the nearest `.sandcast/` in the current directory or above it.
+With `--project <dir>`, sandcast uses `<dir>` and does not search.
+
+[cols="3,5,4,2"]
+|===
+|Path |Content |Written by |Commit
+
+|`.sandcast/manifest.yaml`
+|The xref:reference/manifest.adoc[manifest]
+|You, `/sandcast-capture`, `init`, `manifest set-shell`, and `promote` if the entry has `bins`
+|Yes
+
+|`.sandcast/mise.lock`
+|The lockfile with the exact versions of the tools from mise
+|`lock`
+|Yes
+
+|`.sandcast/.gitignore`
+|The line `build/`, and lines that you add
+|`init`, `plan`, `build`
+|Yes
+
+|`.sandcast/components/`
+|Your own xref:reference/components.adoc[component definitions]
+|You
+|Yes
+
+|`.sandcast/fragments/`
+|Install fragments, `<key>.containerfile`
+|`fragments write`, also when `/sandcast-build` calls it; `promote` marks a fragment as superseded
+|Yes
+
+|`.sandcast/recipes/`
+|Recipes, `<key>.yaml`
+|`promote`
+|Yes
+
+|`.sandcast/learnings.yaml`
+|Failed builds and the changes made for them
+|`learnings add`, also when `/sandcast-build` calls it
+|Yes
+
+|`.sandcast/profiles/`
+|Your own xref:platform/profiles.adoc[provider profiles]
+|You
+|Yes
+
+|`.sandcast/build/`
+|The outputs for each target, see <<build-directory>>
+|`plan`, `build`, `verify`, `profiles export`, `profiles import`
+|No
+|===
+
+Most projects have only some of these files.
+Commit also the files outside `.sandcast/` that the manifest names, such as copied skills and dotfiles.
+
+[#build-directory]
+== Build directory
+
+Each target has its own directory, `.sandcast/build/openshell/` or `.sandcast/build/container/`.
+`plan --out <dir>` writes the files of the plan to another directory.
+
+[cols="3,6,4"]
+|===
+|Path |Content |Written by
+
+|`.lock`
+|An empty file that keeps a second command out, see <<build-lock>>
+|Each command that writes here
+
+|`plan.yaml`
+|The plan
+|`plan`, `build`
+
+|`mise/`
+|`mise.toml` and a copy of `mise.lock`, if the plan installs tools with mise
+|`plan`, `build`
+
+|`policy.yaml`
+|The OpenShell policy for the image, only for the target `openshell`
+|`plan`, `build`
+
+|`Containerfile`
+|The first pass of the build, which installs everything except the profiles
+|`build`
+
+|`Containerfile.final`
+|The second pass, which adds the profiles and the image labels
+|`build`
+
+|`shell/`
+|Your shell configuration as `sandcast.zsh` or `sandcast.sh`, and the session environment as `sandcast-env.sh`, if the image needs them
+|`build`
+
+|`dotfiles/`
+|The dotfiles for the image, if there are any
+|`build`
+
+|`harness/`
+|Copies of skills and of plugin marketplaces from local directories, if the manifest names any
+|`build`
+
+|`profiles/`
+|The adapted provider profiles and their list, `index.yaml`
+|`build`; `profiles export` and `profiles import` replace the whole directory
+
+|`allowed-domains.txt`
+|The hosts from the profiles, one per line, only for the target `container`.
+`allowed_domains_file` in the manifest changes the name.
+|`build`
+
+|`build.log`
+|The output of podman or docker from the last build, including the push
+|`build`
+
+|`verify.yaml`
+|The results of the checks
+|`verify`, `build --verify`
+|===
+
+* `profiles import` leaves `profiles/` as it is with `--dry-run`, after an error, and if there are conflicts.
+* `plan` replaces only its own files.
+The others stay as the last build left them.
+* You can delete `.sandcast/build/` while no sandcast command runs.
+Afterwards, `verify` needs a new plan or build.
+`profiles import`, and `profiles lint` without a path, need a new build or `profiles export`, which copies the profiles out of the image.
+
+[#build-lock]
+=== One command at a time
+
+`plan`, `build`, `verify`, `profiles export`, and `profiles import` without `--dry-run` lock the directory of their target.
+A second command for the same target does not wait.
+It fails with exit code 1 and a message that contains `another sandcast build is running for target openshell`, also if the first command is not a build.
+
+The file `.lock` stays after the command, but the lock ends with it.
+You do not need to delete the file.
+
+[#config-directory]
+== Configuration directory
+
+The directory contains one file, which you write yourself: `base-images.yaml`, with xref:platform/base-images.adoc[your own base images].
+sandcast uses the first of these directories whose variable is set:
+
+. `$SANDCAST_CONFIG_DIR`
+. `$XDG_CONFIG_HOME/sandcast`
+. `~/.config/sandcast`, on Linux and macOS
+
+[#cache-directory]
+== Cache directory
+
+[cols="1,3"]
+|===
+|System |Location
+
+|macOS
+|`~/Library/Caches/sandcast`
+
+|Linux
+|`$XDG_CACHE_HOME/sandcast`, or `~/.cache/sandcast` if the variable is not set
+
+|Both, with `SANDCAST_CACHE_DIR`
+|`$SANDCAST_CACHE_DIR`
+|===
+
+All projects of a user share the cache.
+You can delete each part of it:
+
+[cols="4,4,4,3"]
+|===
+|Path |Content |Cost of deleting it |Command that clears it
+
+|`probe/facts-v4/<digest>_<os>-<arch>.json`
+|What the probe found in a base image, for each digest and platform
+.2+|The next `probe`, `plan`, or `build` starts a container of the base image again.
+.2+|`plan --no-cache` or `probe --no-cache`, for one base image and platform
+
+|`probe/checks-v4/<digest>_<os>-<arch>/`
+|The result of the check of each component in this base image, except checks that ran into the time limit
+
+|`components/<tag>/`
+|Component definitions from `components refresh`, and `rejected.txt` with the files that it refused
+.2+|Definitions that come only from the registry are missing until the next `components refresh`.
+.2+|None.
+`components refresh` replaces the directory of its tag.
+
+|`components/current`
+|The tag of the last refresh, which the other commands use
+|===
+
+* The number in `facts-v4` and `checks-v4` is the version of the cache format.
+This version of sandcast does not read directories with another number, so you can delete them.
+* The base images and the layers of a build are in the storage of podman or docker, not in this cache.
+xref:developer/update-tools.adoc[Update tools and rebuild] explains when to skip which cache.
+
+[#outside-files]
+== Files outside these directories
+
+=== Files that sandcast reads
+
+[cols="4,3,5"]
+|===
+|Path |Command |Purpose
+
+|`~/.claude.json`, `~/.claude/settings.json`, `~/.claude/plugins/`, `~/.claude/skills/`, and `.mcp.json` and `.claude/skills/` in the project
+|`harness discover`
+|Finds the MCP servers, plugins, and skills of Claude Code
+
+|Directories below `~/.claude/skills/` and `~/.claude/plugins/`
+|`plan`, `build`
+|Copies a skill or plugin marketplace into the image, if the manifest names its directory
+
+|`~/.claude/skills/`, and `.claude/skills/` in the project
+|`skills check`, `skills install`
+|Finds the installed version of the sandcast skills
+
+|`~/.gitconfig`, `~/.config/git/config`, `~/.config/starship.toml`, `~/.tmux.conf`, `~/.inputrc`
+|`components match`
+|Proposes the files that exist as dotfiles
+
+|Dotfiles that the manifest names
+|`plan`, `build`
+|Copies them into the image; xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles] lists the accepted files
+
+|The files of the project, such as `go.mod`
+|`components match`
+|Proposes components and versions
+|===
+
+=== Files that sandcast writes
+
+[cols="4,3,5"]
+|===
+|Path |Command |Content
+
+|`~/.claude/skills/sandcast-capture/` and `~/.claude/skills/sandcast-build/`
+|`skills install`
+|The skills; with `--scope project`, they are in `.claude/skills/` in the project
+
+|Directories `sandcast-lock-*`, `sandcast-export-*`, and `sandcast-import-*` in `$TMPDIR`, or in `/tmp` if the variable is not set
+|`lock`, `profiles export`, `profiles import`
+|Working files, which the command deletes at its end
+|===
+
+[#images]
+=== Images in podman or docker
+
+[cols="4,8"]
+|===
+|Image |When it exists
+
+|`<image>:<tag>`
+|After both passes of a build, also if a check of `--verify` fails.
+The tag is `latest` if the manifest has none.
+
+|`<image>:sandcast-debug`
+|After a build that failed between the first pass and the end of the second.
+The next successful build of the same image removes it, see xref:developer/fix-builds.adoc[Fix a failed build].
+
+|`<image>:sandcast-stage`
+|After a successful `build --keep-stage`
+
+|`<image>:sandcast-stage-<suffix>`
+|During a build.
+If it cannot be removed at the end, `build.log` contains a warning.
+|===
+
+[#environment-variables]
+== Environment variables
+
+`$\{SANDCAST_SECRET_1}` in a manifest is a placeholder for a secret and not a variable of the `sandcast` command, see xref:developer/claude-code.adoc[Claude Code and secrets].
+
+[#variables-sandcast]
+=== Read by sandcast
+
+[cols="3,3,6"]
+|===
+|Variable |Command |Effect
+
+|`SANDCAST_CACHE_DIR`
+|All that use the cache
+|The <<cache-directory,cache directory>> itself, without `sandcast` at the end.
+Takes precedence over `XDG_CACHE_HOME`.
+
+|`SANDCAST_CONFIG_DIR`
+|`init`, `base-images list`, `probe`, `plan`, `build`
+|The <<config-directory,configuration directory>> itself, without `sandcast` at the end.
+Takes precedence over `XDG_CONFIG_HOME`.
+
+|`SANDCAST_COMPONENT_REGISTRY_URL`
+|`components refresh`
+|The address of the component registry, instead of the built-in one.
+
+|`OPENSHELL_GATEWAY`
+|`build` for the target `openshell`, `profiles import`
+|The name of the gateway that sandcast checks if the image name starts with `localhost/`.
+It warns if this gateway is remote.
+`--gateway` of `profiles import` takes precedence.
+
+|`OPENSHELL_GATEWAY_ENDPOINT`
+|The same
+|The address of the gateway for the same check, if neither `--gateway` nor `OPENSHELL_GATEWAY` is set.
+
+|`XDG_CONFIG_HOME`
+|The same as for `SANDCAST_CONFIG_DIR`
+|The parent of the configuration directory.
+
+|`XDG_CACHE_HOME`
+|All that use the cache, on Linux
+|The parent of the cache directory.
+Must be an absolute path.
+
+|`HOME`
+|All that use a path in the home directory
+|The home directory for `~/` in the manifest, for `~/.claude`, and for the default directories above.
+
+|`PATH`
+|All that start another program
+|Where sandcast finds `podman`, `docker`, `mise`, `openshell`, `git`, and `claude`, and the tools that `components match` detects on your machine.
+
+|`TMPDIR`
+|`lock`, `profiles export`, `profiles import`
+|The directory for working files.
+
+|`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`
+|`components refresh`
+|The proxy for the download.
+|===
+
+An empty `SANDCAST_*`, `XDG_*`, or `OPENSHELL_*` variable counts as not set.
+
+[#variables-mise]
+=== Passed on to mise
+
+`sandcast lock` runs the mise on your machine without your mise configuration.
+Of the variables that start with `MISE_`, it passes on only these:
+
+[cols="4,8"]
+|===
+|Variable |Effect in mise
+
+|`MISE_CACHE_DIR`
+|The cache directory of mise.
+Without it, `lock` uses the normal mise cache of your user.
+
+|`MISE_OFFLINE`
+|No HTTP requests.
+
+|`MISE_JOBS`
+|The number of jobs that run at the same time.
+
+|`MISE_HTTP_TIMEOUT`
+|The time limit for a connection and for each read.
+
+|`MISE_HTTP_RETRIES`
+|The number of retries after a temporary HTTP error.
+
+|`MISE_FETCH_REMOTE_VERSIONS_TIMEOUT`
+|The time limit for requests that look for new versions.
+
+|`+MISE_*_TOKEN+`, for example `MISE_GITHUB_TOKEN` or `MISE_GITLAB_TOKEN`
+|A token for downloads and API requests.
+|===
+
+mise also gets all variables that do not start with `MISE_`, such as proxy settings, `GITHUB_TOKEN`, and `GITLAB_TOKEN`.
+For github.com, it uses the first that is set: `MISE_GITHUB_TOKEN`, `GITHUB_API_TOKEN`, `GITHUB_TOKEN`.
+
+[#variables-inherited]
+=== Inherited by podman, docker and openshell
+
+These programs get the whole environment of `sandcast`.
+The following variables decide which engine or gateway they talk to:
+
+[cols="4,2,6"]
+|===
+|Variable |Program |Effect
+
+|`CONTAINER_CONNECTION`
+|podman
+|The name of a podman connection, for example to a remote host.
+
+|`CONTAINER_HOST`
+|podman
+|The address of a podman service.
+
+|`CONTAINER_SSHKEY`
+|podman
+|The SSH key for `CONTAINER_HOST`.
+
+|`DOCKER_CONTEXT`
+|docker
+|The name of a docker context.
+Takes precedence over `DOCKER_HOST`.
+
+|`DOCKER_HOST`
+|docker
+|The address of a docker daemon.
+
+|`OPENSHELL_GATEWAY_ENDPOINT`
+|openshell
+|The address of the gateway.
+Takes precedence over `--gateway` and `OPENSHELL_GATEWAY`.
+
+|`OPENSHELL_GATEWAY`
+|openshell
+|The name of the gateway.
+Without it, `openshell` uses the active gateway.
+
+|`OPENSHELL_GATEWAY_INSECURE`
+|openshell
+|Skips the check of the TLS certificate of the gateway.
+
+|`OPENSHELL_WORKSPACE`
+|openshell
+|The workspace for `profiles import` without `--workspace`.
+Without both, it is `default`.
+
+|`XDG_CONFIG_HOME`
+|openshell
+|The parent of the `openshell` configuration directory, which contains the registered gateways.
+|===
+
+* The image exists only where the engine stores it, so use the same connection for `build`, `verify`, and `profiles export`.
+xref:platform/other-architectures.adoc[Build for another architecture] shows a remote podman host.
+* The two gateway variables have the opposite order in the <<variables-sandcast,check by sandcast>>.
+If both are set and name different gateways, the import goes to the endpoint, and sandcast checks the other one, see xref:platform/gateway.adoc[Prepare the gateway and deliver images].
+
+[#variables-image]
+=== Read inside the image
+
+[cols="4,8"]
+|===
+|Variable |Effect
+
+|`SANDCAST_NO_SHELL_SWITCH`
+|If it is not empty, an interactive bash stays bash, although zsh is the configured shell.
+Set it in the sandbox, not for the build, see xref:reference/image.adoc[Image contents].
+|===
+
+`SANDCAST_SESSION`, `SANDCAST_SHELL_PID`, `SANDCAST_PATH_STRIPPED`, `SANDCAST_RC_LOADED`, and `SANDCAST_HOME` are internal markers of the shell startup files and not settings.
+xref:reference/image.adoc[Image contents] also lists the variables that the image sets for its tools.
