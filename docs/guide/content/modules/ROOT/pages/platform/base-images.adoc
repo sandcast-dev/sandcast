@@ -1,5 +1,285 @@
 = Provide a base image
-:guide-no-sources:
 
-// STUB
-This page will cover the shipped base images, what a base image must offer, and the user registry file.
+// Sources:
+// sandcast:base-images.yaml:11-36
+// sandcast:internal/registry/registry.go:36-87,105-129,148-210,212-260,291-317
+// sandcast:internal/fsutil/layout.go:150-164
+// sandcast:internal/pipeline/pipeline.go:66-81,171-193
+// sandcast:internal/pipeline/probe.go:41-52,100-122
+// sandcast:internal/cli/baseimages.go:9-53
+// sandcast:internal/cli/init.go:36-46,61-71,85
+// sandcast:internal/cli/plan.go:78-119
+// sandcast:internal/manifest/manifest.go:37-66,276-286,312-314
+// sandcast:skills/capture/SKILL.md:77-96
+// sandcast:internal/probe/probe.go:39-75,209-250,290-297
+// sandcast:internal/engine/exec.go:107-153
+// sandcast:internal/engine/engine.go:18-20
+// sandcast:internal/plan/user.go:10-66
+// sandcast:internal/plan/select.go:38-42,105-120
+// sandcast:internal/plan/delta.go:73-141,240-255
+// sandcast:internal/plan/plan.go:103-147,266-271,340-362,455-465,592-606,719-723,976-1004
+// sandcast:internal/plan/types.go:119-143,157-169
+// sandcast:internal/plan/validate.go:64-67
+// sandcast:internal/build/sections.go:44-65
+// sandcast:internal/build/assemble.go:84-91,161-173
+// sandcast:policy/default-v0.1.13.yaml:17-34
+// openshell:docs/how-it-works/sandboxes/runtimes.mdx:421
+
+Your organization has a hardened base image, and every project should build on it.
+sandcast accepts any image that meets a few requirements, and a project selects it with one line in its manifest.
+You do not have to add sandcast or the tools of the projects to the image, because sandcast installs what is missing.
+
+[NOTE]
+====
+The registry file, its merged list, and `sandcast init` on this page were run with the fictional image `registry.example.com/platform/sandbox-base`.
+The steps that pull the image (`sandcast probe`, `sandcast plan`, and `sandcast build`) were checked against the source code, not by a run.
+====
+
+== Check what the image must offer
+
+Shell:: `/bin/sh` must exist, because the probe runs its script with it.
+Platform:: sandcast builds for `linux/amd64` and `linux/arm64`, so the image must be available for the platforms that your projects use.
+Package manager:: sandcast installs system packages with `apt-get`, `dnf`, `yum`, or `apk`.
+An image without one of them must already contain every package that a project needs.
+For OpenShell images this includes `iproute2` and `nftables`, and for tools that mise installs also `curl` and the CA certificates.
+A missing package is otherwise `unresolvable` and needs a fragment.
+Digest:: sandcast identifies the image by its digest.
+With docker, an image that was built locally and never pushed has none, and sandcast stops with `image has no registry digest`.
+User:: sandcast keeps a non-root user as it is, even one that is only a numeric ID.
+If the image runs as root, sandcast can change the user (see the next section).
+
+=== Images that run as root
+
+The result depends on the target:
+
+* For an OpenShell image, sandcast creates the user `sandbox` with uid and gid 1000 and the home directory `/home/sandbox`.
+The image needs `useradd` and `groupadd`, or `adduser` and `addgroup`.
+* For a plain container image, sandcast keeps root.
+
+[WARNING]
+====
+If the image has no user `sandbox` but another account with uid 1000, sandcast deletes that account to free the uid, normally together with its home directory.
+Define the final user in your base image if you need to keep such an account.
+====
+
+=== Tools below /sandbox
+
+In an OpenShell image, sandcast does not use tools that the base image stores below `/sandbox`, because OpenShell mounts the sandbox directory there.
+A component that exists only at such a path counts as missing.
+sandcast installs it again in another place, or reports it as unresolved if it has no way to install it.
+It also removes `PATH` entries below `/sandbox` and clears variables that point there, such as `VIRTUAL_ENV`.
+`sandcast plan` prints a notice for each of these changes.
+
+Put shared tools below `/usr`, for example in `/usr/local/bin`.
+The policy in the image allows sandbox processes to read `/usr`, but it does not cover `/opt` in general.
+
+== Use the image in a project
+
+This way needs no setup on the machines of your developers or in CI.
+
+. Create the manifest with the full reference of your image:
++
+[source,bash]
+----
+sandcast init --base-image registry.example.com/platform/sandbox-base:1.4
+----
++
+In an existing manifest, change the field `base_image` instead:
++
+[source,yaml]
+----
+base_image: registry.example.com/platform/sandbox-base:1.4
+----
++
+Developers who use `/sandcast-capture` give the same reference when the skill asks for the base image.
+
+. Probe the image.
+sandcast pulls it with your container engine, so the engine needs access to your registry.
++
+Check: the output names the digest, and the package manager and the user are the ones you expect.
++
+[source,bash]
+----
+sandcast probe
+----
+// expect: contains "package manager"
+
+sandcast prints this notice for an image that is not in its registry of base images:
+
+----
+notice: base image "registry.example.com/platform/sandbox-base:1.4" is not in the registry; no registry notes apply
+----
+
+The notice means that sandcast has no description of the image, and you can ignore it.
+
+== Add the image to the registry of base images
+
+sandcast has a built-in list of base images, which it calls the base image registry.
+It is not a container registry.
+You can extend it with a file of your own if you want one of these things:
+
+* a short name for the image
+* your image as the default of `sandcast init`
+* a description that the capture skill shows to developers
+* a sandbox directory other than `/sandbox` (see `overmount_home` below)
+
+The file is in the configuration directory of sandcast, also on macOS.
+
+. Create the file `~/.config/sandcast/base-images.yaml`:
++
+[source,yaml]
+----
+schema_version: 1
+targets:
+  openshell:
+    - name: platform-base
+      ref: registry.example.com/platform/sandbox-base:1.4
+      default: true
+      notes: >-
+        Hardened Ubuntu 24.04 with user sandbox.
+        Maintained by the platform team.
+----
++
+`name` and `ref` are required.
+The target is `openshell` or `container`, and an image for both needs an entry under each.
+
+. List the merged registry.
++
+Check: your entry is the default for the target `openshell`, next to the four entries that sandcast ships.
++
+[source,bash]
+----
+sandcast base-images list
+----
+// expect: contains "platform-base"
++
+----
+TARGET     NAME                   DEFAULT  REFERENCE
+container  fedora-42              yes      registry.fedoraproject.org/fedora:42
+container  ubuntu-24.04                    docker.io/library/ubuntu:24.04
+openshell  platform-base          yes      registry.example.com/platform/sandbox-base:1.4
+openshell  nvidia-community-base           ghcr.io/nvidia/openshell-community/sandboxes/base:latest
+openshell  nvidia-ubuntu                   nvcr.io/nvidia/base/ubuntu:24.04
+----
+
+sandcast merges your file with the shipped entries separately for each target:
+
+* An entry with a new name is added.
+* An entry with the name of a shipped entry replaces it completely, including its notes.
+* If you mark an entry as default, the shipped default loses its mark.
+You can mark only one entry for each target.
+* If you replace the shipped default and mark no default yourself, your replacement is the default.
+
+A field that sandcast does not know is an error.
+The default applies only when `sandcast init` creates a manifest, so existing projects keep their base image.
+
+== Commit the full reference, not the entry name
+
+An entry name works only on a machine that has your registry file.
+On any other machine, sandcast takes `platform-base` for an image reference and tries to pull an image with that name.
+A committed manifest therefore contains the full reference.
+
+[IMPORTANT]
+====
+Without `--base-image`, `sandcast init` writes the name of the default entry into the manifest.
+If that entry is your own, replace the name with the full reference before you commit the manifest.
+====
+
+The full reference loses nothing on machines that have the file.
+sandcast also compares `base_image` with the `ref` of each entry, and if both are identical, it uses the entry with its notes and its `overmount_home`.
+
+=== Use a checked-in registry file in CI
+
+A CI job needs the registry file only if a manifest uses an entry name or if the entry sets `overmount_home`.
+In that case, commit the file to the project, for example as `ci/sandcast/base-images.yaml`.
+Then set `SANDCAST_CONFIG_DIR` to its directory, not to the file:
+
+[source,bash]
+----
+export SANDCAST_CONFIG_DIR="$PWD/ci/sandcast"
+sandcast base-images list
+sandcast build
+----
+
+sandcast then reads `base-images.yaml` from this directory and ignores the one in `~/.config/sandcast`.
+Developers can set the same variable to work with the same entries as the job.
+See xref:platform/ci.adoc[Build in CI] for the complete job.
+
+== Change the sandbox directory
+
+By default, sandcast sets the working directory of an OpenShell image to `/sandbox`, whatever the base image says.
+With Podman and Docker, OpenShell uses the working directory of the image as the sandbox directory.
+If your image is made for another path, for example `/workspace`, set `overmount_home` in its registry entry:
+
+[source,yaml]
+----
+schema_version: 1
+targets:
+  openshell:
+    - name: platform-base
+      ref: registry.example.com/platform/sandbox-base:1.4
+      overmount_home: /workspace
+----
+
+The rules for tools below `/sandbox` then apply to `/workspace` instead.
+
+`overmount_home` has these limits:
+
+* You can set it only in a registry entry, and the manifest has no field for it.
+Every machine that builds the image needs the registry file, even if the manifest contains the full reference.
+Without the file, sandcast uses `/sandbox` and prints only the notice that the image is not in the registry.
+* It works only with the Podman and Docker drivers of OpenShell.
+On Kubernetes and MicroVM, the sandbox directory is always `/sandbox`.
+`sandcast plan` prints a notice about this for every other value.
+* It is allowed only for the target `openshell`.
+* The path must be absolute and can contain only letters, digits, `.`, `_`, and `-`.
+System directories such as `/opt` or `/var` and all paths below them are refused, but a directory below `/home` is allowed.
+
+`sandcast base-images list` does not show the value.
+Look for `overmount_home` in `.sandcast/build/openshell/plan.yaml` after `sandcast plan`.
+
+== Pin the image to a digest
+
+A tag can move, and sandcast pulls the image again for every plan and build.
+Two builds from the same manifest can therefore start from different images.
+A digest in the manifest prevents this.
+
+. Read the digest of the image:
++
+[source,bash]
+----
+sandcast probe registry.example.com/platform/sandbox-base:1.4
+----
++
+With podman, this digest belongs to the image for one platform.
+If your projects build for both platforms, take the digest of the multi-platform image from your container registry instead.
+
+. Replace the tag in the manifest with the digest:
++
+[source,yaml]
+----
+base_image: registry.example.com/platform/sandbox-base@sha256:<digest>
+----
+
+. Make a new plan.
++
+Check: the line `base image` shows the reference with the digest.
++
+[source,bash]
+----
+sandcast plan
+----
+// expect: contains "@sha256:"
+
+sandcast now prints the notice that the image is not in the registry, even if you have an entry for the tag:
+
+----
+notice: base image "registry.example.com/platform/sandbox-base@sha256:<digest>" is not in the registry; no registry notes apply
+----
+
+You can ignore it unless the entry sets `overmount_home`.
+In that case, write the same reference with the digest into the `ref` of the entry, because sandcast applies the entry only if both are identical.
+
+A pinned project does not receive updates of your base image.
+When you publish a new version, tell the projects the new digest.
+See xref:developer/update-tools.adoc[Update tools and rebuild].
