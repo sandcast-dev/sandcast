@@ -5,16 +5,18 @@
 // sandcast:tests/fixtures/reference-project/.zshrc:1-28
 // sandcast:tests/fixtures/reference-project/expected-manifest.yaml:13-44
 // sandcast:internal/cli/manifest.go:118-161
-// sandcast:internal/manifest/manifest.go:50-66,107-111,469-495
+// sandcast:internal/cli/lock.go:37-43
+// sandcast:internal/manifest/manifest.go:50-66,107-111,469-505
 // sandcast:internal/redact/redact.go:17-47,718-742
 // sandcast:internal/plan/select.go:72-104
 // sandcast:internal/pipeline/validate.go:49-64
 // sandcast:components/ripgrep.yaml:1-13
+// sandcast:components/starship.yaml:1-3
 // sandcast:internal/verify/verify.go:146-203
-// sandcast:internal/build/sections.go:315-349,507-516
+// sandcast:internal/build/sections.go:315-349,369-386,507-516
 // sandcast:internal/manifest/dotfiles.go:14-51,69-84,95-161
-// sandcast:internal/pipeline/pipeline.go:400-503,523-547
-// sandcast:internal/plan/relocation.go:133-172,188-190,192-287
+// sandcast:internal/pipeline/pipeline.go:252-256,400-503,523-547
+// sandcast:internal/plan/relocation.go:133-172,188-190,192-304
 // sandcast:internal/plan/plan.go:28-68,97-100,1070-1084
 // sandcast:internal/plan/types.go:129-143
 // sandcast:internal/shell/hooks.go:5-18
@@ -47,8 +49,8 @@ Work on a copy outside the project, so that you do not commit it by accident:
 cp ~/.zshrc ~/sandbox.zshrc
 ----
 
-sandcast supports zsh and bash.
-For bash, copy `~/.bashrc` instead.
+For bash, copy `~/.bashrc` instead, or `~/.bash_profile` if you have no `.bashrc`.
+sandcast supports no other shells.
 
 Go through the copy and look for these lines, which cause trouble in a Linux sandbox:
 
@@ -56,13 +58,20 @@ Go through the copy and look for these lines, which cause trouble in a Linux san
 |===
 |What you find |What to do
 
-|Plugin managers such as antidote, oh-my-zsh, zinit, or bash-it
+|Plugin managers such as antidote, Oh My Zsh, zinit, or bash-it
 |Remove them and the lines that load plugins.
-You also lose the aliases and completions that came from the plugins.
+For Oh My Zsh, these are `export ZSH=`, `ZSH_THEME=`, `plugins=(...)`, and `source $ZSH/oh-my-zsh.sh`.
+You lose the plugins and the theme, and with the theme your prompt.
+starship is one replacement that sandcast can install.
 
-|`compdef` or `zstyle ':completion:*'` lines (zsh)
-|Put `autoload -Uz compinit && compinit -i -D` before the first one if the file does not call `compinit`.
-Plugin managers often did this for you.
+|Completions in zsh: `compdef`, `zstyle ':completion:*'`, or a completion script such as `source <(kubectl completion zsh)`
+|Put `autoload -Uz compinit && compinit -i -D` before the first of these lines, unless the file already calls `compinit`.
+Add it also if you removed a plugin manager that loaded `compinit`.
+Without it, completion scripts print `command not found: compdef` when the shell starts.
+
+|starship and fzf
+|Put conditions around their lines, as in the example below.
+In bash, use `starship init bash`, and `if fzf --bash >/dev/null 2>&1; then eval "$(fzf --bash)"; fi`.
 
 |Homebrew and macOS paths, such as `/opt/homebrew`, `/Applications`, or `brew shellenv`
 |Remove them.
@@ -82,8 +91,7 @@ xref:developer/claude-code.adoc[Claude Code and secrets] covers credentials at r
 
 === Before and after
 
-This example comes from the test project of sandcast.
-Comments and a few unchanged lines are left out.
+This example comes from the test project of sandcast, without comments and a few unchanged lines.
 The original `.zshrc`:
 
 [source,zsh]
@@ -132,11 +140,9 @@ shell:
     alias ls=lsd
 ----
 
-Removed:: antidote and the Homebrew entry in `PATH`.
-Kept:: The alias and the completion style.
-Added:: The `compinit` line, which antidote had made unnecessary.
-The option `-D` keeps zsh from using a completion cache in the home directory, where a project could plant one.
-Rewritten:: The starship line, which prints errors if `TERM` is `dumb`, and the fzf line, because `fzf --zsh` needs version 0.48 or newer.
+antidote and the Homebrew entry are gone, and `compinit` is new, because antidote no longer loads it.
+Its option `-D` keeps zsh from using a completion cache in the home directory, where a project could plant one.
+The conditions are there because starship prints errors if `TERM` is `dumb`, and `fzf --zsh` needs version 0.48 or newer.
 
 == Store it in the manifest
 
@@ -144,7 +150,8 @@ Rewritten:: The starship line, which prints errors if `TERM` is `dumb`, and the 
 ====
 `sandcast manifest set-shell` writes the whole manifest anew, and all YAML comments in it are lost.
 Commit the manifest first if you want to restore them.
-To avoid the rewrite, paste the text under `rc` in the manifest yourself, as in the example above.
+If you wrote the manifest by hand, you can also paste the text under `rc` yourself, because `sandcast plan` repeats the credential check.
+After a capture, ask the agent to make the change.
 ====
 
 . Store the file:
@@ -158,19 +165,10 @@ sandcast manifest set-shell --program zsh --file ~/sandbox.zshrc
 // expect: contains "wrote zsh shell configuration"
 +
 For bash, use `--program bash`.
-If the text contains something that looks like a credential, the command names the first such line and changes nothing.
+If the command recognizes a credential, it names the first line with one and changes nothing.
+It usually misses passwords with fewer than 12 characters, and you commit the manifest, so check the text yourself.
 
-. In `.sandcast/manifest.yaml`, list the tools that your shell configuration calls under `shell.components`:
-+
-[source,yaml]
-----
-shell:
-  program: zsh
-  components:
-    - fzf
-    - starship
-----
-+
+. In `.sandcast/manifest.yaml`, list the tools that your shell configuration calls under `shell.components`, as in the example above.
 Use the keys from `sandcast components list`.
 A key can differ from the command: `rg` belongs to `ripgrep`.
 +
@@ -224,9 +222,10 @@ For an OpenShell image, this also starts your shell, and it fails if the startup
 It does not call your aliases, so an alias for a missing tool goes unnoticed.
 
 . Try the shell.
-The option `-t` gives it a terminal, as in a real session.
+Replace `ll` with an alias from your own file.
+The option `-t` gives the shell a terminal, as in a real session.
 +
-Check: the shell starts without errors and knows your alias, here `ll` from the `greeter` example.
+Check: the shell starts without errors and prints your alias.
 +
 [source,bash]
 ----
@@ -240,9 +239,11 @@ go version go1.27.5 linux/arm64
 ll='ls -l'
 ----
 +
-To look around yourself, run `podman run --rm -it quay.io/<user>/greeter:latest`, which opens the shell.
+For bash, use `bash -ic` instead of `zsh -lic`.
+Without the `i`, bash does not read your configuration.
+It prints the alias as `alias ll='ls -l'`.
 
-For a later change, edit `~/sandbox.zshrc` and repeat these steps.
+For a later change, edit your copy and repeat these steps.
 
 [#dotfiles]
 == Add dotfiles
@@ -268,6 +269,7 @@ If you list both files, sandcast merges them, and the values in `~/.gitconfig` w
 |`~/.tmux.conf`, `~/.config/tmux/tmux.conf`
 |`/etc/tmux.conf`
 |tmux.
+If you list both files, sandcast uses only `~/.config/tmux/tmux.conf`.
 
 |`~/.inputrc`
 |`/opt/sandcast/inputrc`
@@ -294,7 +296,8 @@ A directory such as `~/.config/nvim` is not accepted, so list every file in it.
 sandcast also refuses credential stores such as `~/.ssh`, `.netrc`, `.env`, history files, and paths in which a name contains `token`, `secret`, `credential`, or `password`.
 It skips such an entry with a notice and continues.
 
-A dotfile does not install its tool, so add the component as well.
+A dotfile does not install its tool.
+Add the component as well, and run `sandcast lock` before the next plan.
 
 === Add the files
 
@@ -360,16 +363,9 @@ podman run --rm quay.io/<user>/greeter:latest find /etc/xdg -type f
 // expect: contains "/etc/xdg/"
 
 . Start the tool in the image and look for the effect of one of your settings.
-Some tools can also print the path of their configuration, for example bat, if your image contains it:
-+
-[source,bash]
-----
-podman run --rm quay.io/<user>/greeter:latest bash -lc 'bat --config-file'
-----
 
-In a test for this guide, bat 0.27.0 printed `/sandbox/.config/bat/config` and so did not use the file in `/etc/xdg`.
-If a tool has a variable for the path, set it in your shell configuration.
-For bat, this is `export BAT_CONFIG_PATH=/etc/xdg/bat/config`.
+If the tool ignores the file but has a variable for its configuration path, set this variable in your shell configuration.
+It then applies in interactive shells and in the programs that you start from them.
 
 == Build on another machine or in CI
 
@@ -385,17 +381,17 @@ notice: dotfile ~/.gitconfig does not exist on this host; skipped
 
 To get the same files everywhere, keep copies in the project:
 
-. Copy the files, and keep the `.config` directory in the path:
+. Copy the files:
 +
 [source,bash]
 ----
-mkdir -p dotfiles/.config/bat
+mkdir -p dotfiles/.config
 cp ~/.gitconfig dotfiles/.gitconfig
-cp ~/.config/bat/config dotfiles/.config/bat/config
+cp ~/.config/starship.toml dotfiles/.config/starship.toml
 ----
 +
-sandcast uses the part after `.config/` for the path in the image.
-Without it, `dotfiles/bat/config` would go to `/etc/xdg/dotfiles/bat/config`.
+Keep the `.config` directory in the path.
+For files that go to `/etc/xdg`, sandcast uses the part after `.config/`: `dotfiles/.config/nvim/init.lua` becomes `/etc/xdg/nvim/init.lua`.
 
 . Change the paths in the manifest:
 +
@@ -403,16 +399,11 @@ Without it, `dotfiles/bat/config` would go to `/etc/xdg/dotfiles/bat/config`.
 ----
 dotfiles:
   - path: dotfiles/.gitconfig
-  - path: dotfiles/.config/bat/config
+  - path: dotfiles/.config/starship.toml
 ----
 
 . Read the copies once more for credentials and personal data, because everyone with access to the repository can see them.
-Then commit them together with the manifest:
-+
-[source,bash]
-----
-git add dotfiles .sandcast/manifest.yaml
-----
+Then commit `dotfiles` together with the manifest.
 
 See xref:platform/ci.adoc[Build in CI] for the rest of the job.
 
