@@ -234,7 +234,7 @@ sandcast prints a notice and continues.
 |Source
 
 |If the base image of an OpenShell image runs as root and has no user `sandbox`, sandcast creates this user with uid 1000 and deletes another account that has this uid.
-The same can happen to a base image user that has only a numeric ID, but podman normally keeps such a user.
+sandcast does the same if the user of the base image has only a numeric ID, but podman normally prevents this case.
 No notice says so, but the plan shows `sandbox (created)` as the final user.
 |xref:platform/base-images.adoc#images-that-run-as-root-or-as-a-numeric-user[Add your user to `/etc/passwd` and select it with `USER`] in the base image.
 |Source
@@ -314,7 +314,7 @@ The message contains `request-target contains an encoded '/' (%2F)`.
 |xref:platform/profiles.adoc#platform-copy[Import with a suffix, or import the single file].
 |Source
 
-|`sandcast profiles import --update` changes the network access of running sandboxes.
+|`sandcast profiles import --update` can change the network access of running sandboxes that use these profiles.
 If one of them has another image, its programs can lose their access.
 |Use xref:platform/gateway.adoc#create-a-workspace-for-each-project[one workspace for each project], and after an update xref:developer/run-sandbox.adoc#after-a-new-build[create the sandboxes again].
 |Source
