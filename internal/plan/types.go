@@ -108,6 +108,9 @@ type RelocationNotice struct {
 	// Linked is set when the first PATH hit of a binary is a link into the
 	// home and no binary has hidden hits only. It only selects the text.
 	Linked bool `yaml:"-" json:"-"`
+	// Removed is set when the build removes the links of a component that
+	// stays unresolved. It only selects the text.
+	Removed bool `yaml:"-" json:"-"`
 }
 
 // Hidden reports whether every PATH hit of one of the tool's binaries is
@@ -133,10 +136,14 @@ const (
 // plan.yaml, the sandcast plan output and the sandcast build output
 // (contracts/relocation-notice.md).
 func (n RelocationNotice) String() string {
+	unresolved := "no definition or fragment can provision it, so it is unresolved"
+	if n.Removed {
+		unresolved += ", and the build removes its links into the home"
+	}
 	if n.Linked {
 		text := fmt.Sprintf("component %s is found through %s, so the workspace mounted over the home would provide it", n.Subject, n.From)
 		if n.Kind == NoticeHidden {
-			return text + "; no definition or fragment can provision it, so it is unresolved"
+			return text + "; " + unresolved
 		}
 		return text + fmt.Sprintf("; the link is removed and it is provisioned to %s instead", n.To)
 	}
@@ -145,8 +152,8 @@ func (n RelocationNotice) String() string {
 		return fmt.Sprintf("component %s was found only under %s (hidden once the workspace is mounted over the home); it is provisioned to %s instead",
 			n.Subject, n.From, n.To)
 	case NoticeHidden:
-		return fmt.Sprintf("component %s was found only under %s (hidden once the workspace is mounted over the home); no definition or fragment can provision it, so it is unresolved",
-			n.Subject, n.From)
+		return fmt.Sprintf("component %s was found only under %s (hidden once the workspace is mounted over the home); %s",
+			n.Subject, n.From, unresolved)
 	default:
 		return fmt.Sprintf("%s relocated to %s so it survives the workspace mount over the home", n.Subject, n.To)
 	}
@@ -362,6 +369,10 @@ type Unresolved struct {
 	Key      string `yaml:"key" json:"key"`
 	Reason   string `yaml:"reason" json:"reason"`
 	Optional bool   `yaml:"optional,omitempty" json:"optional,omitempty"`
+	// PathBins are the names of an optional component (OpenShell target). The
+	// image is built without the component, and the build checks that none of
+	// them leads into the workspace.
+	PathBins []string `yaml:"path_bins,omitempty" json:"path_bins,omitempty"`
 }
 
 // Blocking returns the unresolved components that are not optional.

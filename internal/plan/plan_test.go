@@ -195,7 +195,7 @@ func TestBuildContent(t *testing.T) {
 	assert.Equal(t, []string{"go", "gofmt"}, p.Component("go").Bins)
 	assert.Equal(t, "1.25", p.Component("go").Check.Version)
 
-	assert.Equal(t, []Unresolved{{Key: "unknown-tool", Reason: "no component definition in any tier and no stored fragment", Optional: true}}, p.Unresolved)
+	assert.Equal(t, []Unresolved{{Key: "unknown-tool", Reason: "no component definition in any tier and no stored fragment", Optional: true, PathBins: []string{"unknown-tool"}}}, p.Unresolved)
 	assert.Empty(t, p.Blocking())
 
 	ids := []string{}
@@ -1435,6 +1435,12 @@ func TestSetImagePath(t *testing.T) {
 	assert.Len(t, notices, 1)
 	assert.Equal(t, []string{"/sandbox/.local/bin"}, hidden)
 	assert.Equal(t, []EnvVar{{Name: "PATH", Value: "/usr/bin:/bin"}}, setup.Env)
+	// With nothing to leave out, only $PATH is replaced, as ENV quotes it.
+	setup = ImageSetup{Env: []EnvVar{{Name: "PATH", Value: "/opt/tool/bin:$PATH"}}}
+	notices, hidden = set(&setup, []string{"/usr/bin", "/bin"}, "/sandbox")
+	assert.Empty(t, notices)
+	assert.Empty(t, hidden)
+	assert.Equal(t, []EnvVar{{Name: "PATH", Value: "/opt/tool/bin:/usr/bin:/bin"}}, setup.Env)
 	// A clean component PATH on a dirty base stays as it is: it never
 	// included the base image's entries.
 	setup = ImageSetup{Env: []EnvVar{{Name: "PATH", Value: "/opt/tool/bin:/usr/bin:/bin"}}}

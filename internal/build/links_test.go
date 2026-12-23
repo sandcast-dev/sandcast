@@ -86,6 +86,13 @@ func TestAssembleLinksSection(t *testing.T) {
 	text, err = Assemble(p)
 	require.NoError(t, err)
 	assert.NotContains(t, text, "05-links")
+
+	p.Target = manifest.TargetOpenShell
+	for _, bad := range []string{"/usr/local/bin/x\nSANDCAST_EOF\nRUN id", "/opt/my tools/x", "bin/x", ""} {
+		p.Image.RemovedLinks = []string{bad}
+		_, err = Assemble(p)
+		assert.ErrorContains(t, err, "cannot be removed: it is no absolute path of plain characters", bad)
+	}
 }
 
 // The planned removals are in the log before pass 1 starts, because a cached
@@ -132,11 +139,12 @@ func TestPathScriptFindsFirstHits(t *testing.T) {
 	cmd.Env = []string{"PATH=" + path}
 	out, err := cmd.Output()
 	require.NoError(t, err)
-	res, hits, err := ParseResolutions(out)
+	res, paths, err := ParseResolutions(out)
 	require.NoError(t, err)
 	assert.Len(t, res, 6, "one resolution per installed binary")
+	assert.Equal(t, []EnvPath{{Name: "PATH", Value: path}}, paths.Env)
 	got := map[string]string{}
-	for _, h := range hits {
+	for _, h := range paths.Hits {
 		if h.Order == orderImage {
 			got[h.Bin] = strings.ReplaceAll(h.Path+" -> "+h.Target, root, "")
 		}
@@ -151,8 +159,9 @@ func TestPathScriptFindsFirstHits(t *testing.T) {
 
 func TestCheckPaths(t *testing.T) {
 	hit := func(c, bin, order, path, target string) PathHit {
-		return PathHit{Component: c, Bin: bin, Order: order, Path: path, Target: target}
+		return PathHit{Component: c, Bin: bin, Order: order, Path: path, Target: target, Home: strings.HasPrefix(target, "/sandbox/")}
 	}
+	checkPaths := func(p *plan.Plan, hits []PathHit) ([]string, error) { return checkPaths(p, StagePaths{Hits: hits}) }
 	p := &plan.Plan{Target: manifest.TargetOpenShell, Components: []plan.Component{
 		{Key: "free", Bins: []string{"free"}, Provides: []string{"extra"}},
 		{Key: "covered", Bins: []string{"main", "second"}, PathBins: []string{"main", "second"}},
@@ -166,8 +175,14 @@ func TestCheckPaths(t *testing.T) {
 	require.NoError(t, err, "a copy in sbin counts")
 	assert.Equal(t, []string{"workspace-path: covered: second is not on the PATH after the installation"}, notices)
 
+	const missing = "component covered: main is not on the PATH after the installation, and the workspace hides the copy of the base image"
 	_, err = checkPaths(p, ok[1:])
-	assert.EqualError(t, err, "component covered: main is not on the PATH after the installation, and the workspace hides the copy of the base image")
+	assert.EqualError(t, err, missing)
+	inHome := hit("covered", "main", orderSbin, "/usr/sbin/main", "/sandbox/bin/main")
+	_, err = checkPaths(p, append([]PathHit{inHome}, ok[1:]...))
+	assert.EqualError(t, err, missing, "a link into the home in sbin is no copy")
+	_, err = checkPaths(p, append([]PathHit{inHome, hit("covered", "main", orderSbin, "/sbin/main", "/sbin/main")}, ok[1:]...))
+	assert.NoError(t, err, "but a copy in the other sbin directory is one")
 
 	for _, order := range []string{orderImage, orderSession} {
 		for _, bin := range []string{"free", "extra"} {
@@ -184,7 +199,7 @@ func TestCheckPaths(t *testing.T) {
 func TestRunFailsWhenABinaryLeadsIntoTheWorkspace(t *testing.T) {
 	eng := fakeEngine()
 	eng.RunFunc = func(engine.RunSpec) ([]byte, []byte, error) {
-		return []byte(resolveOutput + `{"type":"path","component":"git","bin":"git","order":"image","path":"/usr/local/bin/git","target":"/sandbox/bin/git"}` + "\n"), nil, nil
+		return []byte(resolveOutput + `{"type":"path","component":"git","bin":"git","order":"image","path":"/usr/local/bin/git","target":"/sandbox/bin/git","home":true}` + "\n"), nil, nil
 	}
 	o := testOptions(t, eng)
 	res, err := Run(context.Background(), o)
@@ -194,17 +209,53 @@ func TestRunFailsWhenABinaryLeadsIntoTheWorkspace(t *testing.T) {
 	assert.Contains(t, readLog(t, o.Log), "### sandcast resolve: ")
 }
 
-// firstHits runs the resolve script of p and returns the hits. sbin stands
-// for the directories for administration tools.
-func firstHits(t *testing.T, p *plan.Plan, path, sbin string) []PathHit {
+// A binary without a hit, other than the primary one, is a notice of the
+// build and reaches Notify when it is found, before pass 2.
+func TestRunReportsAMissingSecondaryBinary(t *testing.T) {
+	eng := fakeEngine()
+	eng.RunFunc = func(engine.RunSpec) ([]byte, []byte, error) {
+		return []byte(resolveOutput + `{"type":"path","component":"git","bin":"git","order":"image","path":"/usr/bin/git","target":"/usr/bin/git"}` + "\n"), nil, nil
+	}
+	o := testOptions(t, eng)
+	git := o.Plan.Component("git")
+	git.PathBins = []string{"git", "git-extra"}
+	git.Provides = []string{"git-extra"}
+	const want = "workspace-path: git: git-extra is not on the PATH after the installation"
+	builds := -1
+	o.Notify = func(n string) {
+		if n == want {
+			builds = eng.CountOp("build")
+		}
+	}
+	res, err := Run(context.Background(), o)
+	require.NoError(t, err)
+	assert.Contains(t, res.Notices, want)
+	assert.Equal(t, 1, builds, "the notice comes before pass 2")
+}
+
+// stagePaths runs the resolve script of p and returns what it finds. sbin and
+// its sibling sbin2 stand for the directories for administration tools.
+func stagePaths(t *testing.T, p *plan.Plan, path, sbin string, env ...string) StagePaths {
 	t.Helper()
-	cmd := exec.Command("sh", "-c", strings.Replace(ResolveScript(p), "/usr/sbin:/sbin", sbin, 1))
+	script := ResolveScript(p)
+	for _, c := range p.Components {
+		if len(c.PathBins) > 0 {
+			require.Contains(t, script, " sbin /usr/sbin\n")
+			require.Contains(t, script, " sbin /sbin\n")
+		}
+	}
+	script = strings.NewReplacer(" sbin /usr/sbin\n", " sbin "+sbin+"\n", " sbin /sbin\n", " sbin "+sbin+"2\n").Replace(script)
+	cmd := exec.Command("sh", "-c", script)
 	cmd.Env = []string{"PATH=" + path}
+	for _, e := range p.Image.Env {
+		cmd.Env = append(cmd.Env, e.Name+"="+e.Value)
+	}
+	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.Output()
 	require.NoError(t, err)
-	_, hits, err := ParseResolutions(out)
+	_, paths, err := ParseResolutions(out)
 	require.NoError(t, err)
-	return hits
+	return paths
 }
 
 func linkTree(t *testing.T, dirs ...string) string {
@@ -225,16 +276,19 @@ func exeFile(t *testing.T, path string) {
 // The session order searches the base image directories that the PATH of the
 // process lacks, and a covered binary counts when it is in sbin only.
 func TestPathScriptSessionAndSbin(t *testing.T) {
-	root := linkTree(t, "sandbox", "sess", "sbin")
+	root := linkTree(t, "sandbox", "sess", "sbin", "sbin2")
 	home, sess, sbin := filepath.Join(root, "sandbox"), filepath.Join(root, "sess"), filepath.Join(root, "sbin")
 	require.NoError(t, os.Symlink(filepath.Join(home, "gone"), filepath.Join(sess, "sc-tool")))
-	exeFile(t, filepath.Join(sbin, "sc-adm"))
+	// The link in the first directory does not hide the copy in the second.
+	require.NoError(t, os.Symlink(filepath.Join(home, "sc-adm"), filepath.Join(sbin, "sc-adm")))
+	exeFile(t, filepath.Join(sbin+"2", "sc-adm"))
 	p := &plan.Plan{Target: manifest.TargetOpenShell, BaseImage: plan.BaseImage{OvermountHome: home}, ImageFacts: plan.ImageFacts{Path: []string{sess}},
 		Components: []plan.Component{{Key: "a", InstallerKind: "script", Bins: []string{"sc-tool"}}, {Key: "b", InstallerKind: "script", Bins: []string{"sc-adm"}, PathBins: []string{"sc-adm"}}}}
 	assert.Equal(t, []PathHit{
 		{Component: "a", Bin: "sc-tool", Order: orderSession, Path: filepath.Join(sess, "sc-tool"), Target: filepath.Join(home, "gone"), Home: true},
-		{Component: "b", Bin: "sc-adm", Order: orderSbin, Path: filepath.Join(sbin, "sc-adm"), Target: filepath.Join(sbin, "sc-adm")},
-	}, firstHits(t, p, "/usr/bin:/bin", sbin))
+		{Component: "b", Bin: "sc-adm", Order: orderSbin, Path: filepath.Join(sbin, "sc-adm"), Target: filepath.Join(home, "sc-adm"), Home: true},
+		{Component: "b", Bin: "sc-adm", Order: orderSbin, Path: filepath.Join(sbin+"2", "sc-adm"), Target: filepath.Join(sbin+"2", "sc-adm")},
+	}, stagePaths(t, p, "/usr/bin:/bin", sbin).Hits)
 	assert.Contains(t, ResolveScript(p), "_session='"+plan.MiseShimsDir+":"+sess+":/usr/local/bin:/usr/bin:/bin'\n", "the shims come first")
 }
 
@@ -244,7 +298,7 @@ func TestCheckPathsFindsHiddenWaysIntoTheHome(t *testing.T) {
 	components := []plan.Component{{Key: "a", InstallerKind: "script", Bins: []string{"sc-tool"}, Provides: []string{"sc-absent"}}}
 	check := func(t *testing.T, home, path string, env ...plan.EnvVar) error {
 		p := &plan.Plan{Target: manifest.TargetOpenShell, BaseImage: plan.BaseImage{OvermountHome: home}, Components: components, Image: plan.ImageSetup{Env: env}}
-		_, err := checkPaths(p, firstHits(t, p, path+":/usr/bin:/bin", "/nowhere"))
+		_, err := checkPaths(p, stagePaths(t, p, path+":/usr/bin:/bin", "/nowhere"))
 		return err
 	}
 	t.Run("a link that leads through the home", func(t *testing.T) {
@@ -261,8 +315,8 @@ func TestCheckPathsFindsHiddenWaysIntoTheHome(t *testing.T) {
 		exeFile(t, filepath.Join(usr, "sc-tool"))
 		require.NoError(t, os.Symlink(filepath.Join(home, "tools"), linked))
 		err := check(t, home, linked+":"+usr)
-		assert.ErrorContains(t, err, "("+filepath.Join(linked, "sc-tool")+" -> "+filepath.Join(home, "tools", "sc-tool")+")")
-		assert.NotContains(t, err.Error(), "sc-absent", "a name without any hit changes nothing")
+		assert.EqualError(t, err, "the PATH directory "+linked+" leads into the overmount home "+home+" ("+filepath.Join(home, "tools")+") and comes before sc-tool of a, so the mounted workspace could provide them; use a base image without this directory in its PATH",
+			"one problem that names the directory, and nothing about sc-absent, which has no hit")
 		assert.NoError(t, check(t, home, usr+":"+linked), "behind the binary it does no harm")
 	})
 	t.Run("a home below a link", func(t *testing.T) {
@@ -284,4 +338,66 @@ func TestCheckPathsFindsHiddenWaysIntoTheHome(t *testing.T) {
 			"UV_PYTHON_INSTALL_DIR="+py+" leads into the overmount home "+home+" ("+filepath.Join(home, "py")+"), so uv would run an interpreter of the mounted workspace")
 		assert.NoError(t, check(t, home, usr, plan.EnvVar{Name: plan.UVPythonDirVar, Value: filepath.Join(root, "missing")}))
 	})
+}
+
+// A stored fragment can set PATH and uv's directory after the plan did, so
+// the check reads them from the finished image.
+func TestCheckPathsReadsTheImageEnvironment(t *testing.T) {
+	root := linkTree(t, "sandbox/bin", "usr")
+	home, usr := filepath.Join(root, "sandbox"), filepath.Join(root, "usr")
+	exeFile(t, filepath.Join(home, "bin", "sc-tool"))
+	exeFile(t, filepath.Join(usr, "sc-tool"))
+	p := &plan.Plan{Target: manifest.TargetOpenShell, BaseImage: plan.BaseImage{OvermountHome: home},
+		Components: []plan.Component{{Key: "a", InstallerKind: "script", Bins: []string{"sc-tool"}}},
+		Image:      plan.ImageSetup{Env: []plan.EnvVar{{Name: plan.UVPythonDirVar, Value: plan.UVPythonDir}}}}
+	check := func(path string, env ...string) error {
+		_, err := checkPaths(p, stagePaths(t, p, path+":/usr/bin:/bin", "/nowhere", env...))
+		return err
+	}
+	assert.NoError(t, check(usr))
+	assert.EqualError(t, check(usr, "UV_PYTHON_INSTALL_DIR="), "UV_PYTHON_INSTALL_DIR= is empty in the finished image and stands for a directory in the home, so uv would run an interpreter of the mounted workspace")
+	for _, path := range []string{filepath.Join(home, "bin") + ":" + usr, usr + ":" + root + "/usr/../sandbox/./bin"} {
+		assert.EqualError(t, check(path), "the entry "+filepath.Join(home, "bin")+" of the image PATH "+path+":/usr/bin:/bin lies in the overmount home "+home+", so a process with the image environment would run programs of the workspace; a stored fragment must not add it")
+	}
+	for entry, path := range map[string]string{"bin": "bin:" + usr, ".": ":" + usr, "./": usr + ":./:", "": usr + ":"} {
+		want := "the entry . of the image PATH "
+		if entry == "bin" {
+			want = "the entry bin of the image PATH "
+		}
+		assert.ErrorContains(t, check(path), want+path+":/usr/bin:/bin resolves from the working directory, the mounted workspace", path)
+	}
+	trailing := StagePaths{Env: []EnvPath{{Name: "PATH", Value: "/usr/bin:"}}}
+	_, err := checkPaths(p, trailing)
+	assert.ErrorContains(t, err, "the entry . of the image PATH /usr/bin: resolves from the working directory")
+	assert.EqualError(t, check(usr, "UV_PYTHON_INSTALL_DIR="+filepath.Join(home, "py")),
+		"UV_PYTHON_INSTALL_DIR="+filepath.Join(home, "py")+" leads into the overmount home "+home+" ("+filepath.Join(home, "py")+"), so uv would run an interpreter of the mounted workspace")
+	assert.ErrorContains(t, check(usr, "UV_PYTHON_INSTALL_DIR=py"), "UV_PYTHON_INSTALL_DIR=py is not an absolute path")
+	// A session gets the value of the plan, whatever the image has.
+	py := filepath.Join(root, "py")
+	require.NoError(t, os.Symlink(filepath.Join(home, "py"), py))
+	p.Image.Env[0].Value = py
+	assert.ErrorContains(t, check(usr, "UV_PYTHON_INSTALL_DIR="+plan.UVPythonDir), "UV_PYTHON_INSTALL_DIR="+py+" leads into the overmount home")
+}
+
+// An optional component that stays unresolved is no component of the image,
+// but the workspace must not supply its binary. Nothing can remove a link
+// that is the PATH directory itself.
+func TestCheckPathsCoversUnresolvedComponents(t *testing.T) {
+	root := linkTree(t, "sandbox/tools", "usr")
+	home, usr, linked := filepath.Join(root, "sandbox"), filepath.Join(root, "usr"), filepath.Join(root, "linked")
+	require.NoError(t, os.Symlink(filepath.Join(home, "tools"), linked))
+	p := &plan.Plan{Target: manifest.TargetOpenShell, BaseImage: plan.BaseImage{OvermountHome: home},
+		Unresolved: []plan.Unresolved{{Key: "opt", Optional: true, PathBins: []string{"sc-tool"}}, {Key: "other", Optional: true}}}
+	check := func() ([]string, error) {
+		return checkPaths(p, stagePaths(t, p, usr+":/usr/bin:/bin:"+linked, "/nowhere"))
+	}
+	notices, err := check()
+	require.NoError(t, err, "a missing binary is fine")
+	assert.Empty(t, notices)
+	exeFile(t, filepath.Join(home, "tools", "sc-tool"))
+	_, err = check()
+	assert.EqualError(t, err, "component opt: sc-tool leads into the overmount home "+home+" after the installation ("+filepath.Join(linked, "sc-tool")+" -> "+filepath.Join(home, "tools", "sc-tool")+"), so the mounted workspace would provide it")
+	exeFile(t, filepath.Join(usr, "sc-tool"))
+	_, err = check()
+	assert.NoError(t, err, "a copy in front of it wins")
 }

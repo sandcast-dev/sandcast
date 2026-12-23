@@ -50,6 +50,7 @@ Reasons: `encrypted`, `damaged`, `over the limit of <limit>`, `unsupported forma
 | `checks[].bins[].session` | new: hits and such links in the default session directories that the image `PATH` lacks, each with path, target and `dangling` |
 | `checks[].bins` | covers the installer list first, then the other `provides` names |
 | `facts.resolves_links` | new: whether the image can resolve links |
+| `facts.overmount_home`, `facts.resolved_home` | new, optional: the overmount home the facts were probed for, and the path it resolves to |
 | `facts.env` | also records every variable of the search path table |
 
 Cache entries: identity is image digest, platform and format, plus component key and check hash for checks. Lifetime is 30 days since the last write.
@@ -72,6 +73,7 @@ Cleaning: drop entries under the overmount home, empty entries and entries that 
 | `probe_delta[].ignored_paths` | also lists links into the home, as `<path> -> <target>` |
 | `image.removed_links` | new, optional: absolute paths of links to remove, sorted, unique |
 | `components[].provides` | new, optional: names of the `provides` list that `bins` lacks (OpenShell target), so that the check after the installation covers them for every component |
+| `unresolved[].path_bins` | new, optional: names of an optional component (OpenShell target) that must not lead into the workspace after installation |
 | `components[].path_bins` | new, optional: names to check after installation, primary first, only for covered components |
 | `image.env` | always holds `UV_PYTHON_INSTALL_DIR` for the OpenShell target |
 | `image.dirs` | holds `/opt/sandcast/uv/python`, owner `user`, when the default is used |

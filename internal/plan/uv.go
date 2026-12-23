@@ -3,6 +3,7 @@ package plan
 import (
 	"fmt"
 	"path"
+	"slices"
 
 	"github.com/rhuss/sandcast/internal/component"
 )
@@ -31,8 +32,9 @@ func absPath(value string) bool { return path.IsAbs(value) && !component.HasCont
 // setUVPythonDir sets UVPythonDirVar in the image environment (spec 004
 // FR-020). The value of a component or a harness, which setup holds already,
 // wins; the overmount guard refuses one in the overmount home. Then comes an
-// absolute base image value outside the home, and last UVPythonDir,
-// for which it reports own. It runs before clearImageEnv, which would clear a
+// absolute base image value outside the home, and last UVPythonDir. When the
+// result is UVPythonDir, whoever set it, the directory is created and own
+// tells the caller to make it writable in the policy. It runs before clearImageEnv, which would clear a
 // base image value in the home and make sessions unset the variable. The
 // returned notice names a base image value that was replaced.
 func setUVPythonDir(setup *ImageSetup, baseEnv []EnvVar, overmount string) (own bool, notice string) {
@@ -40,8 +42,8 @@ func setUVPythonDir(setup *ImageSetup, baseEnv []EnvVar, overmount string) (own 
 		return false, ""
 	}
 	env := envMap(setup.Env)
-	if env[UVPythonDirVar] != "" {
-		return false, ""
+	if set := env[UVPythonDirVar]; set != "" {
+		return ownUVPythonDir(setup, set), ""
 	}
 	base := envMap(baseEnv)[UVPythonDirVar]
 	value := base
@@ -60,9 +62,17 @@ func setUVPythonDir(setup *ImageSetup, baseEnv []EnvVar, overmount string) (own 
 	}
 	env[UVPythonDirVar] = value
 	setup.Env = sortedEnv(env)
-	if value != UVPythonDir {
-		return false, notice
+	return ownUVPythonDir(setup, value), notice
+}
+
+// ownUVPythonDir adds UVPythonDir to the directories of the image, owned by
+// the final user whatever a component declares, when value names it, and
+// reports whether it does.
+func ownUVPythonDir(setup *ImageSetup, value string) bool {
+	if path.Clean(value) != UVPythonDir {
+		return false
 	}
-	setup.Dirs = sortedDirs(append(setup.Dirs, Dir{Path: UVPythonDir, Owner: "user"}))
-	return true, notice
+	dirs := slices.DeleteFunc(slices.Clone(setup.Dirs), func(d Dir) bool { return path.Clean(d.Path) == UVPythonDir })
+	setup.Dirs = sortedDirs(append(dirs, Dir{Path: UVPythonDir, Owner: "user"}))
+	return true
 }

@@ -35,16 +35,21 @@ func TestProbedDeltaReportsTheBaseImageAsIs(t *testing.T) {
 			}},
 		},
 	}
+	// A component that exists only as a stored fragment has a check result
+	// for the plan, and no delta entry.
+	p.Wanted = append(p.Wanted, plan.Wanted{Key: "helix"})
+	p.Result.Checks["helix"] = probe.CheckResult{ComponentKey: "helix", Status: probe.StatusMissing}
 	entries, reasons := p.Delta()
 	assert.Empty(t, reasons)
 	assert.Equal(t, []plan.DeltaEntry{{ComponentKey: "python", Status: "present", InstalledVersion: "3.14.3", Action: plan.ActionSkip}}, entries)
 }
 
-// TestProbeCoversStoredFragments checks that a component that exists only as
-// an active stored fragment is probed with the binaries its manifest entry
-// declares, so the plan can judge links into the overmount home (spec 004
-// FR-018), and that nothing changes in the delta sandcast probe prints.
-func TestProbeCoversStoredFragments(t *testing.T) {
+// TestProbeCoversUndefinedComponents checks that a component without a
+// definition is probed with the binaries its manifest entry declares, with or
+// without a stored fragment, so the plan can judge links into the overmount
+// home (spec 004 FR-018). A container probe has no such rule, and no probe
+// reads a fragment.
+func TestProbeCoversUndefinedComponents(t *testing.T) {
 	root := t.TempDir()
 	env := Env{Layout: fsutil.Layout{Root: root}, CacheDir: t.TempDir(), HostPlatform: "linux/arm64",
 		Manifest: &manifest.Manifest{SchemaVersion: 1, Name: "demo", BaseImage: "registry.example.com/base:1", Platform: "linux/arm64",
@@ -65,6 +70,16 @@ func TestProbeCoversStoredFragments(t *testing.T) {
 	_, err := ProbeBase(context.Background(), env, ProbeOptions{})
 	require.ErrorContains(t, err, "stop here")
 	assert.Contains(t, script, "_check 'helix' 'hx hx-helper' 'command -v hx && command -v hx-helper'")
-	assert.NotContains(t, script, "_check 'old'", "a superseded fragment is not used")
-	assert.NotContains(t, script, "_check 'nothing'")
+	assert.Contains(t, script, "_check 'old' 'old' 'command -v old'")
+	assert.Contains(t, script, "_check 'nothing' 'nothing' 'command -v nothing'")
+	assert.Contains(t, script, "_ohome='/sandbox'\n")
+
+	write("broken", "# sandcast-fragment: key=other status=active\n")
+	_, err = ProbeBase(context.Background(), env, ProbeOptions{})
+	require.ErrorContains(t, err, "stop here", "a broken fragment fails the plan, not the probe")
+	env.Manifest.Targets = manifest.Targets{Container: &manifest.Target{Image: "localhost/demo"}}
+	_, err = ProbeBase(context.Background(), env, ProbeOptions{})
+	require.ErrorContains(t, err, "stop here")
+	assert.NotContains(t, script, "_check 'helix'")
+	assert.Contains(t, script, "_ohome=''\n")
 }

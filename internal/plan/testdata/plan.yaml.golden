@@ -357,6 +357,8 @@ unresolved:
   - key: unknown-tool
     reason: no component definition in any tier and no stored fragment
     optional: true
+    path_bins:
+      - unknown-tool
 conflicts: []
 notices:
   - "added zsh implicitly: shell program"

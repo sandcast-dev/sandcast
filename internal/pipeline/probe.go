@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/rhuss/sandcast/internal/component"
+	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/plan"
 	"github.com/rhuss/sandcast/internal/probe"
 )
@@ -65,13 +66,10 @@ func ProbeBase(ctx context.Context, env Env, opts ProbeOptions) (*Probed, error)
 		}
 	}
 
-	reqs, err := out.requests(env)
-	if err != nil {
-		return nil, err
-	}
 	env.logf("probing %s for %s (pulling the image if needed)", out.Base.Reference, platform.Value)
-	result, err := probe.Probe(ctx, env.Engine, out.Base.Reference, platform.Value, reqs,
-		probe.Options{NoCache: opts.NoCache, Cache: &probe.Cache{Dir: env.CacheDir}})
+	result, err := probe.Probe(ctx, env.Engine, out.Base.Reference, platform.Value, out.requests(),
+		probe.Options{NoCache: opts.NoCache, Cache: &probe.Cache{Dir: env.CacheDir},
+			OvermountHome: plan.OvermountPrefix(&plan.Plan{Target: out.Target, BaseImage: out.Base})})
 	if err != nil {
 		name := out.Base.Input
 		if out.Base.RegistryEntry != nil {
@@ -95,33 +93,24 @@ func ProbeBase(ctx context.Context, env Env, opts ProbeOptions) (*Probed, error)
 	return out, nil
 }
 
-// requests returns the checks of the wanted components. One that no tier
-// defines but that has an active stored fragment is probed as well, with the
-// binaries its manifest entry declares: the plan uses the result only to
-// find links into the overmount home (spec 004 FR-018).
-func (p *Probed) requests(env Env) ([]probe.Request, error) {
+// requests returns the checks of the wanted components. For the OpenShell
+// target, one that no tier defines is probed as well, with the binaries its
+// manifest entry declares: the plan uses the result only to find links into
+// the overmount home (spec 004 FR-018), which no other target has.
+func (p *Probed) requests() []probe.Request {
 	var reqs []probe.Request
-	var stored map[string]plan.StoredFragment
 	for _, w := range p.Wanted {
-		if w.Def != nil {
+		switch {
+		case w.Def != nil:
 			reqs = append(reqs, probe.RequestFor(w.Def, w.Ref.Version))
-			continue
-		}
-		if stored == nil {
-			var err error
-			// An invalid fragment fails the plan, not the probe.
-			if stored, _, err = readStoredFragments(env.Layout); err != nil {
-				return nil, err
-			}
-		}
-		if f, ok := stored[w.Key]; ok && !f.Superseded {
+		case p.Target == manifest.TargetOpenShell:
 			bins := plan.DeclaredBins(w.Ref)
 			reqs = append(reqs, probe.RequestFor(&component.Component{
 				Key: w.Key, Provides: bins, Check: component.Check{Command: plan.DefaultCheck(bins...)},
 			}, ""))
 		}
 	}
-	return reqs, nil
+	return reqs
 }
 
 // selectComponents resolves the target, the base image (unless a reference

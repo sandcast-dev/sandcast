@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	comp "github.com/rhuss/sandcast/internal/component"
 	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/probe"
 )
@@ -55,6 +56,8 @@ func TestBuildUVPythonDir(t *testing.T) {
 		{name: "a relative component value", prep: []func(*Inputs){component("py")}, wantErr: "image env UV_PYTHON_INSTALL_DIR=py is not an absolute path"},
 		{name: "a harness value wins over the base image", prep: []func(*Inputs){base("/opt/pythons"), harness("/opt/h")}, want: "/opt/h"},
 		{name: "a component value wins over a harness", prep: []func(*Inputs){harness("/opt/h"), component("/opt/go/py")}, want: "/opt/go/py"},
+		{name: "a component names the default directory", prep: []func(*Inputs){component(UVPythonDir)}, want: UVPythonDir},
+		{name: "a harness names the default directory", prep: []func(*Inputs){harness(UVPythonDir + "/")}, want: UVPythonDir + "/"},
 		{name: "a component value in the home", prep: []func(*Inputs){component("/sandbox/py")}, wantErr: "image env UV_PYTHON_INSTALL_DIR=/sandbox/py points under the overmount home /sandbox"},
 		{name: "a harness value in the home", prep: []func(*Inputs){harness("/sandbox/py")}, wantErr: "image env UV_PYTHON_INSTALL_DIR=/sandbox/py points under the overmount home /sandbox"},
 	}
@@ -75,7 +78,7 @@ func TestBuildUVPythonDir(t *testing.T) {
 			script := SessionEnvScriptFor(p)
 			assert.Contains(t, script, "export UV_PYTHON_INSTALL_DIR='"+tt.want+"'\n", "the session script exports whichever value wins")
 			assert.NotContains(t, script, "unset UV_PYTHON_INSTALL_DIR")
-			def := tt.want == UVPythonDir
+			def := strings.TrimSuffix(tt.want, "/") == UVPythonDir
 			assert.Equal(t, def, strings.Contains(p.Policy, "    - "+UVDir+"\n"), "the default directory is read-write in the policy")
 			found := false
 			for _, d := range p.Image.Dirs {
@@ -90,10 +93,23 @@ func TestBuildUVPythonDir(t *testing.T) {
 			}
 		})
 	}
+	// The final user owns the directory, whatever a component declares.
 	in := testInputs(t, testManifest(), nil)
+	component(UVPythonDir)(&in)
+	for _, w := range in.Wanted {
+		if w.Key == "go" {
+			w.Def.Image.Dirs = append(w.Def.Image.Dirs, comp.Dir{Path: UVPythonDir, Owner: "root"})
+		}
+	}
+	p, err := Build(in)
+	require.NoError(t, err)
+	assert.Contains(t, p.Image.Dirs, Dir{Path: UVPythonDir, Owner: "user"})
+	assert.NotContains(t, p.Image.Dirs, Dir{Path: UVPythonDir, Owner: "root"})
+
+	in = testInputs(t, testManifest(), nil)
 	in.Target = manifest.TargetContainer
 	base("/sandbox/.uv/python")(&in)
-	p, err := Build(in)
+	p, err = Build(in)
 	require.NoError(t, err)
 	assert.NotContains(t, envMap(p.Image.Env), UVPythonDirVar, "the container target keeps the base image value")
 }

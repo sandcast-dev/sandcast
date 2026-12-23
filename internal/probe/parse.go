@@ -19,6 +19,7 @@ const (
 	linePath   = "path"
 	lineEnv    = "env"
 	lineLinks  = "links"
+	lineHome   = "home"
 	lineCheck  = "check"
 	factsLines = 4
 )
@@ -58,14 +59,19 @@ type linksLine struct {
 	Resolves bool `json:"resolves"`
 }
 
+type homeLine struct {
+	Path   string `json:"path"`
+	Target string `json:"target"`
+}
+
 type envLine struct {
 	Vars []EnvVar `json:"vars"`
 }
 
 // Parse reads the output of a probe script. facts is nil when the output has
 // no facts lines (a partial probe); when one facts line is present, the os,
-// pkgmgr, user and shells lines must be. The homerc, path, links and env
-// lines are optional. Lines that do not start with "{" are ignored, unknown
+// pkgmgr, user and shells lines must be. The homerc, path, links, home and
+// env lines are optional. Lines that do not start with "{" are ignored, unknown
 // line types too. A malformed JSON line, a duplicate line or an output without any probe
 // line is an error.
 func Parse(stdout []byte) (*Facts, []rawCheck, error) {
@@ -118,6 +124,10 @@ func Parse(stdout []byte) (*Facts, []rawCheck, error) {
 			var ll linksLine
 			err = json.Unmarshal(line, &ll)
 			facts.ResolvesLinks = ll.Resolves
+		case lineHome:
+			var hl homeLine
+			err = json.Unmarshal(line, &hl)
+			facts.OvermountHome, facts.ResolvedHome = hl.Path, hl.Target
 		case lineEnv:
 			var el envLine
 			err = json.Unmarshal(line, &el)
@@ -144,7 +154,7 @@ func Parse(stdout []byte) (*Facts, []rawCheck, error) {
 		return nil, nil, errNoProbeLines
 	}
 	required := len(seen)
-	for _, optional := range []string{lineHomeRC, linePath, lineLinks, lineEnv} {
+	for _, optional := range []string{lineHomeRC, linePath, lineLinks, lineHome, lineEnv} {
 		if seen[optional] {
 			required--
 		}

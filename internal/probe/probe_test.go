@@ -441,6 +441,8 @@ func TestProbeRequestValidation(t *testing.T) {
 		{name: "bin with a tab", reqs: []Request{{Key: "x", Bins: []string{"x", "a\tb"}, Command: "true", Hash: good.Hash}}, err: "invalid binary name"},
 		{name: "bin with a newline", reqs: []Request{{Key: "x", Bins: []string{"a\nb"}, Command: "true", Hash: good.Hash}}, err: "invalid binary name"},
 		{name: "bin with a path", reqs: []Request{{Key: "x", Bins: []string{"x", "../x"}, Command: "true", Hash: good.Hash}}, err: "invalid binary name"},
+		{name: "provided name with a space", reqs: []Request{{Key: "x", Bins: []string{"x"}, Provides: []string{"a b"}, Command: "true", Hash: good.Hash}}, err: "invalid binary name"},
+		{name: "provided name with a path", reqs: []Request{{Key: "x", Bins: []string{"x"}, Provides: []string{"../x"}, Command: "true", Hash: good.Hash}}, err: "invalid binary name"},
 		{name: "bin with a nul byte", reqs: []Request{{Key: "x", Bins: []string{"a\x00b"}, Command: "true", Hash: good.Hash}}, err: "invalid binary name"},
 	}
 	for _, tt := range tests {
@@ -451,6 +453,25 @@ func TestProbeRequestValidation(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.err)
 			assert.Empty(t, f.Calls(), "validation happens before any engine call")
 		})
+	}
+}
+
+// Facts recorded for one overmount home, or for none, do not say where
+// another one leads, so they are probed again.
+func TestProbeFactsBelongToTheOvermountHome(t *testing.T) {
+	f, o := newFake(baseImage()), opts(t)
+	for _, step := range []struct {
+		home   string
+		cached bool
+	}{{"", false}, {"/sandbox", false}, {"/sandbox", true}, {"", true}, {"/workspace", false}, {"/workspace", true}} {
+		o.OvermountHome = step.home
+		res, err := Probe(context.Background(), f, testRef, testPlatform, nil, o)
+		require.NoError(t, err)
+		assert.Equal(t, step.cached, res.FactsFromCache, step.home)
+		if !step.cached {
+			assert.Contains(t, lastScript(t, f), "_ohome='"+step.home+"'\n")
+			assert.Equal(t, step.home, res.Facts.OvermountHome)
+		}
 	}
 }
 

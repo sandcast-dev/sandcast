@@ -304,10 +304,12 @@ func Build(in Inputs) (*Plan, error) {
 	var (
 		packages   []string
 		packageIdx []int
-		miseTools  []mise.Tool
-		miseIdx    []int
-		defs       []*component.Component
-		installed  []*component.Component
+		// repair collects the packages of covered components.
+		repair    PackageRepair
+		miseTools []mise.Tool
+		miseIdx   []int
+		defs      []*component.Component
+		installed []*component.Component
 		// fragmentDirs are the /opt/<key> trees of fragment installs.
 		fragmentDirs []string
 		// reprovisioned collects the notices for base tools found only under
@@ -321,41 +323,68 @@ func Build(in Inputs) (*Plan, error) {
 		deltaNotices = append(deltaNotices, Notice(NoticeWorkspacePath, NoticeSubjectImage, fmt.Sprintf(
 			"the base image has no readlink, so links from its PATH into the overmount home %s were not checked", overmount)))
 	}
+	imagePath := plannedImagePath(in, facts.Path)
+	// unresolved records a component that nothing can provide. The links of an
+	// optional one are removed all the same, because the image is built
+	// without it and the workspace would supply the binary, and the build
+	// checks its names afterwards. When a link cannot be removed, the
+	// component is not optional any more.
+	unresolved := func(w Wanted, reason string, o workspaceOutcome) {
+		u := Unresolved{Key: w.Key, Reason: reason, Optional: w.Ref.Optional}
+		switch {
+		case !u.Optional || overmount == "":
+		case o.problem != "":
+			u.Optional = false
+			u.Reason = o.problem + "; the build stops although the component is optional, because the workspace would provide it"
+		default:
+			u.PathBins = DeclaredBins(w.Ref)
+			if w.Def != nil {
+				u.PathBins = slices.Concat(w.Def.Bins(), w.Def.ExtraBins())
+			}
+			removedLinks = append(removedLinks, o.links...)
+		}
+		p.Unresolved = append(p.Unresolved, u)
+	}
+	// reportCovered says what happens to a covered component.
+	reportCovered := func(w Wanted, kind, to string, o workspaceOutcome) {
+		reprovisioned = append(reprovisioned, RelocationNotice{
+			Kind: kind, Subject: w.Key, From: strings.Join(o.ignored, ", "), To: to, Linked: o.linked,
+			Removed: kind == NoticeHidden && w.Ref.Optional && o.problem == "" && len(o.links) > 0,
+		})
+	}
 	for _, w := range in.Wanted {
+		check, checked := in.Probe.Checks[w.Key]
+		check = homeByName(check, overmount, facts.ResolvedHome)
 		stored, anyStored := in.StoredFragments[w.Key]
 		hasStored := anyStored && !stored.Superseded
 		if w.Def == nil {
+			// The probe result only tells whether links into the workspace
+			// have to go: a fragment installs the tool in any case, and
+			// without one nothing does.
+			o := viewWorkspace(check, nil, imagePath, facts.Path, overmount).outcome(true, overmount)
+			reason := "no component definition in any tier and no stored fragment"
 			if hasStored {
-				c := fragmentComponent(w, stored)
-				// The fragment installs the tool in any case; the probe result
-				// only tells whether links into the workspace have to go.
-				check := in.Probe.Checks[w.Key]
-				v := viewWorkspace(check, nil, facts.Path, overmount)
-				if len(v.hidden) > 0 || len(v.linkedBins) > 0 {
-					from := strings.Join(union(v.hidden, v.linked), ", ")
-					if reason := unsafeLink(v.links, overmount); reason != "" {
-						p.Unresolved = append(p.Unresolved, Unresolved{Key: w.Key, Reason: reason, Optional: w.Ref.Optional})
-						reprovisioned = append(reprovisioned, RelocationNotice{Kind: NoticeHidden, Subject: w.Key, From: from, Linked: len(v.hidden) == 0})
-						continue
-					}
-					c.PathBins = slices.Clone(c.Bins)
-					removedLinks = append(removedLinks, v.links...)
-					reprovisioned = append(reprovisioned, RelocationNotice{Kind: NoticeReprovisioned, Subject: w.Key, From: from, To: OptDir(w.Key), Linked: len(v.hidden) == 0})
+				reason = o.problem
+			}
+			if reason != "" {
+				unresolved(w, reason, o)
+				if o.covered {
+					reportCovered(w, NoticeHidden, "", o)
 				}
-				p.Components = append(p.Components, c)
-				fragmentDirs = append(fragmentDirs, OptDir(w.Key))
 				continue
 			}
-			p.Unresolved = append(p.Unresolved, Unresolved{
-				Key:      w.Key,
-				Reason:   "no component definition in any tier and no stored fragment",
-				Optional: w.Ref.Optional,
-			})
+			c := fragmentComponent(w, stored)
+			if o.covered {
+				c.PathBins = slices.Clone(c.Bins)
+				removedLinks = append(removedLinks, o.links...)
+				reportCovered(w, NoticeReprovisioned, OptDir(w.Key), o)
+			}
+			p.Components = append(p.Components, c)
+			fragmentDirs = append(fragmentDirs, OptDir(w.Key))
 			continue
 		}
 		defs = append(defs, w.Def)
-		check, ok := in.Probe.Checks[w.Key]
-		if !ok {
+		if !checked {
 			return nil, fmt.Errorf("%w %s", ErrMissingCheck, w.Key)
 		}
 		// The workspace rule of DeltaFor is keyed on the overmount home of
@@ -365,22 +394,24 @@ func Build(in Inputs) (*Plan, error) {
 		// location, which the plan reports. The probe cache keeps the raw
 		// result; this is a pure function of the cached result plus the
 		// known overmount prefix, applied at plan time.
-		opts := DeltaOptions{PackageManager: facts.PackageManager, Platform: in.Platform.Value, OvermountHome: overmount, ImagePath: facts.Path}
+		opts := DeltaOptions{PackageManager: facts.PackageManager, Platform: in.Platform.Value, OvermountHome: overmount, ImagePath: imagePath, BasePath: facts.Path}
 		if t, ok := miseTool(w); ok {
 			opts.LockedVersion, _ = in.Lock.Locked(t, misePlatform)
 		}
 		entry, reason := DeltaFor(w.Def, w.Selector(), check, opts)
 		deltaNotices = append(deltaNotices, entry.Notices...)
 		p.ProbeDelta = append(p.ProbeDelta, entry)
+		outcome := workspaceOutcome{covered: entry.Covered, links: entry.Links, linked: entry.Linked, ignored: entry.IgnoredPaths}
+		if entry.LinkProblem {
+			outcome.problem = reason
+		}
 		// reportHidden records what happens to a tool found only under the
 		// overmount home once its outcome is known: re-provisioned to the
 		// persistent location of its installer or the /opt tree of a stored
 		// fragment, or hidden and unresolved when nothing can provision it.
 		reportHidden := func(kind, to string) {
 			if entry.Hidden() {
-				reprovisioned = append(reprovisioned, RelocationNotice{
-					Kind: kind, Subject: w.Key, From: strings.Join(entry.IgnoredPaths, ", "), To: to, Linked: entry.Linked,
-				})
+				reportCovered(w, kind, to, outcome)
 			}
 		}
 		// cover records what the build has to do for a component whose
@@ -405,7 +436,7 @@ func Build(in Inputs) (*Plan, error) {
 				reportHidden(NoticeReprovisioned, OptDir(w.Key))
 				continue
 			}
-			p.Unresolved = append(p.Unresolved, Unresolved{Key: w.Key, Reason: reason, Optional: w.Ref.Optional})
+			unresolved(w, reason, outcome)
 			reportHidden(NoticeHidden, "")
 			continue
 		}
@@ -433,7 +464,12 @@ func Build(in Inputs) (*Plan, error) {
 		if entry.Action != ActionSkip {
 			switch w.Def.Kind() {
 			case component.KindPackage:
-				packages = append(packages, w.Def.Installer.Package.Packages[facts.PackageManager]...)
+				names := w.Def.Installer.Package.Packages[facts.PackageManager]
+				packages = append(packages, names...)
+				if entry.Covered {
+					repair.Packages = append(repair.Packages, names...)
+					repair.Bins = append(repair.Bins, c.PathBins[0])
+				}
 				packageIdx = append(packageIdx, len(p.Components))
 				c.FragmentName = SectionPackages
 			case component.KindMise:
@@ -458,7 +494,9 @@ func Build(in Inputs) (*Plan, error) {
 	}
 
 	if len(packages) > 0 {
-		text, err := PackageFragment(facts.PackageManager, packages)
+		// The directories in which the check after the installation looks.
+		repair.Path = union(lookupOrders(imagePath, facts.Path, overmount)...)
+		text, err := PackageFragment(facts.PackageManager, packages, repair)
 		if err != nil {
 			return nil, err
 		}
@@ -610,8 +648,10 @@ func Build(in Inputs) (*Plan, error) {
 // PATH without those entries, in its order, or the OpenShell default PATH
 // when nothing is left; the 30-mise layer prepends the shims to it. A
 // component or harness PATH keeps its own directories outside the home and
-// is reported when it changed. Without an overmount home, or when nothing
-// has to go, the image keeps its PATH as it is. It returns the notices and
+// is reported when it changed. When nothing has to go, the image keeps its
+// PATH, except that $PATH in a component or harness value is replaced by what
+// it stands for, because the ENV instruction quotes it. Without an overmount
+// home, nothing changes. It returns the notices and
 // the hidden entries, which the plan reports one by one.
 func setImagePath(setup *ImageSetup, basePath []string, overmount string) (notices, hidden []string) {
 	if overmount == "" {
@@ -621,6 +661,10 @@ func setImagePath(setup *ImageSetup, basePath []string, overmount string) (notic
 	entries, fromEnv := imagePathEntries(env["PATH"], basePath)
 	outside, hidden := splitOvermountPath(entries, overmount)
 	if len(hidden) == 0 {
+		if fromEnv && len(basePath) > 0 && strings.Contains(env["PATH"], "$") {
+			env["PATH"] = strings.Join(outside, ":")
+			setup.Env = sortedEnv(env)
+		}
 		return nil, nil
 	}
 	if len(outside) == 0 {
@@ -735,10 +779,28 @@ func clearImageEnv(setup *ImageSetup, baseEnv []EnvVar, overmount string) []stri
 	return notices
 }
 
+// plannedImagePath returns the directories of the PATH the image ends up with
+// before the delta is known: the PATH that the first component or harness
+// with one sets, or the base image's. A component that turns out to be
+// unresolved still counts; the check after the installation sees the real
+// PATH.
+func plannedImagePath(in Inputs, basePath []string) []string {
+	var defs []*component.Component
+	for _, w := range in.Wanted {
+		if w.Def != nil {
+			defs = append(defs, w.Def)
+		}
+	}
+	setup := imageSetupOf(defs)
+	mergeHarnessNeeds(&setup, in.Harnesses)
+	entries, _ := imagePathEntries(envMap(setup.Env)["PATH"], basePath)
+	return entries
+}
+
 // imagePathEntries returns the entries of the PATH the image ends up with:
 // a component or harness PATH value (fromEnv), whose $PATH or ${PATH} entry
-// stands for the base image's PATH, as ENV expands it at build time, or the
-// base image's PATH itself.
+// stands for the base image's PATH, or the base image's PATH itself. The ENV
+// instruction does not expand such an entry (envValue), setImagePath does.
 func imagePathEntries(envPath string, basePath []string) (entries []string, fromEnv bool) {
 	if envPath == "" {
 		return basePath, false

@@ -16,10 +16,13 @@ const MaxOutput = 2048
 
 // ScriptOptions selects the sections of a probe script.
 type ScriptOptions struct {
-	// Facts adds the os, pkgmgr, user, shells, homerc, path, links and env
-	// sections. Without it the script only runs the checks (a partial
+	// Facts adds the os, pkgmgr, user, shells, homerc, path, links, home and
+	// env sections. Without it the script only runs the checks (a partial
 	// probe).
 	Facts bool
+	// OvermountHome is the overmount home whose resolved path the home
+	// section records. Empty leaves that section out.
+	OvermountHome string
 }
 
 // CheckTimeout bounds one component check. The probe script enforces it
@@ -40,8 +43,9 @@ const CheckTimeout = 120 * time.Second
 // primary binary. bins holds, per binary, every PATH hit (paths) and the file
 // it resolves to (real, "" when the image has no readlink or the target
 // cannot be resolved), in the same order (T060). via holds, for each hit, the
-// links on the way from the hit to that file, because one in a mounted
-// workspace leads wherever the workspace wants. dangling lists the links on
+// steps on the way from the hit to that file (links, and directories that
+// ".." leaves again), because one in a mounted workspace leads wherever the
+// workspace wants. dangling lists the links on
 // PATH that are no hit, because their target is missing or not an executable
 // file, with the path they lead to: a mounted workspace can supply it later.
 // session lists the hits and such links in the directories of
@@ -105,8 +109,6 @@ if command -v setsid >/dev/null 2>&1 && command -v sleep >/dev/null 2>&1; then
 fi
 _hd=
 if [ "$(printf abc | head -c 2 2>/dev/null)" = ab ] && command -v cat >/dev/null 2>&1; then _hd=1; fi
-_rl=
-if [ "$(readlink -f / 2>/dev/null)" = / ]; then _rl=1; fi
 _lk=false
 if command -v readlink >/dev/null 2>&1; then _lk=true; fi
 _sdirs=
@@ -159,18 +161,14 @@ _hits() {
 		case $_d in "$_nl") _in=1; continue ;; '' | [!/]*) continue ;; esac
 		_f=$_d/$1
 		case $_seen in *"$_nl$_f$_nl"*) continue ;; esac
-		if [ -f "$_f" ] && [ -x "$_f" ]; then _dl=; elif [ -L "$_f" ]; then _dl=1; else continue; fi
+		_hit "$_f" || continue
 		_seen=$_seen$_f$_nl
 		IFS=$_cifs
-		if [ -n "$_rl" ] && [ -z "$_dl" ]; then
-			_r=$(readlink -f "$_f" 2>/dev/null) || _r=
-		elif [ "$_lk" = true ]; then
+		_r= _v=
+		if [ "$_lk" = true ]; then
 			_r=$(_follow "$_f") || _r=
-		else
-			_r=
+			_v=$(_steps=1; _follow "$_f") || _v=
 		fi
-		_v=
-		if [ "$_lk" = true ]; then _v=$(_steps=1; _follow "$_f") || _v=; fi
 		_v=${_v%,}
 		_j=\"$(_jsafe "$_f")\" _r=\"$(_jsafe "$_r")\"
 		if [ -n "$_in" ]; then
@@ -228,10 +226,12 @@ _check() {
 }
 `
 
-// scriptFacts prints the os, pkgmgr, user, shells, homerc, path, links and
-// env lines. The links line says whether the image has a readlink(1), without
-// which nothing tells where a link leads. The path line lists the directories
-// of PATH in order. The env line lists the exported variables other than PATH, PWD, OLDPWD and _ whose
+// scriptFacts prints the os, pkgmgr, user, shells, homerc, path, links, home
+// and env lines. The links line says whether the image has a readlink(1),
+// without which nothing tells where a link leads. The home line names the
+// overmount home and the path it resolves to, which differ when the home or a
+// directory above it is a link. The path line lists the directories
+// of PATH in order, an empty entry as ".", the working directory it stands for. The env line lists the exported variables other than PATH, PWD, OLDPWD and _ whose
 // value has at least one absolute colon-separated entry, and the names of
 // SearchPaths and StartupEnv with any value, in the order
 // export -p prints them. The names come from export -p (export NAME=... or
@@ -333,14 +333,19 @@ _pdirs=
 _cifs=$IFS
 IFS=:
 set -f
-for _d in $PATH; do
-	case $_d in '') continue ;; esac
-	_pdirs="$_pdirs\"$(_jsafe "$_d")\","
+_pp=$PATH:
+for _d in $_pp; do
+	_pdirs="$_pdirs\"$(_jsafe "${_d:-.}")\","
 done
 set +f
 IFS=$_cifs
 printf '{"type":"path","dirs":[%s]}\n' "${_pdirs%,}"
 printf '{"type":"links","resolves":%s}\n' "$_lk"
+if [ -n "$_ohome" ]; then
+	_r=
+	if [ "$_lk" = true ]; then _r=$(_follow "$_ohome") || _r=; fi
+	printf '{"type":"home","path":"%s","target":"%s"}\n' "$(_jsafe "$_ohome")" "$(_jsafe "${_r:-$_ohome}")"
+fi
 _evars=
 while IFS= read -r _line; do
 	case $_line in
@@ -396,6 +401,7 @@ func Script(reqs []Request, opts ScriptOptions) string {
 	fmt.Fprintf(&b, "_max=%d\n", MaxOutput)
 	fmt.Fprintf(&b, "_tmax=%d\n", int(CheckTimeout/time.Second))
 	fmt.Fprintf(&b, "_sdef=%s\n", shell.Quote(strings.Join(DefaultSessionPath, ":")))
+	fmt.Fprintf(&b, "_ohome=%s\n", shell.Quote(opts.OvermountHome))
 	b.WriteString(scriptHelpers)
 	if opts.Facts {
 		b.WriteString(strings.Replace(scriptFacts, "@RECORDED_ENV@", strings.Join(slices.Concat(searchPathNames(), StartupEnv), " | "), 1))

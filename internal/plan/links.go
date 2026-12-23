@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/rhuss/sandcast/internal/probe"
 )
@@ -56,6 +57,46 @@ type binHits struct {
 	more []binHit
 }
 
+// homeByName returns check with every target and step under resolved, the
+// path the overmount home resolves to, named under the home itself, so that a
+// link which leads there directly is judged like one that names the home. The
+// paths of the hits stay, because the build removes links by them.
+func homeByName(check probe.CheckResult, overmount, resolved string) probe.CheckResult {
+	if overmount == "" || resolved == "" || resolved == overmount {
+		return check
+	}
+	name := func(p string) string {
+		if !UnderOvermount(resolved, path.Clean(p)) {
+			return p
+		}
+		return overmount + strings.TrimPrefix(path.Clean(p), resolved)
+	}
+	names := func(list []string) []string {
+		out := slices.Clone(list)
+		for i, p := range out {
+			out[i] = name(p)
+		}
+		return out
+	}
+	links := func(list []probe.Link) []probe.Link {
+		out := slices.Clone(list)
+		for i := range out {
+			out[i].Target, out[i].Via = name(out[i].Target), names(out[i].Via)
+		}
+		return out
+	}
+	check.Bins = slices.Clone(check.Bins)
+	for i, b := range check.Bins {
+		b.Real, b.Via = names(b.Real), slices.Clone(b.Via)
+		for j, v := range b.Via {
+			b.Via[j] = names(v)
+		}
+		b.Dangling, b.Session = links(b.Dangling), links(b.Session)
+		check.Bins[i] = b
+	}
+	return check
+}
+
 // binHitsOf returns the hits of every name of the check, the primary binary
 // first.
 func binHitsOf(check probe.CheckResult, overmount string) []binHits {
@@ -95,12 +136,11 @@ func binHitsOf(check probe.CheckResult, overmount string) []binHits {
 
 // lookupOrders returns the two orders a session searches: the image PATH
 // without the entries the image leaves out (splitOvermountPath), and the
-// PATH the session script makes of the fallback session PATH, with the mise
-// shims first (sessionPathDirs, OpenShellDefaultPath).
-func lookupOrders(imagePath []string, overmount string) [][]string {
+// PATH the session script makes of the fallback session PATH
+// (sessionLookupPath), which starts from the base image's PATH.
+func lookupOrders(imagePath, basePath []string, overmount string) [][]string {
 	image, _ := splitOvermountPath(imagePath, overmount)
-	session := append([]string{MiseShimsDir}, sessionPathDirs(imagePath, overmount)...)
-	return [][]string{image, append(session, OpenShellDefaultPath...)}
+	return [][]string{image, sessionLookupPath(basePath, overmount)}
 }
 
 // linked returns the first hit of the binary in one of the orders when it
@@ -164,15 +204,45 @@ type mixedBin struct {
 	next    string
 }
 
+// workspaceOutcome is what the workspace rule decides for one component.
+type workspaceOutcome struct {
+	// covered is set when a binary is hidden or linked. The build then
+	// removes links and checks the binaries after the installation.
+	covered bool
+	links   []string
+	// linked is set when only a link, and no hidden binary, is the reason;
+	// ignored names the hits.
+	linked  bool
+	ignored []string
+	// problem is why a link cannot be removed, so that nothing can provide
+	// the component.
+	problem string
+}
+
+// outcome decides for a component of which the image has a copy (found) or
+// not. Without one, hidden binaries change nothing, as it is installed anyway.
+func (v workspaceView) outcome(found bool, overmount string) workspaceOutcome {
+	hidden := found && len(v.hidden) > 0
+	if !hidden && len(v.linkedBins) == 0 {
+		return workspaceOutcome{}
+	}
+	o := workspaceOutcome{covered: true, links: v.links, linked: !hidden, ignored: v.hidden, problem: unsafeLink(v.links, overmount)}
+	if o.linked {
+		o.ignored = union(v.linked)
+	}
+	return o
+}
+
 // viewWorkspace judges the hits of a component. extra are its names that
 // come from provides only; they are judged for links, never for hits that
-// lie under the home at every place.
-func viewWorkspace(check probe.CheckResult, extra, imagePath []string, overmount string) workspaceView {
+// lie under the home at every place. imagePath is the PATH the image ends up
+// with, basePath the one of the base image.
+func viewWorkspace(check probe.CheckResult, extra, imagePath, basePath []string, overmount string) workspaceView {
 	var v workspaceView
 	if overmount == "" {
 		return v
 	}
-	orders := lookupOrders(imagePath, overmount)
+	orders := lookupOrders(imagePath, basePath, overmount)
 	for i, b := range binHitsOf(check, overmount) {
 		var in []string
 		next := ""
@@ -218,7 +288,7 @@ func viewWorkspace(check probe.CheckResult, extra, imagePath []string, overmount
 // can be removed.
 func unsafeLink(links []string, overmount string) string {
 	for _, l := range links {
-		if !plainDirRe.MatchString(l) {
+		if !PlainPath(l) {
 			return fmt.Sprintf("the link %s leads into the overmount home %s and cannot be removed safely, because its path holds characters that need quoting", l, overmount)
 		}
 	}

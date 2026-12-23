@@ -20,13 +20,15 @@ import (
 func (r *run) adaptProfiles(ctx context.Context) (string, error) {
 	r.Log.Phase(PhaseResolve, r.stage)
 	p := r.Plan
-	resolutions, hits, err := Resolve(ctx, r.Engine, r.stage, p.Platform.Value, p)
+	resolutions, paths, err := Resolve(ctx, r.Engine, r.stage, p.Platform.Value, p)
 	if err != nil {
 		return "", err
 	}
 	r.res.Resolutions = resolutions
-	notices, err := checkPaths(p, hits)
-	r.res.Notices = append(r.res.Notices, notices...)
+	notices, err := checkPaths(p, paths)
+	for _, n := range notices {
+		r.notice(n)
+	}
 	if err != nil {
 		return "", err
 	}

@@ -368,7 +368,7 @@ func TestScriptRecordsDanglingLinks(t *testing.T) {
 	want := []BinHits{
 		{Name: "sc-chain", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-chain"), Target: filepath.Join(f.home, "none", "tool"), Via: []string{filepath.Join(f.root, "opt", "step")}}},
 			Session: []Link{{Path: filepath.Join(f.root, "session", "sc-chain"), Target: filepath.Join(f.home, "gone"), Dangling: true}}},
-		{Name: "sc-dir", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-dir"), Target: filepath.Join(f.home, "tools", "sc-dir"), Via: []string{filepath.Join(f.root, "opt", "tools") + "/./sc-dir"}}}},
+		{Name: "sc-dir", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-dir"), Target: filepath.Join(f.home, "tools", "sc-dir"), Via: []string{filepath.Join(f.root, "opt", "tools")}}}},
 		{Name: "sc-noexec", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-noexec"), Target: filepath.Join(f.home, "bin", "sc-noexec")}}},
 		{Name: "sc-loop", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-loop")}}},
 		{Name: "sc-elsewhere", Dangling: []Link{{Path: filepath.Join(f.bin, "sc-elsewhere"), Target: "/nowhere/at/all"}}},
@@ -383,6 +383,36 @@ func TestScriptRecordsDanglingLinks(t *testing.T) {
 			require.Len(t, checks, 1)
 			assert.Empty(t, checks[0].Path, "a dangling link is no hit")
 			assert.Equal(t, want, checks[0].Bins)
+		})
+	}
+}
+
+// TestScriptRecordsStepsAndHome checks the two facts that tell the plan about
+// a way through the overmount home which no link in it reveals: a directory
+// that ".." leaves again, and the path a home below a link resolves to.
+func TestScriptRecordsStepsAndHome(t *testing.T) {
+	f := newLinkFixture(t)
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, "opt", "real"), []byte("#!/bin/sh\n"), 0o755))
+	require.NoError(t, os.Symlink(f.home+"/bin/../../opt/real", filepath.Join(f.bin, "sc-through")))
+	require.NoError(t, os.Symlink("../../../opt/real", filepath.Join(f.bin, "sc-relative")))
+	// The rest of the path must not cancel out a link in the home.
+	require.NoError(t, os.Symlink(".", filepath.Join(f.home, "self")))
+	require.NoError(t, os.Symlink(f.home+"/self/../opt/real", filepath.Join(f.bin, "sc-self")))
+	require.NoError(t, os.Symlink(f.root, filepath.Join(f.root, "alias")))
+	home := filepath.Join(f.root, "alias", "sandbox")
+	script := Script([]Request{{Key: "tool", Bins: []string{"sc-through", "sc-relative", "sc-self"}, Command: "true"}}, ScriptOptions{Facts: true, OvermountHome: home})
+	for name, sh := range shells(t) {
+		t.Run(name, func(t *testing.T) {
+			facts, checks, err := Parse([]byte(runShell(t, sh, script, "PATH="+f.bin+":/usr/bin:/bin")))
+			require.NoError(t, err)
+			assert.Equal(t, home, facts.OvermountHome)
+			assert.Equal(t, f.home, facts.ResolvedHome)
+			real := []string{filepath.Join(f.root, "opt", "real")}
+			assert.Equal(t, []BinHits{
+				{Name: "sc-through", Paths: []string{filepath.Join(f.bin, "sc-through")}, Real: real, Via: [][]string{{filepath.Join(f.home, "bin")}}},
+				{Name: "sc-relative", Paths: []string{filepath.Join(f.bin, "sc-relative")}, Real: real},
+				{Name: "sc-self", Paths: []string{filepath.Join(f.bin, "sc-self")}, Real: real, Via: [][]string{{filepath.Join(f.home, "self")}}},
+			}, checks[0].Bins)
 		})
 	}
 }
@@ -490,7 +520,8 @@ func TestScriptEnvFact(t *testing.T) {
 }
 
 // TestScriptPathFact checks the path fact: the directories of PATH in
-// order, without empty or duplicate entries.
+// order, without duplicates, and an empty entry, also a trailing one, as the
+// working directory.
 func TestScriptPathFact(t *testing.T) {
 	script := Script(nil, ScriptOptions{Facts: true})
 	for name, sh := range shells(t) {
@@ -499,7 +530,14 @@ func TestScriptPathFact(t *testing.T) {
 		require.NotNil(t, facts, name)
 		require.NotEmpty(t, facts.Path, name)
 		assert.Equal(t, "/opt/x/bin", facts.Path[0], name)
+		assert.Equal(t, ".", facts.Path[1], name)
 		assert.NotContains(t, facts.Path, "", name)
+		facts, _, err = Parse([]byte(runShell(t, sh, script, "PATH=/usr/bin:/bin:")))
+		require.NoError(t, err, name)
+		assert.Equal(t, []string{"/usr/bin", "/bin", "."}, facts.Path, "%s: a trailing colon", name)
+		facts, _, err = Parse([]byte(runShell(t, sh, script, "PATH=/opt/x/bin:/usr/bin:/bin:/opt/x/bin")))
+		require.NoError(t, err, name)
+		assert.Equal(t, []string{"/opt/x/bin", "/usr/bin", "/bin"}, facts.Path, name)
 		assert.Equal(t, 1, strings.Count(strings.Join(facts.Path, ":")+":", "/opt/x/bin:"), name)
 	}
 }

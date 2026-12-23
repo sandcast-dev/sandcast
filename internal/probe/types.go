@@ -45,7 +45,8 @@ type Facts struct {
 	// referencing $PATH (R-05).
 	HomeRCResetsPath []string `json:"home_rc_resets_path,omitempty" yaml:"home_rc_resets_path,omitempty"`
 	// Path lists the directories of the base image's PATH as the probe
-	// container saw it, in order, without empty or duplicate entries. The
+	// container saw it, in order, without duplicates. An empty entry is
+	// recorded as ".", the working directory it stands for. The
 	// session environment re-exports the ones beyond the OpenShell default
 	// PATH (I-1).
 	Path []string `json:"path,omitempty" yaml:"path,omitempty"`
@@ -59,6 +60,11 @@ type Facts struct {
 	// targets of links are unknown, so the plan cannot tell which of them
 	// lead into the overmount home.
 	ResolvesLinks bool `json:"resolves_links" yaml:"resolves_links"`
+	// OvermountHome is the overmount home the facts were probed for
+	// (Options.OvermountHome), and ResolvedHome the path it resolves to in the
+	// image. They differ when the home or a directory above it is a link.
+	OvermountHome string `json:"overmount_home,omitempty" yaml:"overmount_home,omitempty"`
+	ResolvedHome  string `json:"resolved_home,omitempty" yaml:"resolved_home,omitempty"`
 	// ProbedAt is the RFC 3339 time of the probe run. It is kept out of YAML
 	// so that plans stay byte-identical.
 	ProbedAt string `json:"probed_at" yaml:"-"`
@@ -71,14 +77,15 @@ type EnvVar struct {
 }
 
 // BinHits are the PATH hits of one binary of a component. Real holds the
-// resolved target of each hit (readlink -f), "" where it could not be
+// target of each hit with every link followed, "" where it could not be
 // resolved; it is nil or as long as Paths.
 type BinHits struct {
 	Name  string   `json:"name" yaml:"name"`
 	Paths []string `json:"paths,omitempty" yaml:"paths,omitempty"`
 	Real  []string `json:"real,omitempty" yaml:"real,omitempty"`
-	// Via holds, per path, the links on the way to its target besides the
-	// path itself. It is nil when there is none.
+	// Via holds, per path, the steps on the way to its target besides the
+	// path itself: links, and directories that ".." leaves again. It is nil
+	// when there is none.
 	Via [][]string `json:"via,omitempty" yaml:"via,omitempty"`
 	// Dangling are the links on PATH, in PATH order, that are no hit because
 	// their target is missing or no executable file.
@@ -93,7 +100,7 @@ type BinHits struct {
 type Link struct {
 	Path   string `json:"path" yaml:"path"`
 	Target string `json:"target" yaml:"target"`
-	// Via are the links on the way to the target besides the path itself.
+	// Via are the steps on the way to the target, as in BinHits.
 	Via []string `json:"via,omitempty" yaml:"via,omitempty"`
 	// Dangling is set in BinHits.Session for a link without an executable
 	// target.

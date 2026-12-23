@@ -18,20 +18,23 @@ import (
 // links binaries of every installer kind into the overmount home. Only git
 // and npx have a target in the image, that of git a link that leads out of
 // the home again, as in a virtual environment; the other links dangle until
-// a workspace is mounted. PERLLIB has a relative entry.
+// a workspace is mounted. The package of file is current, but its program is
+// such a link, and so is an optional tool that nothing can install. PERLLIB
+// has a relative entry.
 const linkedBaseContainerfile = `FROM ghcr.io/nvidia/openshell-community/sandboxes/base:latest
 USER root
 RUN mkdir -p /sandbox/bin /opt/perl \
  && ln -s /usr/bin/git /sandbox/bin/git \
  && printf '#!/bin/sh\n' > /sandbox/bin/npx && chmod 0755 /sandbox/bin/npx \
- && for t in git npx jq sctool scfrag mise; do ln -sf /sandbox/bin/$t /usr/local/bin/$t || exit 1; done
+ && for t in git npx jq sctool scfrag mise scgone; do ln -sf /sandbox/bin/$t /usr/local/bin/$t || exit 1; done \
+ && apt-get update && apt-get install -y --no-install-recommends file && ln -sf /sandbox/bin/file /usr/bin/file
 ENV PERLLIB=lib:/opt/perl
 USER sandbox
 `
 
 // workspaceTools are the tools the workspace plants in its bin directory,
 // behind the links of the derived base image.
-var workspaceTools = []string{"git", "npx", "jq", "sctool", "scfrag", "mise"}
+var workspaceTools = []string{"git", "npx", "jq", "sctool", "scfrag", "mise", "scgone", "file"}
 
 // linkedWorkspace creates a workspace whose planted files show up as PLANTED:
 // the targets of the links, an interpreter in uv's default directory and a
@@ -62,7 +65,7 @@ func linkedWorkspace(t *testing.T) string {
 const workspaceScript = `#!/bin/sh
 cd /sandbox
 export UV_NO_CACHE=1
-for t in "git --version" "npx --version" "jq --version" "sctool" "scfrag" "mise --version"; do
+for t in "git --version" "npx --version" "jq --version" "sctool" "scfrag" "mise --version" "scgone" "file --version"; do
 	$t 2>&1 | sed "s/^/TOOL ${t%% *} /"
 done
 uvcase() {
@@ -118,7 +121,7 @@ components:
     image: ` + repo + `
 `
 	}
-	dir := project(t, manifest("  - key: git\n  - key: jq\n  - key: node\n  - key: sctool\n  - key: scfrag\n"))
+	dir := project(t, manifest("  - key: git\n  - key: jq\n  - key: node\n  - key: sctool\n  - key: scfrag\n  - key: scfile\n  - key: scgone\n    optional: true\n"))
 	recipes := filepath.Join(dir, ".sandcast", "recipes")
 	require.NoError(t, os.MkdirAll(recipes, 0o755))
 	// The script writes with a redirection, which would go through the link.
@@ -135,6 +138,18 @@ installer:
 check:
   command: sctool
 provides: [sctool]
+`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(recipes, "scfile.yaml"), []byte(`key: scfile
+name: scfile
+description: A package component.
+installer:
+  package:
+    packages:
+      apt-get: [file]
+    bins: [file]
+check:
+  command: file --version
+provides: [file]
 `), 0o644))
 	writeFragment(t, dir, "scfrag", "USER root\nRUN printf '#!/bin/sh\\necho INSTALLED scfrag\\n' > /usr/bin/scfrag && chmod 0755 /usr/bin/scfrag\nUSER sandbox\n")
 
@@ -158,14 +173,15 @@ provides: [sctool]
 		} `yaml:"image"`
 	}
 	require.NoError(t, yaml.Unmarshal(data, &p))
-	assert.Equal(t, []string{"/usr/local/bin/git", "/usr/local/bin/jq", "/usr/local/bin/npx", "/usr/local/bin/scfrag", "/usr/local/bin/sctool"}, p.Image.RemovedLinks)
+	// /bin is a link to /usr/bin in this image, so file has two names.
+	assert.Equal(t, []string{"/bin/file", "/usr/bin/file", "/usr/local/bin/git", "/usr/local/bin/jq", "/usr/local/bin/npx", "/usr/local/bin/scfrag", "/usr/local/bin/scgone", "/usr/local/bin/sctool"}, p.Image.RemovedLinks)
 	log, err := os.ReadFile(filepath.Join(dir, ".sandcast", "build", "openshell", "build.log"))
 	require.NoError(t, err)
 	assert.Contains(t, string(log), "removing the link /usr/local/bin/git into the overmount home /sandbox")
 	assert.Contains(t, string(log), "sandcast: removed the link /usr/local/bin/git -> /sandbox/bin/git")
 
 	image, ws := repo+":latest", linkedWorkspace(t)
-	cases := []string{"git", "npx", "jq", "sctool", "scfrag", "mise", "uv-find", "uv-run", "perl"}
+	cases := []string{"git", "npx", "jq", "sctool", "scfrag", "mise", "scgone", "file", "uv-find", "uv-run", "perl"}
 
 	// Control: with the base image, every planted file runs. uv needs its
 	// default directory for that, which the community image overrides.
@@ -189,6 +205,8 @@ provides: [sctool]
 		assert.Contains(t, got["jq"], "jq-", name)
 		assert.Contains(t, got["sctool"], "INSTALLED sctool", name)
 		assert.Contains(t, got["scfrag"], "INSTALLED scfrag", name)
+		assert.Contains(t, got["file"], "file-", "%s: the reinstallation brought the program back", name)
+		assert.Contains(t, got["scgone"], "not found", name)
 		assert.Contains(t, got["uv-run"], "ran", name)
 		assert.Contains(t, got["perl"], "Can't locate ScPlanted.pm", name)
 	}
@@ -200,6 +218,9 @@ provides: [sctool]
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "DIR=/opt/sandcast/uv/python")
 	assert.Contains(t, out, "FOUND=/opt/sandcast/uv/python/cpython-3.12")
-	_, err = exec.Command(engine, "image", "exists", "localhost/sandcast-it-linked:sandcast-stage").Output()
-	assert.Error(t, err, "no stage image is left")
+	// The stage has a tag of its own per build (sandcast-stage-<random>).
+	tags, err := exec.Command(engine, "image", "ls", "--format", "{{.Repository}}:{{.Tag}}").Output()
+	require.NoError(t, err)
+	require.Contains(t, string(tags), image)
+	assert.NotContains(t, string(tags), repo+":sandcast-stage", "no stage image is left")
 }

@@ -31,9 +31,13 @@ type DeltaOptions struct {
 	// the workspace volume is mounted over. Empty (the container target)
 	// turns the workspace rule off.
 	OvermountHome string
-	// ImagePath are the directories of the base image's PATH in order, which
-	// decide the first hit a session finds.
+	// ImagePath are the directories of the PATH the image ends up with, in
+	// order. They decide the first hit a session finds.
 	ImagePath []string
+	// BasePath are the directories of the base image's PATH, from which the
+	// session script completes the bare fallback PATH. Nil means ImagePath,
+	// which differs only when a component or a harness sets PATH.
+	BasePath []string
 }
 
 // DeltaFor derives the probe delta entry for one component from its probe
@@ -51,7 +55,8 @@ type DeltaOptions struct {
 // binary lies in a directory under the home and another copy exists outside,
 // a notice names it, and for the primary binary, which the check runs, the
 // probed version may have come from the hidden hit and counts as unknown. A
-// binary without any hit changes nothing.
+// binary without any hit changes nothing. When a link cannot be removed, the
+// component is missing and unresolvable, whatever could install it.
 //
 // Then, for a mise component with a lock entry, a present version equal to
 // the locked one means skip, and a different or unknown one means shadow
@@ -73,20 +78,20 @@ func DeltaFor(c *component.Component, selector string, check probe.CheckResult, 
 	primaryMixed := false
 	locked := kind == component.KindMise && o.LockedVersion != ""
 
-	v := viewWorkspace(check, c.ExtraBins(), o.ImagePath, o.OvermountHome)
-	hidden := found && len(v.hidden) > 0
-	linked := len(v.linkedBins) > 0
-	if hidden || linked {
-		e.Covered, e.Links = true, v.links
+	basePath := o.BasePath
+	if basePath == nil {
+		basePath = o.ImagePath
 	}
-	keeps := locked && found
+	v := viewWorkspace(check, c.ExtraBins(), o.ImagePath, basePath, o.OvermountHome)
+	w := v.outcome(found, o.OvermountHome)
+	e.Covered, e.Links = w.covered, w.links
+	linked := len(v.linkedBins) > 0
+	keeps := w.linked && locked && found && w.problem == ""
 	switch {
-	case hidden || linked && !keeps:
+	case w.covered && !keeps:
 		// The plan reports the re-provisioning with its target (plan.Build,
 		// RelocationNotice), so no notice here.
-		if e.Linked, e.IgnoredPaths = !hidden, v.hidden; e.Linked {
-			e.IgnoredPaths = union(v.linked)
-		}
+		e.Linked, e.IgnoredPaths = w.linked, w.ignored
 		found = false
 		e.InstalledVersion = ""
 	case found:
@@ -113,11 +118,9 @@ func DeltaFor(c *component.Component, selector string, check probe.CheckResult, 
 			e.InstalledVersion = ""
 		}
 	}
-	if e.Covered {
-		if reason := unsafeLink(e.Links, o.OvermountHome); reason != "" {
-			e.LinkProblem, e.Action = true, ActionUnresolvable
-			return e, reason
-		}
+	if w.problem != "" {
+		e.Status, e.LinkProblem, e.Action = string(probe.StatusMissing), true, ActionUnresolvable
+		return e, w.problem
 	}
 	if !found {
 		e.Status = string(probe.StatusMissing)

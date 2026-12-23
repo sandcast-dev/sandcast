@@ -26,7 +26,8 @@ One small project goes from an empty directory to a built image. It uses the con
 2. The build log names every phase and the outcome.
 3. A credential inside a zip file stops the build, and an archive that cannot be checked is named.
 4. An image that fails its checks is not pushed.
-5. The integration test for workspace isolation shows planted files that do not run (slow, needs mise 2026.10.4).
+
+The steps do not cover workspace isolation (issues #22 to #24), because the rule is off for the container target. `TestWorkspaceLinksDoNotRun` checks it, see [Not covered here](#not-covered-here).
 
 All commands run from the root of the sandcast checkout. The project and the sandcast cache live in `/tmp/sc-try`.
 
@@ -160,7 +161,7 @@ podman rmi localhost/sc-try:latest localhost:9/sc-broken:latest; rm -rf /tmp/sc-
 
 ## Not covered here
 
-- **Workspace isolation (US5):** it needs a base image with planted links and a workspace mounted over it. `TestWorkspaceLinksDoNotRun` in `tests/integration/workspace_test.go` does that with a control. It needs a mise that writes lockfile version 3, such as 2026.10.4.
+- **Workspace isolation (US5):** it needs a base image with planted links and a workspace mounted over it. `TestWorkspaceLinksDoNotRun` in `tests/integration/workspace_test.go` does that with a control. It needs a mise that writes lockfile version 3, such as 2026.10.4. Run it with `make build && go test -tags integration -count=1 -timeout 30m -run TestWorkspaceLinksDoNotRun ./tests/integration/...`.
 - **A killed sandcast on Linux (US3):** `go test ./internal/proc` on Linux kills a parent process and checks its child. On macOS there is no such protection, as the build guide says.
 - **A push with a credential in its output (US1):** covered by unit tests, because it would need a registry that prints one.
 

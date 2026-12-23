@@ -3,6 +3,7 @@ _sysroot=
 _max=2048
 _tmax=120
 _sdef='/usr/local/bin:/usr/bin:/bin'
+_ohome=''
 _nl='
 '
 _tab=$(printf '\t')
@@ -33,7 +34,7 @@ _jsafe() {
 }
 _steps= _fhome= _frhome=
 _follow() {
-	_fo= _fr=$1 _fn=0
+	_fo= _fr=$1 _fn=0 _fd=
 	while [ -n "$_fr" ]; do
 		case $_fr in /*) _fr=${_fr#/}; continue ;; esac
 		if [ -n "$_fhome" ]; then
@@ -45,18 +46,22 @@ _follow() {
 		esac
 		case $_fc in
 		.) continue ;;
-		..) _fo=${_fo%/*}; continue ;;
+		..)
+			if [ -n "$_steps" ] && [ -n "$_fd" ]; then printf '"%s",' "$(_jsafe "$_fo")"; fi
+			_fo=${_fo%/*} _fd=
+			continue
+			;;
 		esac
 		if [ -L "$_fo/$_fc" ]; then
 			_fn=$((_fn + 1))
 			[ "$_fn" -le 40 ] || return 1
-			if [ -n "$_steps" ] && [ "$_fn" -gt 1 ]; then printf '"%s",' "$(_jsafe "$_fo/$_fc${_fr:+/$_fr}")"; fi
+			if [ -n "$_steps" ] && [ "$_fn" -gt 1 ]; then printf '"%s",' "$(_jsafe "$_fo/$_fc")"; fi
 			_ft=$(readlink "$_fo/$_fc" 2>/dev/null) || return 1
 			[ -n "$_ft" ] || return 1
 			case $_ft in /*) _fo= ;; esac
-			_fr=$_ft${_fr:+/$_fr}
+			_fr=$_ft${_fr:+/$_fr} _fd=
 		else
-			_fo=$_fo/$_fc
+			_fo=$_fo/$_fc _fd=${_fn#0}
 		fi
 	done
 	[ -n "$_steps" ] || printf '%s' "${_fo:-/}"
@@ -70,6 +75,12 @@ _inhome() {
 	case $1 in "$_fhome" | "$_fhome"/* | "$_frhome" | "$_frhome"/*) return 0 ;; esac
 	return 1
 }
+_hit() {
+	_dl=
+	if [ -f "$1" ] && [ -x "$1" ]; then return 0; fi
+	[ -L "$1" ] || return 1
+	_dl=1
+}
 _cut='?'
 while [ ${#_cut} -lt "$_max" ]; do _cut=$_cut$_cut; done
 _to=
@@ -80,8 +91,6 @@ if command -v setsid >/dev/null 2>&1 && command -v sleep >/dev/null 2>&1; then
 fi
 _hd=
 if [ "$(printf abc | head -c 2 2>/dev/null)" = ab ] && command -v cat >/dev/null 2>&1; then _hd=1; fi
-_rl=
-if [ "$(readlink -f / 2>/dev/null)" = / ]; then _rl=1; fi
 _lk=false
 if command -v readlink >/dev/null 2>&1; then _lk=true; fi
 _sdirs=
@@ -134,18 +143,14 @@ _hits() {
 		case $_d in "$_nl") _in=1; continue ;; '' | [!/]*) continue ;; esac
 		_f=$_d/$1
 		case $_seen in *"$_nl$_f$_nl"*) continue ;; esac
-		if [ -f "$_f" ] && [ -x "$_f" ]; then _dl=; elif [ -L "$_f" ]; then _dl=1; else continue; fi
+		_hit "$_f" || continue
 		_seen=$_seen$_f$_nl
 		IFS=$_cifs
-		if [ -n "$_rl" ] && [ -z "$_dl" ]; then
-			_r=$(readlink -f "$_f" 2>/dev/null) || _r=
-		elif [ "$_lk" = true ]; then
+		_r= _v=
+		if [ "$_lk" = true ]; then
 			_r=$(_follow "$_f") || _r=
-		else
-			_r=
+			_v=$(_steps=1; _follow "$_f") || _v=
 		fi
-		_v=
-		if [ "$_lk" = true ]; then _v=$(_steps=1; _follow "$_f") || _v=; fi
 		_v=${_v%,}
 		_j=\"$(_jsafe "$_f")\" _r=\"$(_jsafe "$_r")\"
 		if [ -n "$_in" ]; then
@@ -291,14 +296,19 @@ _pdirs=
 _cifs=$IFS
 IFS=:
 set -f
-for _d in $PATH; do
-	case $_d in '') continue ;; esac
-	_pdirs="$_pdirs\"$(_jsafe "$_d")\","
+_pp=$PATH:
+for _d in $_pp; do
+	_pdirs="$_pdirs\"$(_jsafe "${_d:-.}")\","
 done
 set +f
 IFS=$_cifs
 printf '{"type":"path","dirs":[%s]}\n' "${_pdirs%,}"
 printf '{"type":"links","resolves":%s}\n' "$_lk"
+if [ -n "$_ohome" ]; then
+	_r=
+	if [ "$_lk" = true ]; then _r=$(_follow "$_ohome") || _r=; fi
+	printf '{"type":"home","path":"%s","target":"%s"}\n' "$(_jsafe "$_ohome")" "$(_jsafe "${_r:-$_ohome}")"
+fi
 _evars=
 while IFS= read -r _line; do
 	case $_line in
