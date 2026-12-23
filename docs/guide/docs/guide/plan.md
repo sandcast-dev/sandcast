@@ -115,7 +115,7 @@ The inputs and conditions most likely to break a reader's run. The named task pi
 ### Task 6: OpenShell and network access
 
 - **Page:** `network-access.adoc`. Voice concepts. Persona both.
-- **Outline:** The six OpenShell terms in plain words. Who does what: sandcast writes, the gateway stores, the sandbox enforces. How the effective policy is formed (diagram `network-access`). Importing grants nothing until a provider is attached. Child processes share the access. What replaces the policy of the image.
+- **Outline:** The six OpenShell terms in plain words. Who does what: sandcast writes, the gateway stores and composes, the supervisor outside the sandbox decides (openshell:docs/about/architecture.mdx:41-44,81-92), and the sandbox only reports what a program tries to do. How the effective policy is formed (diagram `network-access`). Importing grants nothing until a provider is attached. Child processes share the access. What replaces the policy of the image.
 - **Facts:** Notes: openshell-profiles sections 1 and 6. Ancestors: openshell:crates/openshell-supervisor-network/data/sandbox-policy.rego:147-172. Overrides: openshell:docs/how-it-works/policies/manage-policies.mdx:44-67, openshell:docs/how-it-works/policies/overview.mdx:82-88.
 - **Rules:** require `image::network-access\.svg`, `provider profile`, `OPENSHELL_SANDBOX_POLICY`; forbid `only the agent (may|can) reach`.
 

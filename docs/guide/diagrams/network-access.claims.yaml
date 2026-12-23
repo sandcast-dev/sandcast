@@ -1,0 +1,105 @@
+diagram: network-access
+claims:
+  - id: image-policy
+    kind: contains
+    elements: [f_image, f_image_t, policy]
+    text: sandcast copies the policy file into the image at /etc/openshell/policy.yaml.
+    sources: ["sandcast:internal/build/sections.go:17", "sandcast:internal/build/sections.go:428-432", "openshell:docs/how-it-works/policies/manage-policies.mdx:55-63"]
+  - id: policy-file
+    kind: label
+    elements: [policy]
+    text: The policy file has filesystem, landlock and process sections and an empty network section.
+    sources: ["sandcast:internal/policy/policy.go:148-158", "sandcast:internal/policy/policy.go:237-239"]
+  - id: base-policy
+    kind: connects
+    elements: [a_base, t_base, t_first]
+    text: When the gateway has no saved policy for the sandbox, the sandbox runtime reads the file from the image and the supervisor uploads it to the gateway, where it becomes the base policy. The arrow shows where the policy comes from, not a direct connection from the image to the gateway.
+    sources: ["openshell:crates/openshell-sandbox/src/boundary_server.rs:3000-3039", "openshell:crates/openshell-supervisor/src/lib.rs:1241-1254", "openshell:crates/openshell-supervisor/src/lib.rs:3137-3193", "openshell:docs/how-it-works/policies/overview.mdx:69-74"]
+  - id: gateway
+    kind: contains
+    elements: [f_gateway, f_gateway_t, effective, provider]
+    text: The gateway stores the provider and composes the effective policy.
+    sources: ["openshell:docs/how-it-works/providers/overview.mdx:26-29", "openshell:docs/how-it-works/providers/profiles.mdx:11", "openshell:crates/openshell-server/src/grpc/policy.rs:3046-3085"]
+  - id: effective-policy
+    kind: label
+    elements: [effective]
+    text: The effective policy combines the base policy with the rules of the attached providers, and it is the policy the sandbox enforces.
+    sources: ["openshell:docs/how-it-works/policies/overview.mdx:69-74"]
+  - id: provider
+    kind: label
+    elements: [provider]
+    text: The profile go-proxy lists proxy.golang.org on port 443 (one of three hosts) and the go executable. sandcast replaces the program paths with the paths inside the image, so the box shows only the end of the path.
+    sources: ["sandcast:profiles/overlay/go-proxy.yaml:28-42", "sandcast:internal/profile/adapt.go:99-105"]
+  - id: provider-rule
+    kind: connects
+    elements: [a_adds, t_adds]
+    text: The gateway turns each attached provider with active endpoints into one network rule with the endpoints and binaries of its profile, and adds it to the policy.
+    sources: ["openshell:crates/openshell-server/src/grpc/policy.rs:3627-3692", "openshell:crates/openshell-providers/src/profiles.rs:1040-1046", "openshell:crates/openshell-policy/src/compose.rs:70-91"]
+  - id: policy-delivery
+    kind: connects
+    elements: [a_sent, t_sent]
+    text: The gateway delivers the effective policy to the supervisor, which connects back to the gateway for it.
+    sources: ["openshell:docs/about/architecture.mdx:22-24", "openshell:docs/about/architecture.mdx:36", "openshell:crates/openshell-supervisor/src/lib.rs:3119-3120"]
+  - id: sandbox
+    kind: contains
+    elements: [f_sandbox, f_sandbox_t, go]
+    text: The tools run in the sandbox, inside the boundary.
+    sources: ["openshell:docs/about/architecture.mdx:30", "openshell:docs/about/architecture.mdx:46"]
+  - id: go-command
+    kind: label
+    elements: [go]
+    text: The go command downloads modules itself, from proxy.golang.org.
+    sources: ["sandcast:profiles/overlay/go-proxy.yaml:11", "sandcast:profiles/overlay/go-proxy.yaml:20"]
+  - id: request
+    kind: connects
+    elements: [a_request]
+    text: The sandbox identifies the calling program and the request travels to the supervisor. This is the only way out of the sandbox.
+    sources: ["openshell:docs/about/architecture.mdx:81-92"]
+  - id: supervisor
+    kind: contains
+    elements: [f_supervisor, f_supervisor_t, dest, prog]
+    text: The supervisor checks the request. It sits on the other side of the sandbox boundary, and the sandbox itself never makes policy decisions.
+    sources: ["openshell:docs/about/architecture.mdx:32", "openshell:docs/about/architecture.mdx:41-44", "openshell:docs/about/architecture.mdx:111-120"]
+  - id: destination-check
+    kind: label
+    elements: [dest]
+    text: The host and the port of the request must match an endpoint of the rule.
+    sources: ["openshell:crates/openshell-supervisor-network/data/sandbox-policy.rego:107-136", "openshell:docs/how-it-works/policies/network-rules.mdx:83-85"]
+  - id: program-check
+    kind: label
+    elements: [prog]
+    text: The executable that opens the connection, or one of its parent processes, must match a binary of the rule.
+    sources: ["openshell:crates/openshell-supervisor-network/data/sandbox-policy.rego:144-172", "openshell:docs/how-it-works/policies/schema.mdx:602-603", "openshell:crates/openshell-supervisor-network/src/proxy.rs:4237-4309"]
+  - id: both-in-one-rule
+    kind: label
+    elements: [t_and, t_both]
+    text: The connection needs one rule in which both the endpoint and the binary match.
+    sources: ["openshell:crates/openshell-supervisor-network/data/sandbox-policy.rego:91-99", "openshell:crates/openshell-supervisor-network/data/sandbox-policy.rego:180-185", "openshell:crates/openshell-supervisor-network/src/opa.rs:855-897"]
+  - id: allowed
+    kind: connects
+    elements: [a_allowed, t_allowed]
+    text: If the request is allowed, the supervisor opens the real connection and relays the traffic.
+    sources: ["openshell:docs/about/architecture.mdx:88"]
+  - id: host
+    kind: label
+    elements: [host]
+    text: The public Go module proxy is proxy.golang.org on port 443.
+    sources: ["sandcast:profiles/overlay/go-proxy.yaml:30-34"]
+  - id: denied-arrow
+    kind: connects
+    elements: [a_denied, t_else]
+    text: If no rule matches, OpenShell denies the connection.
+    sources: ["openshell:docs/how-it-works/policies/network-rules.mdx:83-85", "openshell:crates/openshell-supervisor-network/data/sandbox-policy.rego:180-185"]
+  - id: denied
+    kind: label
+    elements: [denied]
+    text: The result without a matching rule is a denied connection.
+    sources: ["openshell:docs/how-it-works/policies/network-rules.mdx:18-20"]
+  - id: no-provider
+    kind: label
+    elements: [t_none]
+    text: The policy file from sandcast has no network rules, so without an attached provider the effective policy has none, and every outbound connection is denied. This holds for the policy file as sandcast writes it, before anyone adds rules to the sandbox policy by hand.
+    sources: ["sandcast:internal/policy/policy.go:148-158", "openshell:crates/openshell-server/src/grpc/policy.rs:3064-3085", "openshell:crates/openshell-supervisor-network/data/sandbox-policy.rego:64-69", "openshell:docs/how-it-works/policies/overview.mdx:40-42"]
+  - id: legend
+    kind: legend
+    elements: [lg_you, lg_you_t, lg_openshell, lg_openshell_t, lg_policy, lg_policy_t, lg_admin, lg_admin_t, lg_public, lg_public_t]

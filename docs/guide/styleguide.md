@@ -23,3 +23,8 @@ Project terms and rules that every page follows, on top of the built-in style ru
 - Versions and commits come from the baseline attributes, never typed.
 - Task pages: a short paragraph on why, then numbered steps, then a `Check:` line with the expected result.
 - The guide has its own command and configuration reference. Verify it against the code, not against `docs/cli.md` or `docs/configuration.md`.
+
+## Diagram colors
+
+- Besides the palette of the global constraints, a white box with a gray (`#495057`) border is a server outside OpenShell, for example `proxy.golang.org`.
+- Gray stands for sandcast in `capture-to-sandbox` and for OpenShell in `network-access`; each legend says which.
