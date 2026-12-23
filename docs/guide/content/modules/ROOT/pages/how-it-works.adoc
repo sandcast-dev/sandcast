@@ -1,15 +1,17 @@
 = How sandcast works
 
 // Sources:
-// sandcast:skills/capture/SKILL.md:9-20,37-49,85-99,103-128,132-153,364-384
+// sandcast:skills/capture/SKILL.md:9-20,37-49,60-66,85-99,103-128,132-153,364-384
 // sandcast:skills/build/SKILL.md:9-10,205-243,249-261
 // sandcast:internal/capture/match.go:139-194
 // sandcast:internal/component/types.go:33-44,64-68,92-95
 // sandcast:internal/manifest/manifest.go:37-66
 // sandcast:internal/cli/init.go:18-92
+// sandcast:README.md:80
 // sandcast:internal/fsutil/layout.go:12-23,203-226
 // sandcast:components/claude-code.yaml:7-14
 // sandcast:components/node.yaml:16
+// sandcast:internal/cli/lock.go:36-54,105
 // sandcast:internal/mise/lock.go:250-302
 // sandcast:internal/mise/lockcmd.go:134-147
 // mise:README.md:62
@@ -24,12 +26,12 @@
 // sandcast:internal/plan/fragments.go:17,28-74
 // sandcast:base-images.yaml:8-16
 // sandcast:internal/cli/build.go:68-80
-// sandcast:internal/build/build.go:108-114,146-158,175-208,228-246
+// sandcast:internal/build/build.go:73-74,108-114,146-158,175-208,228-246
 // sandcast:internal/build/resolve.go:38-72,103-142
 // sandcast:internal/build/assemble.go:82-91
 // sandcast:internal/verify/verify.go:120-149,324-334
 // sandcast:internal/pipeline/pipeline.go:400-425
-// sandcast:internal/harness/claudecode/scaffold.go:108-116
+// sandcast:internal/harness/claudecode/scaffold.go:108-116,221-226,261-270,338-369
 // sandcast:internal/pipeline/profiles.go:256-262,343-351
 // sandcast:policy/default-v0.1.13.yaml:17-34
 // sandcast:embed.go:1-27
@@ -43,7 +45,8 @@
 sandcast splits its work into two halves.
 The capture finds out what your project needs and writes it down.
 The build turns that record into a sandbox image and into the network profiles that belong to it.
-Between the two halves are text files that you review and commit, so anyone with the repository can run the build again without an agent.
+Between the two halves are text files that you review and commit.
+As long as everything the manifest refers to is in the repository too, another machine can run the build again without an agent.
 
 image::capture-to-sandbox.svg["Flow from the project through capture, the manifest and the lockfile to sandcast build, which produces the sandbox image and the network profiles for the OpenShell gateway",role=expand]
 
@@ -63,7 +66,7 @@ xref:developer/capture.adoc[Capture your first project] and xref:developer/witho
 == The lockfile fixes the tool versions
 
 A manifest can ask for Go or Claude Code without naming a version.
-`sandcast lock` turns such a request into an exact version and records it in the _lockfile_, `.sandcast/mise.lock`, with a checksum for each platform.
+`sandcast lock` turns such a request into an exact version and records it in the _lockfile_, `.sandcast/mise.lock`, with a checksum for each platform you lock.
 Rust is the exception: the lockfile holds only its version, and rustup verifies the download.
 The command uses https://mise.jdx.dev[mise], a manager for development tools, which also installs these tools inside the image.
 
@@ -71,12 +74,12 @@ System packages such as `git` and `zsh` come from the package manager of the bas
 
 == The probe looks inside the base image
 
-A base image already contains some tools, and sandcast does not install those a second time without a reason.
-To find out what is there, it starts a throwaway container from the base image.
+To find out which tools the base image already contains, sandcast starts a throwaway container from it.
 This _probe_ records the operating system, the package manager, the user and the shells, and it runs the check of every component.
 
-sandcast caches the result for each image digest and platform, so another run against the same image starts no container.
-It still pulls the base image first, and therefore notices when a tag points to a new image.
+sandcast caches the result for each image digest and platform, and later runs start a container only for checks that are not cached yet, for example after you add a component.
+It still pulls the base image each time to follow a tag that has moved.
+If the pull fails, it uses the local copy and prints a notice, so you can be working with an older image.
 
 == The plan chooses an action for every component
 
@@ -105,9 +108,8 @@ Every component gets one of four actions:
 |===
 
 For a tool that mise installs, the lockfile decides.
-If the base image contains exactly the locked version, sandcast keeps that copy.
-If the version differs, whether older or newer, sandcast installs the locked one under `/opt/mise` and puts it first on the `PATH`.
-The copy in the base image stays there, but the locked version is the one that runs.
+If the base image contains exactly the locked version, sandcast normally keeps that copy.
+If the version differs, whether older or newer, sandcast installs the locked one under `/opt/mise` and puts it on the `PATH` ahead of the copy in the base image.
 
 A system package has no lock entry, so any version in the base image is accepted unless the manifest asks for a specific one.
 If the base image then has a different version, the component is `unresolvable`, because a package manager cannot install a second version next to the first.
@@ -116,18 +118,18 @@ Two more rules can surprise you in a plan:
 
 * A tool that the base image has only under `/sandbox` counts as missing.
 OpenShell mounts the sandbox directory at that path, which hides everything the image stores there.
-* The plan can contain components that you did not ask for, for example `iproute2` and `nftables`, which OpenShell sandbox images need.
+* The plan can contain components that you did not ask for, such as `iproute2` and `nftables`, which OpenShell sandbox images need.
 
-`sandcast plan` is a preview.
-`sandcast build` always makes a new plan, so an option such as `--platform` has to be repeated for the build or set in the manifest.
+`sandcast plan` is only a preview, because `sandcast build` always makes a new plan.
+Repeat an option such as `--platform` for the build, or set it in the manifest.
 
 === When sandcast cannot install a component
 
 You can supply the installation step as a _fragment_, a piece of a Containerfile under `.sandcast/fragments/`.
 The same applies to a tool that sandcast has no definition for.
-Write the fragment yourself or use the second skill, `/sandcast-build`.
+Write the fragment yourself or use the optional second skill, `/sandcast-build`.
 The skill writes it in Claude Code, runs the same `sandcast build`, and repairs the fragment if the build fails.
-The skill is optional, and later builds use the stored fragment without an agent.
+Later builds use the stored fragment without an agent.
 See xref:developer/unknown-tools.adoc[Add a tool sandcast does not know].
 
 == The build needs two passes
@@ -141,7 +143,7 @@ That path differs from image to image: a tool from the base image can be in `/us
 sandcast therefore looks up the real paths in the image from the first pass and writes them into the profiles.
 
 The second pass adds these adapted profiles and a few labels, and gives the image its final name.
-The same profiles are also in `.sandcast/build/<target>/profiles/`, where the import reads them.
+The same profiles are also in `.sandcast/build/<target>/profiles/`, where the import reads them; `<target>` is `openshell` or `container`.
 
 == Verification repeats the checks in the finished image
 
@@ -149,7 +151,8 @@ The same profiles are also in `.sandcast/build/<target>/profiles/`, where the im
 `sandcast build --verify` does the same directly after the build.
 
 For an OpenShell image, the checks also run in login and interactive shells with the reduced environment that OpenShell gives a session.
-This finds tools that work in the image but that a sandbox session would not find on its `PATH`.
+This finds tools that are missing from the `PATH` of a session.
+Verification also fails if the startup of the selected zsh or bash prints errors or does not read the configuration from the manifest.
 Verification uses only the container engine and no gateway, so it does not test network access.
 
 == From the image to a running sandbox
@@ -161,12 +164,11 @@ The gateway gets the image from a registry, or from the storage of your containe
 `sandcast profiles import` copies the profiles to the gateway, but the import alone gives no sandbox any access.
 You also create a _provider_ from each profile you need, with a credential if the profile requires one, and attach it to the sandbox.
 The policy that sandcast puts into the image contains no network rules, so all access comes from the attached providers or from rules that you add in OpenShell.
-xref:network-access.adoc[OpenShell and network access] describes this model, xref:platform/profiles.adoc[Manage provider profiles] covers the import, and xref:developer/run-sandbox.adoc[Start a sandbox] shows the commands.
+See xref:network-access.adoc[OpenShell and network access], xref:platform/profiles.adoc[Manage provider profiles], and xref:developer/run-sandbox.adoc[Start a sandbox].
 
 == What a rebuild reproduces
 
 Anyone who builds from the committed files with the same sandcast release gets the same versions of all tools that mise manages, on every platform in the lockfile.
-A base image with other versions does not change that.
 The shell configuration is stored in the manifest, so it stays the same too.
 
 The image as a whole can still differ between two builds, because some inputs are not pinned:
@@ -174,7 +176,7 @@ The image as a whole can still differ between two builds, because some inputs ar
 Base image:: For OpenShell images, the default base image is a moving tag, `latest`.
 The plan records the digest it used, but the plan is in `.sandcast/build/`, which git ignores.
 To fix the base image, name it with its digest in the manifest.
-System packages:: The package manager installs the version that its repositories offer on the day of the build.
+System packages:: The package manager installs the version that its repositories offer at that moment, and a rebuild on the same machine can reuse a cached layer with older packages.
 Dotfiles from your home directory:: The manifest stores only their paths, and the build reads them on the machine where it runs.
 If a file does not exist there, sandcast prints a notice and builds the image without it.
 A copy inside the project avoids this.
@@ -182,5 +184,8 @@ Claude Code plugins:: The build installs them from their marketplaces without a 
 
 A fragment is as reproducible as the commands in it.
 
-For builds in a CI job, see xref:platform/ci.adoc[Build in CI].
-xref:platform/base-images.adoc[Provide a base image] and xref:developer/update-tools.adoc[Update tools and rebuild] describe how to change the base image and the tool versions on purpose.
+These inputs only make images differ, but a missing Claude Code skill or local plugin marketplace stops both `sandcast plan` and `sandcast build`.
+This happens when the manifest names a directory under `~/.claude` that the other machine does not have.
+Copy the directory into the project, commit it, and change the path in the manifest.
+
+See xref:platform/ci.adoc[Build in CI], xref:platform/base-images.adoc[Provide a base image], and xref:developer/update-tools.adoc[Update tools and rebuild].
