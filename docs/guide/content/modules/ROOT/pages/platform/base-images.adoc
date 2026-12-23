@@ -58,7 +58,7 @@ For an OpenShell image, it creates the user `sandbox` with uid and gid 1000 and 
 
 * The image runs as root.
 * The probe finds no name for the user, because the image sets a numeric ID such as `65532` without an entry in `/etc/passwd`.
-This can depend on the container engine, because podman adds a temporary entry when it starts a container.
+With podman, sandcast normally keeps such a user, because podman adds a temporary entry when it starts a container.
 
 The new user does not own files that belong to another uid.
 To create it, the image needs `useradd` and `groupadd`, or `adduser` and `addgroup`.
@@ -105,7 +105,7 @@ Developers who use `/sandcast-capture` give the same reference when the skill as
 sandcast pulls it with your container engine, so the engine needs access to your registry.
 +
 Check: the output shows the package manager you expect, and the line `user` starts with the name of your user.
-If it starts with a number or has no name, the user has no entry in `/etc/passwd`.
+If it starts with a number or has no name, the user has no entry in `/etc/passwd`, and sandcast may replace it in an OpenShell image, as described above.
 +
 [source,bash]
 ----
