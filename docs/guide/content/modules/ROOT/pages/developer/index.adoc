@@ -39,8 +39,10 @@ sandcast is a command-line program that builds the container image for it.
 It starts from an existing image, the base image, and installs the tools of your project that this image lacks.
 It also writes the _provider profiles_ that its definitions of these tools name.
 A profile names servers and the programs in your image that can connect to them.
-If a tool needs the network and its definition names no profile, as for OpenCode, somebody writes one.
-A profile takes effect only after it is imported into OpenShell and a _provider_, an entry created from it that can store a credential, is attached to the sandbox.
+If a tool needs the network and its definition names no profile, as for OpenCode, somebody adds a fitting one to the definition.
+A profile has no effect by itself.
+It is first imported into OpenShell, and an entry created from it, the _provider_, is then attached to the sandbox.
+The provider can also store a credential.
 
 If you wrote all this by hand, you would also have to look up the real path of each program in the finished image, because OpenShell recognizes programs by it.
 sandcast does that in every build.
@@ -65,7 +67,8 @@ Either way you then have an image in which every tool has been checked, and the 
 You do not need OpenShell up to this point.
 
 . *xref:developer/run-sandbox.adoc[Start a sandbox].*
-For this step you need a _gateway_, the OpenShell service that creates and manages the sandboxes, the `openshell` CLI with this gateway registered, and an Anthropic API key.
+For this step you need a _gateway_, which is the OpenShell service that creates and manages the sandboxes.
+You also need the `openshell` CLI with this gateway registered, and an Anthropic API key.
 At the end Claude Code works on your project in a sandbox, with access to the services you chose, and you know how to bring its changes back.
 
 [NOTE]
