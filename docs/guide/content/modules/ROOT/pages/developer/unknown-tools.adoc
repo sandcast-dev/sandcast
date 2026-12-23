@@ -15,7 +15,7 @@
 // sandcast:internal/component/types.go:32-117,154-173,189-199
 // sandcast:internal/component/tiers.go:9-75
 // sandcast:internal/component/version.go:9-20
-// sandcast:components/git.yaml:1-17
+// sandcast:components/zsh.yaml:1-15
 // sandcast:internal/capture/match.go:139-194
 // sandcast:internal/mise/config.go:10-38
 // sandcast:internal/mise/lock.go:251-300
@@ -29,9 +29,11 @@
 // sandcast:internal/pipeline/build.go:65-102
 // sandcast:internal/cli/fragments.go:57-185
 // sandcast:skills/build/SKILL.md:9-25,79-84,100-119,128-162,205-241,249-273,275-297
+// sandcast:skills/capture/SKILL.md:93-97
 // sandcast:internal/fsutil/layout.go:12-23,203-226
 // sandcast:README.md:106-121
 // mise:docs/cli/registry.md:12-19
+// mise:src/cli/registry.rs:89-100
 // mise:registry/just.toml:1-3
 // mise:registry/hadolint.toml:1-4
 // url:https://github.com/hadolint/hadolint/releases/tag/v2.17.0
@@ -200,11 +202,13 @@ just             missing  -          1.60.0    install
 ...
 ----
 
-`sandcast build --verify` now installs and checks `just`.
+`sandcast build --verify --push=false` now installs and checks `just`.
 
-For a tool from the package manager, use `sandcast components show git` as a template.
-Its `installer.package.packages` has an entry for each package manager, and yours needs one for the package manager of your base image, which is `apt-get` in this example.
+For a tool from the package manager, copy the output of `sandcast components show zsh` into a new component file and replace the name in all fields, also under `match`.
+Do not redirect the output straight into `.sandcast/components/`, because the still empty file makes the command fail.
+`installer.package.packages` needs an entry for the package manager of your base image, which is `apt-get` in this example.
 Such a tool does not need `sandcast lock`.
+If you copy another component, check its `profiles`, because they decide which network access comes with the tool.
 
 xref:reference/components.adoc[Components, fragments and recipes] describes all fields.
 
@@ -265,6 +269,7 @@ USER sandbox
 ----
 +
 The last line switches back to the user that `sandcast plan` shows as `final user`.
+If that user is `root`, leave the line out, because sandcast refuses `USER root` at the end.
 `curl` is available because sandcast adds it to every image that gets a tool from mise.
 Without such a tool, add `curl` and `ca-certificates` to the manifest.
 
@@ -281,7 +286,7 @@ stored .sandcast/fragments/hadolint.containerfile
 ----
 +
 sandcast adds a header line with the key, the date, and the status `active`.
-You no longer need your own `hadolint.containerfile`; to change the fragment, edit the stored file.
+Delete your own `hadolint.containerfile` from the project directory; to change the fragment, edit the stored file.
 
 . Add the key under `components` in the manifest:
 +
@@ -377,11 +382,12 @@ This section describes its instructions, which an agent carries out.
 [WARNING]
 ====
 If the manifest contains `push: true`, the skill pushes the image at the end of the build, before the components are checked.
-The capture writes this setting for an image in a registry.
+The capture writes this setting if you choose a remote gateway.
 Without a login to the registry, the build fails at that point.
 Set `push: false` in the manifest first, or log in and accept that an unchecked image reaches the registry.
 ====
 
+. If you have not installed the skills yet, run `sandcast skills install`, as described in xref:developer/install.adoc[Install sandcast].
 . If the manifest contains `push: true` under `targets`, change it to `push: false`.
 . Start Claude Code in the project directory and enter the name of the skill:
 +
@@ -396,9 +402,9 @@ For an optional component it asks first.
 * If the build or a check fails because of a fragment, it repairs the fragment and builds again, with three builds in total.
 Another limit is possible with `/sandcast-build --max-attempts <n>`.
 It asks before it changes a fragment from an earlier session, and it reports other failures without repairing them.
-* It records each failure and each successful fix in `.sandcast/learnings.yaml`.
+* It records failures of a component and the fixes that worked in `.sandcast/learnings.yaml`.
 Before it writes a fragment, it reads this file, so that it does not repeat a change that did not work.
-* After a successful build, it offers to promote the fragment and to import the profiles into the OpenShell gateway.
+* After a successful build, it offers to promote the fragments that it wrote or repaired in this session, and to import the profiles into the OpenShell gateway.
 
 Read the fragment before you commit it, because its commands can run as root during the build.
 When the checks have passed, push the image as described in xref:developer/run-sandbox.adoc[Start a sandbox].
@@ -410,7 +416,7 @@ A recipe is a component file with an installation script, which sandcast generat
 The promotion is optional, because builds also use the fragment without it.
 With a recipe you can add profiles and a better check, and sandcast can skip the installation if the base image already has the tool.
 
-. Look at the recipe before you create it, and answer `n`:
+. Look at the recipe before you create it, and answer `n`, which ends the command with exit code 1:
 +
 [source,bash]
 ----
