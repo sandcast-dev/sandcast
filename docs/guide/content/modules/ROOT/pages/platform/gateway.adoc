@@ -12,7 +12,7 @@
 // openshell:docs/how-it-works/sandboxes/runtimes.mdx:28,40
 // openshell:docs/how-it-works/sandboxes/overview.mdx:201-216
 // openshell:docs/how-it-works/workspaces.mdx:11-18,28-68,72-116,123-124,173-195
-// openshell:proto/openshell.proto:38-45,357-364,377-396,919-926,957-964,977-983
+// openshell:proto/openshell.proto:38-45,38-45,357-364,377-396,919-926,957-964,977-983
 // openshell:crates/openshell-server/src/grpc/provider.rs:2886-2909,3111-3118,3198-3205
 // openshell:crates/openshell-server/src/auth/authz.rs:80-123
 // openshell:crates/openshell-cli/src/main.rs:87-150,483-526,2622-2682,2816-2863,2908-2914,3053-3072
@@ -75,7 +75,7 @@ openshell status
 // expect: matches /Authentication:\s+(Authenticated|Not required)/
 +
 With `Failed` or `Unverified`, the login does not work or could not be tested, even if `Status` says `Connected`.
-The addition `authorization denied` after `Authenticated` is normal if you are not a Platform Admin.
+The addition `authorization denied` after `Authenticated` is normal if you are not a Platform Admin or if your token lacks the scope `config:read`.
 Compare the `Version` line with the expected release yourself, because sandcast checks only the CLI.
 
 === Local gateways need a separate driver
@@ -280,6 +280,8 @@ The default image name `localhost/<name>` works only in this case.
 
 sandcast uses the engine from `--engine`, then the one from the manifest field `engine`, then podman if it is installed, and otherwise docker.
 The gateway uses the engine in its `compute_driver` setting, or detects one.
+
+For this way, leave the image name in the manifest at `localhost/greeter` without a `tag`, and build the image again.
 
 Check: the engine that the gateway uses, here podman, has the image.
 
