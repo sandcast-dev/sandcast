@@ -2,18 +2,24 @@
 
 // Sources:
 // sandcast:.github/workflows/ci.yml:3-9,24-26,41-57
+// sandcast:CHANGELOG.md:44,149
 // sandcast:Makefile:13-14
 // sandcast:go.mod:3-5
 // sandcast:docs/guides/cross-arch.md:108-117
 // sandcast:base-images.yaml:13-16
 // sandcast:internal/cli/build.go:68-80,95-128,132-138
+// sandcast:internal/cli/plan.go:106-115
+// sandcast:internal/cli/root.go:170-174
 // sandcast:internal/cli/exit.go:11-17,59-80
 // sandcast:internal/cli/lock.go:32-53
 // sandcast:internal/cli/manifest.go:17-24
 // sandcast:internal/cli/profiles.go:143-175,186-252
 // sandcast:internal/pipeline/build.go:65-100
 // sandcast:internal/pipeline/pipeline.go:156-169,268-282,400-425,465-468
-// sandcast:internal/pipeline/profiles.go:114-168,279-287,355-360
+// sandcast:internal/pipeline/profiles.go:114-168,279-287,319-360
+// sandcast:internal/pipeline/harness.go:36-44
+// sandcast:internal/component/remote.go:204-244
+// sandcast:internal/engine/detect.go:36-65
 // sandcast:internal/engine/engine.go:25-40
 // sandcast:internal/engine/exec.go:177-194,247-276
 // sandcast:internal/build/build.go:192-208,230-246,289-305
@@ -26,6 +32,7 @@
 // sandcast:internal/fsutil/layout.go:11-23,150-154,203-226
 // openshell:docs/how-it-works/gateways/configuration.mdx:1348,1674,2076
 // openshell:proto/openshell.proto:377-396
+// openshell:crates/openshell-server/src/grpc/policy.rs:3627-3652
 // url:https://github.com/actions/runner-images
 // url:https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md
 // url:https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Arm64-Readme.md
@@ -36,6 +43,8 @@
 // url:https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows
 // url:https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
 // url:https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets
+// url:https://docs.github.com/en/actions/reference/security/secure-use
+// url:https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments
 // url:https://docs.podman.io/en/latest/markdown/podman-login.1.html
 
 A sandbox image that comes from a developer's laptop can depend on files that only this laptop has.
@@ -94,7 +103,7 @@ Do the same for absolute paths outside the project.
 
 . Make a plan in a fresh clone, which contains only the committed files:
 +
-Check: the plan is written, and no line starts with `unresolved:`, except for components that you marked as `optional`.
+Check: the plan is written, and no line starts with `unresolved:`.
 +
 [source,bash]
 ----
@@ -106,6 +115,7 @@ sandcast plan --platform linux/amd64
 +
 This finds a missing platform in the lockfile and a component or fragment that you forgot to commit.
 It does not find paths in your home directory, because they exist on your machine.
+The same applies to component definitions from `sandcast components refresh`, which are in your user cache, but no registry for this command is published yet.
 
 === What differs from a build on your machine
 
@@ -175,7 +185,12 @@ It pushes the image only from `main`, and only if all checks passed.
 . Create two https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets[Actions secrets] for your GitHub repository, `REGISTRY_USER` and `REGISTRY_TOKEN`, with the credentials of an account that can push the image.
 
 . Create the file `.github/workflows/sandbox-image.yml`.
-Replace `quay.io/<user>/greeter` with the `image` value from your manifest, and `quay.io` in the login with your registry:
+Change these values:
++
+* `quay.io/<user>/greeter` to the `image` value from your manifest, and `quay.io` in the login to your registry
+* `latest` in the `podman tag` line to the `tag` value from your manifest, if it has one
+* `main` in both places to your default branch, if it has another name
+
 +
 [source,yaml,subs="attributes+"]
 ----
@@ -219,7 +234,10 @@ jobs:
           echo "$RUNNER_TEMP/sandcast" >> "$GITHUB_PATH"
 
       - name: Build and verify the image
-        run: sandcast build --verify --push=false
+        run: sandcast build --verify --push=false --engine podman
+
+      - name: Tag the image
+        run: podman tag "$IMAGE:latest" "$IMAGE:$GITHUB_SHA"
 
       - name: Push the image
         if: github.ref == 'refs/heads/main'
@@ -227,14 +245,13 @@ jobs:
           REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
         run: |
-          podman tag "$IMAGE:latest" "$IMAGE:$GITHUB_SHA"
           echo "$REGISTRY_TOKEN" | podman login quay.io --username "$REGISTRY_USER" --password-stdin
           podman push "$IMAGE:$GITHUB_SHA"
 ----
 
 . Commit the file on a branch and open a pull request.
 +
-Check: the log of the step "Build and verify the image" ends with `0 failed`, and the step "Push the image" is skipped.
+Check: the log of the step "Build and verify the image" ends with `0 failed`, the step "Tag the image" succeeds, and "Push the image" is skipped.
 
 . Merge the pull request.
 +
@@ -245,23 +262,26 @@ Check: the registry has an image with the full commit id as its tag.
 `sandcast build --verify` can also push the image, with the option `--push` or with `push: true` in the manifest.
 It does so before the checks, so a broken image would already be in the registry when the job fails.
 `--push=false` prevents this, whatever the manifest says.
+In the same way, `--engine podman` wins over `engine: docker` in the manifest, because `podman tag` does not find an image in the storage of docker.
 
-The separate step also keeps the registry token away from the build.
 The token exists only in the environment of the last step, and `podman login` reads it from standard input instead of the command line.
 
-If your base image is in a private registry, the build needs a login as well.
-Add a login step for that registry before the build.
+If your base image is in a private registry, add a login step for that registry before the build, with an account that can only read.
 GitHub does not pass secrets to workflows that a forked repository triggers, so the build then fails for pull requests from forks.
+
+[WARNING]
+====
+The workflow does not protect the token from people who can write to your repository.
+GitHub gives them https://docs.github.com/en/actions/reference/security/secure-use[read access to all repository secrets], and a pull request from a branch in the same repository can change the workflow itself.
+If that is a risk, store the token in an https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments[environment] that allows only your default branch or requires a reviewer.
+An environment applies to a whole job, so the build and push for `main` then need a job of their own.
+====
 
 === How the image gets its tag
 
 `sandcast build` has no option for the tag.
-It uses the `tag` field of the manifest, or `latest` without one.
-The manifest cannot contain the id of the commit that it belongs to.
+It uses the `tag` field of the manifest, or `latest` without one, and the manifest cannot contain the id of its own commit.
 The job therefore gives the finished image a second name with `podman tag`, and it pushes only that one.
-
-If your manifest has a `tag`, write it instead of `latest` in the `podman tag` line.
-
 The second name does not change the image, so the network profiles in it still fit.
 Their index file continues to name the original tag, which has no effect on the import of an image from a registry.
 
@@ -272,19 +292,9 @@ A gateway with the setting `image_pull_policy = "if_not_present"` does not pull 
 
 A step fails if its command ends with an exit code other than 0:
 
-[cols="1,4"]
-|===
-|Code |Meaning
-
-|1
-|The build, a check, or another operation failed.
-
-|2
-|The input is not valid, for example the manifest, an option, or a lockfile without the platform of the job.
-
-|3
-|An external tool is missing or has the wrong version, for example if there is no container engine.
-|===
+1:: The build, a check, or another operation failed.
+2:: The input is not valid, for example the manifest, an option, or a lockfile without the platform of the job.
+3:: An external tool is missing or has the wrong version, for example if there is no container engine.
 
 [WARNING]
 ====
@@ -294,7 +304,7 @@ Copy the commands exactly, and look at the output of a new step once.
 ====
 
 A pipe can hide a failure too.
-In `sandcast build --verify --push=false | tee build.txt`, the exit code comes from `tee`.
+In `sandcast build --verify | tee build.txt`, the exit code comes from `tee`.
 Set `shell: bash` for such a step, because GitHub then runs it with `pipefail`.
 
 If the build of the image fails, sandcast prints the last 25 lines of the build log.
@@ -308,10 +318,12 @@ They contain the paths of the programs in this image, so import them from the sa
 
 The workflow leaves this step to a person with the Workspace Admin role, because the import needs a login to the gateway.
 This guide does not cover how a CI job gets such a login.
-With such a login and the `openshell` CLI, a job can run `sandcast profiles import` after the push, without the export below.
+With such a login and the `openshell` CLI, a job can import after the push, without the export below.
+It needs `sandcast profiles import --update`, because without this option the import exits with code 1 as soon as a profile exists, so from the second image on.
 
 On another machine, `sandcast profiles export` reads the profiles from the image.
 It replaces the profiles of the last build in the project directory, so use a fresh clone such as `~/greeter-ci`.
+It also starts a container from the image, so an image for another architecture needs emulation.
 
 . Get the image, with the commit id for `<commit>`.
 Log in with `podman login` first if the repository is private.
@@ -341,13 +353,23 @@ wrote .sandcast/build/openshell/profiles
 
 . Import them into the workspace of the project:
 +
+Check: each profile is reported as `imported`.
++
 [source,bash]
 ----
 sandcast profiles import --workspace greeter
 ----
+// expect: exit 0 and not-contains "exists:"
 +
-If the profiles of an earlier image are already there, the command reports them as `exists` and leaves them unchanged.
-Read xref:platform/profiles.adoc[Manage provider profiles] before you replace them with `--update`.
+If the profiles of an earlier image are already there, the command reports them as `exists`, leaves them unchanged, and exits with code 1.
+Repeat it with `--update` to replace them.
+
+[CAUTION]
+====
+`--update` also changes the network access of running sandboxes that use these profiles.
+If they run an older image, their programs can have other paths and lose access.
+See xref:platform/profiles.adoc[Manage provider profiles].
+====
 
 xref:platform/gateway.adoc[Prepare the gateway and deliver images] covers the workspace, the roles, and the pull secret for a private registry.
 Developers then create their sandboxes from `quay.io/<user>/greeter:<commit>`, as xref:developer/run-sandbox.adoc[Start a sandbox] shows.
