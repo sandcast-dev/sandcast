@@ -33,20 +33,18 @@ You do not need an OpenShell gateway yet.
 The capture itself was not run for this guide.
 The questions below come from the instructions in the skill.
 An agent runs them, so the wording and the order can differ on your screen.
+The build command with `--push=false` was checked in the source code and not run.
 ====
 
 == What the capture does
 
 The capture is the `/sandcast-capture` skill.
 It records what your project needs in the manifest, `.sandcast/manifest.yaml`, and does not build anything.
-Two parts work together, and they give you different guarantees:
+Two parts work together:
 
-* The `sandcast` binary finds the facts.
-It matches your project files and the tools on your `PATH` against its components, reads pinned versions, and validates the manifest.
-It also refuses a shell configuration in which it recognizes a credential.
-* The agent follows the instructions of the skill.
-It is told to ask before it decides, to clean up your shell configuration, and to change only the manifest and the lockfile.
-The one exception is a skill or plugin that you agree to copy into the project.
+* The `sandcast` binary finds the facts, such as matching components and pinned versions, and validates the manifest.
+It refuses a shell configuration in which it recognizes a credential.
+* The agent follows the instructions of the skill: ask before deciding, clean up the shell configuration, and change only the manifest and the lockfile, apart from extensions that you agree to copy into the project.
 No command enforces this, so read the manifest before you build.
 
 The capture does not bring along your Claude Code login, permissions, or hooks; see xref:developer/claude-code.adoc[Claude Code and secrets].
@@ -78,7 +76,7 @@ claude
 == Answer the questions
 
 The skill has seven steps.
-If you are unsure about an answer, take the default, because you can change everything later in the manifest.
+If you are unsure about an answer, take the one recommended here, because you can change it later in the manifest.
 
 === Step 1: Version check
 
@@ -93,8 +91,7 @@ Choose Claude Code, the one agent that sandcast can configure at the moment.
 The skill then lists the MCP servers, plugins, and skills that it finds in your Claude Code configuration.
 Select none of them for your first image.
 Some need a credential at runtime or a copy in your project, and you can add them later.
-
-Nothing is written in this step, unless you select a skill or plugin and agree to copy it into the project.
+Without a selection, nothing is written in this step.
 
 === Step 3: Image and components
 
@@ -114,37 +111,43 @@ If the project has no manifest yet, the skill asks for the basic settings:
 |`nvidia-community-base`, the default
 
 |Where will the image run?
-|On a remote gateway, with the image `quay.io/<user>/greeter`, where `<user>` is your registry account, and the platform of the gateway
+|On a remote gateway
+
+|Image name
+|`quay.io/<user>/greeter`, with your registry account for `<user>`
+
+|Platform
+|The one of your own machine: `linux/arm64` on a Mac with Apple silicon, `linux/amd64` on most others
 |===
 
-The last answer decides the image name:
-
-* `localhost/greeter` is for a local gateway that shares the container storage of your machine, so the image needs no registry.
-* A registry reference such as `quay.io/<user>/greeter` is for other gateways, and the skill then also asks for the platform of the gateway, which is `linux/amd64` for most clusters.
-
-If you do not have a gateway yet, take `localhost/greeter` and use that name in the commands below.
-For a platform that differs from your own machine, read xref:platform/other-architectures.adoc[Build for another architecture] before you build.
+You do not need the registry account until you push the image.
+If your gateway runs on another platform, xref:developer/run-sandbox.adoc[Start a sandbox] shows how to switch.
+For a local gateway that shares the container storage of your machine, answer that the image runs locally, and use the name `localhost/greeter` here and in the commands below.
 
 With these answers, the skill runs `sandcast init`, which writes a manifest without components.
 
 Next you see the proposed components, each with the evidence for it:
 
 * Keep `go`, which is proposed because of `go.mod`, and accept version 1.27.5 from that file.
-* Keep the components that are always proposed, such as `git` and `curl`.
+* Keep `claude-code`, which belongs to the agent you chose, and the components that are always proposed, such as `git`.
 * Of the tools found on your `PATH`, keep the ones that you want to use in the sandbox.
 
-The agent remembers this list and writes it in step 6.
+You can ignore the list of other available components.
+The agent remembers your choice and writes it in step 6.
 
 === Step 4: Shell configuration
 
 The skill reads your `.zshrc` or `.bashrc` and proposes a copy for the image.
 It removes what would not work or does not belong there, such as plugin managers, Homebrew paths, and lines that set credentials.
-Aliases, functions, and prompt settings stay.
+Everything that a plugin manager loads is lost too, including Oh My Zsh themes.
+Your own aliases, functions, and prompt settings stay.
 If they call a tool that sandcast knows, the skill adds it to the image, and it asks you about other tools.
 
 Read the proposed text and the list of removed lines, ask for corrections, and then accept it.
 The skill stores the text in the manifest with `sandcast manifest set-shell`.
 xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles] explains the rules.
+
+If your login shell is another one, such as fish, the skill asks whether to skip this step or to write a small zsh or bash configuration with you.
 
 === Step 5: Dotfiles
 
@@ -163,27 +166,27 @@ The skill offers to run `sandcast lock`, which records the exact tool versions i
 Accept.
 
 At the end, the agent summarizes what is in the manifest and what it removed from your shell configuration.
-It suggests `/sandcast-build` as the next step.
-You can leave Claude Code now, because the rest of this page uses the `sandcast` commands directly.
+It suggests `/sandcast-build` as the next step, but you can leave Claude Code now and use the `sandcast` commands below.
 
 == Review the manifest
 
 Open `.sandcast/manifest.yaml`.
-The following example is a manifest with the answers above.
-It was written by hand for this guide and is not the output of a capture:
+With the answers above, on a Mac with Apple silicon, it looks similar to this example, which was written by hand and is not the output of a capture:
 
 [source,yaml]
 ----
 schema_version: 1
 name: greeter
 base_image: nvidia-community-base
+platform: linux/arm64
 components:
+  - key: ca-certificates
+  - key: curl
+  - key: git
   - key: go
     version: 1.27.5
-  - key: starship
-    version: 1.28.1
-  - key: fzf
-    version: 0.76.0
+  - key: iproute2
+  - key: nftables
 harnesses:
   - name: claude-code
 shell:
@@ -191,23 +194,30 @@ shell:
   rc: |
     HISTSIZE=1000
     alias ll='ls -l'
-    eval "$(starship init zsh)"
-    source <(fzf --zsh)
+    if [[ "$TERM" != "dumb" ]]; then
+      eval "$(starship init zsh)"
+    fi
+    if fzf --zsh &>/dev/null; then
+      source <(fzf --zsh)
+    elif [ -f /usr/share/doc/fzf/examples/key-bindings.zsh ]; then
+      source /usr/share/doc/fzf/examples/key-bindings.zsh
+      [ -f /usr/share/doc/fzf/examples/completion.zsh ] && source /usr/share/doc/fzf/examples/completion.zsh
+    fi
   components:
-    - starship
     - fzf
+    - starship
 targets:
   openshell:
     image: quay.io/<user>/greeter
+    push: true
 ----
 
-Expect these differences in yours:
+The `shell` part depends on your own configuration.
+Here it sets the history size and an alias, and it loads starship and fzf with the conditions that the skill adds around them.
+`shell.components` lists the tools that this configuration needs.
 
-* `components` also lists the other components that you confirmed, such as `git`.
-* `starship` and `fzf` are normally only under `shell.components`.
-The example repeats them under `components` to set their versions.
-* In `rc`, the skill puts conditions around the lines for starship and fzf, so that they cause no errors in a simple terminal or with an old fzf.
-* With a registry reference, the file also contains `platform` and `push: true`.
+`claude-code` and `zsh` are not under `components`, because sandcast adds them for the entries `harnesses` and `shell`.
+`platform` may be missing in yours, because your own platform is the default.
 
 === Check the evidence
 
@@ -228,14 +238,14 @@ go               project  -        1.27.5  go.mod
 ----
 
 `EVIDENCE` names the file behind the proposal, and `PINNED` shows the version that this file asks for.
-The skill proposes only a complete version such as `1.27.5` for the manifest.
-It mentions a range such as `1.26` or `>=3.12` but leaves the version out, and the first `sandcast lock` then takes the latest release.
+The skill proposes only a complete version such as `1.27.5`.
+For a range such as `1.26`, it leaves the version out unless you choose one, and the first `sandcast lock` takes the latest release.
 
 === Correct the result
 
 Edit the manifest directly, for example to remove a component or to change the image name.
 The exception is the text under `rc`: ask the agent to change it, so that it goes through `sandcast manifest set-shell` again.
-That command writes the whole file anew and drops comments that you added.
+That command drops comments that you added to the file.
 
 Check: the manifest is valid.
 
@@ -247,19 +257,9 @@ sandcast manifest validate
 
 === Run the capture again
 
-For larger changes, run `/sandcast-capture` again.
-The skill keeps the existing entries unless you remove them.
+For larger changes, or if you stopped a capture midway, run `/sandcast-capture` again and go through all steps.
+The skill keeps the existing entries unless you remove them, but step 4 replaces the stored shell configuration.
 It proposes all detected components again, including those that are already in the manifest.
-
-If you stop a capture midway, the manifest is incomplete.
-After step 3 it has no components, and after step 4 it has the shell configuration but still no components.
-`sandcast manifest validate` can accept such a file, so run the capture again and go through all steps.
-
-[CAUTION]
-====
-`sandcast init --force` replaces the manifest with an empty one.
-You do not need it to repeat a capture.
-====
 
 == Build the image
 
@@ -291,7 +291,7 @@ sandcast plan
 If a component is unresolved, see xref:developer/unknown-tools.adoc[Add a tool sandcast does not know].
 
 . Build the image and test every component in it.
-`--push=false` keeps the image on your machine, even if the manifest contains `push: true`.
+`--push=false` keeps the image on your machine, although the manifest contains `push: true`.
 +
 Check: the last line reports `0 failed`.
 +
