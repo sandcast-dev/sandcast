@@ -65,7 +65,7 @@ Since v2026.11.15, mise writes new lockfiles in format version 5, which the pinn
 
    `mise --version` must report the new pin, `mise which` must return a path under `/opt/mise/installs/<tool>/<version>/`, `command -v` must find the shim in `/opt/mise/shims`, and `PATH` must start with `/opt/mise/shims` without any shell activation. Run the same command through a login shell (`sh -l -c '...'`) to check `/etc/profile.d/sandcast-env.sh`, and run `sandcast verify` to cover the session checks.
 
-5. **Check the host side** with the oldest supported host mise: `sandcast lock --platform linux/amd64 --platform linux/arm64` must write a lockfile that `sandcast plan` accepts for both platforms.
+5. **Check the host side** with the oldest supported host mise: `sandcast lock --platform linux/amd64 --platform linux/arm64` must write a lockfile that `sandcast plan` accepts for both platforms. The oldest release is still checked by hand. The `mise-latest` workflow runs the integration suite with the newest mise release every week and on pull requests that touch the mise code, the pins or the workflow itself.
 
 6. **Update the mentions** in the README, `docs/configuration.md`, `docs/guides/build.md` and this page, and **record the change** in CHANGELOG.md under Pins.
 
