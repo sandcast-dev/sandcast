@@ -1,5 +1,700 @@
 = Components, fragments and recipes
-:guide-no-sources:
 
-// STUB
-This page will describe the file formats, the tiers and their precedence, the shipped components, and the registry client.
+// Sources:
+// sandcast:internal/component/types.go:12-117,141-211
+// sandcast:internal/component/load.go:18-46,78-281
+// sandcast:internal/component/tiers.go:9-75
+// sandcast:internal/component/version.go:9-64
+// sandcast:internal/component/conflicts.go:11-38
+// sandcast:internal/component/remote.go:24-48,68-74,89-320
+// sandcast:internal/capture/match.go:29-33,90-194,231-275
+// sandcast:internal/capture/pins.go:58-61
+// sandcast:internal/cli/capture.go:36-44
+// sandcast:internal/cli/components.go:34-178
+// sandcast:internal/cli/root.go:81-83
+// sandcast:internal/cli/exit.go:59-80
+// sandcast:internal/cli/fragments.go:57-235
+// sandcast:internal/cli/lock.go:55
+// sandcast:internal/version/version.go:22-27
+// sandcast:internal/pipeline/pipeline.go:83-110,321-346,549-591,609-636
+// sandcast:internal/pipeline/probe.go:124-141
+// sandcast:internal/pipeline/validate.go:31-75
+// sandcast:internal/plan/select.go:38-137
+// sandcast:internal/plan/delta.go:131-179,240-255
+// sandcast:internal/plan/plan.go:275-409,744-838,971-1004
+// sandcast:internal/plan/fragments.go:28-174
+// sandcast:internal/plan/references.go:11-35
+// sandcast:internal/plan/relocation.go:345-411
+// sandcast:internal/mise/config.go:10-38,107-128
+// sandcast:internal/probe/types.go:112-181
+// sandcast:internal/probe/script.go:24-28,344-348
+// sandcast:internal/probe/probe.go:292-297
+// sandcast:internal/build/assemble.go:41-56
+// sandcast:internal/build/sections.go:64-74
+// sandcast:internal/build/build.go:153-156
+// sandcast:internal/build/resolve.go:115-142
+// sandcast:internal/build/fragments.go:16-229
+// sandcast:internal/build/promote.go:38-246
+// sandcast:internal/build/learnings.go:16-104
+// sandcast:internal/fsutil/layout.go:12-23
+// sandcast:skills/build/SKILL.md:100
+// sandcast:components/*.yaml
+// sandcast:CHANGELOG.md:44
+
+This page describes the files that tell sandcast how to install a tool, and the components that it ships.
+xref:developer/unknown-tools.adoc[Add a tool sandcast does not know] shows how to use them, and xref:reference/commands.adoc[Commands] lists the flags of the commands.
+
+[cols="1,2,3"]
+|===
+|File |Location in the project |Content
+
+|<<component-file,Component>>
+|`.sandcast/components/*.yaml`
+|How to install and check a tool, and what it needs
+
+|<<fragment-file,Fragment>>
+|`.sandcast/fragments/<key>.containerfile`
+|Containerfile instructions for one tool
+
+|<<recipe-file,Recipe>>
+|`.sandcast/recipes/*.yaml`
+|A component file that sandcast generated from a fragment
+
+|<<learnings-file,Learnings>>
+|`.sandcast/learnings.yaml`
+|Failed builds and the changes made for them
+|===
+
+[#component-file]
+== Component file
+
+A component file is a YAML file with one component.
+sandcast reads the files with the ending `.yaml` or `.yml` directly in the directory, but not `index.yaml`.
+The name of the file does not have to match the key.
+
+[#fields]
+=== Fields
+
+An unknown field is an error, and so is `endpoints`, because network access belongs in a profile.
+Exactly one of `installer.mise`, `installer.package`, and `installer.script` is required.
+
+[cols="3,2,2,6"]
+|===
+|Field |Type |Default |Meaning
+
+|`key`
+|String
+|Required
+|The name of the component in the manifest: lowercase letters, digits, and hyphens inside.
+
+|`name`
+|String
+|Required
+|The display name.
+
+|`description`
+|String
+|None
+|A description, which `components show` prints but `components list` does not.
+
+|`match.files`
+|List of patterns
+|None
+|Propose the component if the project has such a file.
+A pattern without a slash applies to the file name in the project and up to four directory levels below it.
+Files that the `.gitignore` in the project directory excludes do not count, nor do directories such as `node_modules` and `vendor`.
+
+|`match.host_tools`
+|List of commands
+|None
+|Propose the component if one of the commands is on your `PATH`.
+A path is refused.
+
+|`match.harnesses`
+|List of agents
+|None
+|Propose the component if the agent is selected.
+Only `claude-code` can be selected.
+
+|`match.always`
+|Boolean
+|`false`
+|Propose the component for every project.
+This does not put it into every image, see <<shipped-components>>.
+
+|`installer.mise.tool`
+|String
+|Required with `mise`
+|The name of the tool in mise, for example `claude` for Claude Code.
+Two components of one manifest cannot use the same tool.
+An entry for the tool in the `mise.toml`, `.mise.toml`, or `.tool-versions` of the project also makes the capture propose the component.
+
+|`installer.mise.version`
+|String
+|See <<installer-kinds>>
+|The version to install, unless the manifest names one.
+
+|`installer.mise.bins`
+|List of commands
+|`provides`, else the key
+|The commands that the component installs.
+The build looks up their paths for the profiles.
+
+|`installer.package.packages`
+|Map of lists
+|Required with `package`
+|The packages for each package manager: `apt-get`, `dnf`, `yum`, `apk`.
+A name can contain a version, for example `curl=8.5.0-1`.
+
+|`installer.package.bins`
+|List of commands
+|`provides`, else the key
+|As for `mise`.
+
+|`installer.script.run`
+|String
+|Required with `script`
+|The shell script.
+A line that contains only `SANDCAST_EOF` is refused.
+
+|`installer.script.as_root`
+|Boolean
+|`false`
+|Run the script as root and not as the final user of the image.
+
+|`installer.script.bins`
+|List of commands
+|`provides`, else the key
+|As for `mise`.
+
+|`check.command`
+|String
+|Required
+|The shell command that shows whether the tool is there, see <<check>>.
+
+|`check.expect.exit`
+|Number
+|`0`
+|The expected exit code.
+
+|`check.expect.version`
+|String
+|None
+|The expected version, if neither the manifest nor `installer.mise.version` names one.
+
+|`check.expect.stdout_contains`
+|String
+|None
+|Text that the output must contain, on stdout or stderr.
+
+|`image.read_only`
+|List of paths
+|None
+|Paths that the sandbox may read.
+
+|`image.read_write`
+|List of paths
+|None
+|Paths that the sandbox may read and write.
+
+|`image.env`
+|Map
+|None
+|Environment variables of the image.
+
+|`image.dirs[].path`
+|Path
+|Required for each entry
+|A directory that the build creates.
+
+|`image.dirs[].owner`
+|`user` or `root`
+|`user`
+|The owner of the directory; `user` is the final user.
+
+|`image.runtime_globs`
+|List of patterns
+|None
+|Paths of further programs that need the network access of the `profiles`, for example the interpreter of a script.
+
+|`provides`
+|List of commands
+|`bins`, else the key
+|The commands that sandcast compares between components.
+If two components of one manifest provide the same command, `manifest validate`, `plan`, and `build` exit with code 2.
+
+|`profiles`
+|List of ids
+|None
+|The provider profiles for the network access of the tool.
+If no profile has the id, `manifest validate`, `plan`, and `build` exit with code 2.
+
+|`targets`
+|List
+|Both targets
+|`openshell`, `container`, or both.
+For another target, sandcast skips the component with a notice.
+
+|`promoted_from`
+|String
+|None
+|The fragment that a recipe comes from.
+It is only information.
+
+|`emulation_unsafe`
+|Boolean
+|`false`
+|The tool is known to fail under emulation.
+`plan` and `build` print a notice if they install it for another architecture than that of the engine host.
+Of the shipped components, only `rust` sets it, see xref:platform/other-architectures.adoc[Build for another architecture].
+|===
+
+[#installer-kinds]
+=== Installer kinds
+
+[cols="1,3,3"]
+|===
+|Kind |What the build does |Which version it installs
+
+|`mise`
+|Installs all mise tools in one step, as the final user, into `/opt/mise`.
+Needs an entry in `.sandcast/mise.lock`.
+|The version in the lockfile.
+`sandcast lock` resolves it from the first of these values: `version` in the manifest, `installer.mise.version`, `check.expect.version`, `latest`.
+
+|`package`
+|Installs all packages in one step, as root.
+Cannot install a component without an entry for the package manager of the base image.
+|The one that the package manager offers, or the one in the package name.
+`version` in the manifest is only a condition for the check.
+
+|`script`
+|Runs the script of each component in a step of its own, with `set -eux`.
+|What the script installs.
+`version` in the manifest is only a condition for the check.
+|===
+
+The build installs packages first, then mise tools, scripts, and fragments.
+The directories and variables under `image` exist before the mise tools, but not yet for the packages.
+
+If an entry in the manifest has `bins` for a component with a definition, `manifest validate`, `plan`, and `build` exit with code 2.
+
+[#check]
+=== Check
+
+sandcast runs `check.command` in the base image before the plan, as the user of that image, and in the finished image for the verification, as the final user.
+The result in the base image decides what the plan does:
+
+[cols="1,3,3"]
+|===
+|Result |Condition |Action in the plan
+
+|`present`
+|The exit code, the text, and the version are as expected.
+|`skip`.
+If a mise tool has another version in the lockfile, `shadow`: the build installs that version in addition.
+
+|`missing`
+|The exit code or the text is different, or the check takes longer than 120 seconds.
+For the target `openshell`, also if a command exists only below the sandbox directory.
+|`install`, or `unresolvable` if there is no package for the package manager.
+
+|`incompatible`
+|Only the version does not match.
+|`shadow` for a mise tool.
+`unresolvable` for a package or a script.
+|===
+
+The version comes from the first line of the output whose first number contains a dot.
+sandcast compares it with the expected version as follows:
+
+[cols="2,4"]
+|===
+|Expected version |Accepts
+
+|Empty or `latest`
+|Any version
+
+|`1.25`
+|`1.25` and `1.25.x`
+
+|`>=1.2`, `>1.2`, `\<=1.2`, `<1.2`, `=1.2`
+|The versions of this comparison
+
+|`^1.2`
+|1.2 or newer with the same first number
+
+|`~1.2`
+|1.2 or newer with the same first two numbers
+
+|A word such as `lts`
+|Any version
+|===
+
+[#image-needs]
+=== Image needs
+
+* `read_only` and `read_write` extend the policy in the image, which applies to the target `openshell`.
+sandcast adds `/opt/sandcast` itself, and `/opt/mise` if the build installs mise tools.
+* All paths must be absolute, and a path in `dirs` can contain only letters, digits, and `. _ @ + / -`.
+* A path below the sandbox directory in `read_only`, `read_write`, or `dirs` is refused for the target `openshell`, because the mounted directory hides it.
+`plan` and `build` then exit with code 1, but `manifest validate` does not notice it.
+The same applies to `BASH_ENV`, `ENV`, and `ZDOTDIR` in `env`, whose values must be absolute paths outside of it.
+* `env` and `dirs` apply even if the base image already has the tool.
+If two components set the same variable, the value of the component whose key comes first in the alphabet applies.
+* `runtime_globs` can name writable paths, but the build then flags the profile, see xref:platform/profiles.adoc[Manage provider profiles].
+
+[#definition-tiers]
+== Where definitions come from
+
+sandcast looks for components in four places.
+If several of them define the same key, the last one in this table wins and replaces the whole definition; sandcast does not merge fields.
+
+[cols="1,3,3"]
+|===
+|Tier |Location |Content
+
+|`shipped`
+|link:{sandcast-tree}/components[In sandcast]
+|The <<shipped-components,shipped components>>
+
+|`registry`
+|The user cache
+|Downloaded definitions, see <<remote-registry>>
+
+|`project`
+|`.sandcast/components/`
+|Your own components
+
+|`project`
+|`.sandcast/recipes/`
+|Your recipes
+|===
+
+`sandcast components list` shows the winning definition of each key.
+`plan` and `build` print a notice if a component that they use overrides another definition.
+
+[WARNING]
+====
+One empty or invalid file in `.sandcast/components/` or `.sandcast/recipes/` stops every command that reads the definitions, even if the manifest does not use the component.
+Two files with the same key in one of these directories have the same effect.
+`components list`, `components show`, `components match`, `lock`, `probe`, `plan`, `build`, and `promote` exit with code 1, and `manifest validate` exits with code 2.
+The message names the file.
+====
+
+[#shipped-components]
+== Shipped components
+
+sandcast ships 25 components.
+The column "Proposed" says whether the capture and `components match` propose the component for every project (`match.always`).
+All mise tools have the version `latest`, which `sandcast lock` turns into a fixed version.
+
+[cols="3,2,4,2,3,2"]
+|===
+|Key |Installer |mise tool or packages |Targets |Profiles |Proposed
+
+|`bash` |package |`bash` |both |none |no
+|`bat` |mise |`bat` |both |none |no
+|`ca-certificates` |package |`ca-certificates` |both |none |yes
+|`claude-code` |mise |`claude` |both |`claude-code` |no
+|`codex` |mise |`codex` |both |`codex` |no
+|`curl` |package |`curl` |both |none |yes
+|`fzf` |mise |`fzf` |both |none |no
+|`gh` |mise |`gh` |both |`github` |no
+|`git` |package |`git` |both |`github`, `gitlab` |yes
+|`go` |mise |`go` |both |`go-proxy` |no
+|`iproute2` |package |`iproute2` (apt-get, apk), `iproute` (dnf, yum) |`openshell` |none |yes
+|`jq` |mise |`jq` |both |none |no
+|`lsd` |mise |`lsd` |both |none |no
+|`nftables` |package |`nftables` |`openshell` |none |yes
+|`node` |mise |`node` |both |`npm` |no
+|`opencode` |mise |`opencode` |both |none |no
+|`pnpm` |mise |`pnpm` |both |`npm` |no
+|`python` |mise |`python` |both |`pypi` |no
+|`ripgrep` |mise |`ripgrep` |both |none |no
+|`rust` |mise |`rust` |both |`crates-io` |no
+|`starship` |mise |`starship` |both |none |no
+|`uv` |mise |`uv` |both |`pypi` |no
+|`yq` |mise |`yq` |both |none |no
+|`zoxide` |mise |`zoxide` |both |none |no
+|`zsh` |package |`zsh` |both |none |no
+|===
+
+`codex` and `opencode` belong to agents that sandcast cannot select yet, so add them to the manifest yourself.
+
+The plan adds some components that are not in the manifest:
+
+* `iproute2` and `nftables` for the target `openshell`
+* `curl` and `ca-certificates` if one of the components is a mise tool
+* the shell and the tools under `shell` in the manifest
+* the component of the agent under `harnesses`, and `git` if this agent has plugins
+
+If you write the manifest yourself and want `git` in the image, add it to the manifest.
+
+[#fragment-file]
+== Fragment file
+
+A fragment starts with a header line, followed by Containerfile instructions:
+
+[source,dockerfile]
+----
+# sandcast-fragment: key=hadolint written=2026-12-23 status=active
+USER root
+RUN ...
+USER sandbox
+----
+
+`sandcast fragments write` adds the header.
+A file without a header is an active fragment.
+
+[cols="1,4"]
+|===
+|Header field |Meaning
+
+|`key`
+|The key of the component.
+It must match the file name, unlike in a component file.
+
+|`written`
+|The date of the last `fragments write`, in UTC.
+
+|`status`
+|`active`, or `superseded` after the promotion to a recipe.
+|===
+
+If the key does not match or the status is unknown, `fragments list`, `manifest validate`, `plan`, and `build` exit with code 1.
+
+=== Instructions
+
+[cols="1,4"]
+|===
+|Instruction |Rule
+
+|`RUN`, `ENV`, `WORKDIR`, `ARG`, `LABEL`
+|Allowed.
+
+|`USER`
+|Allowed.
+A fragment starts as root, and the last `USER` must not be root.
+A fragment without `USER` is allowed.
+
+|`COPY`
+|Allowed, but the source paths are relative to `.sandcast/build/<target>/` and not to the project.
+This directory contains only files that sandcast generates, so the build fails for a project file.
+
+|`FROM`, `ADD`, `SHELL`, and all others
+|Refused.
+|===
+
+sandcast also refuses a fragment without an instruction, with a heredoc that is not closed, or with a value that looks like a credential.
+`fragments write` then exits with code 2.
+`manifest validate`, `plan`, and `build` repeat these checks for all active fragments in the directory, also with code 2.
+sandcast does not check what the commands do.
+
+=== When the plan uses a fragment
+
+[cols="3,4"]
+|===
+|Situation |Result
+
+|No definition for the key, fragment `active`
+|The build runs the fragment, without a check in the base image.
+The verification looks for the commands under `bins` in the manifest entry, or for the key.
+The component has no profiles.
+
+|The definition cannot be installed (`unresolvable`), fragment `active`
+|The build runs the fragment.
+The check, the profiles, and the image needs come from the definition.
+
+|The definition can be installed or the tool is already there
+|The plan ignores the fragment and prints a notice.
+
+|No usable definition, fragment `superseded`
+|The component is unresolved.
+|===
+
+In the first two cases, the policy in the image lets the sandbox read `/opt/<key>`.
+
+[#recipe-file]
+== Recipe file
+
+A recipe is a component file with the installer `script`, and the rules for <<component-file,component files>> apply.
+`sandcast promote <key>` generates it from the fragment, sets `promoted_from`, and marks the fragment as `superseded`.
+An existing recipe for the key is replaced.
+
+[cols="1,4"]
+|===
+|In the fragment |In the recipe
+
+|`RUN`
+|A part of `installer.script.run`.
+All parts run in one shell, so a `cd` also applies to the next part.
+
+|`USER`
+|`as_root: true` if the `RUN` instructions run as root.
+The final user comes from the last plan of the default target, and every other user then counts as root.
+
+|`WORKDIR`
+|`mkdir -p <directory> && cd <directory>`
+
+|`ENV`
+|`image.env`
+
+|Comments
+|Lost
+|===
+
+[cols="1,2,2"]
+|===
+|Field of the recipe |With an existing definition |Without a definition
+
+|`installer.script.bins`
+|From `--bins`, else from the definition
+|From `--bins`, else from the manifest entry, else the key
+
+|`check`
+|From the definition
+|`command -v` for each command
+
+|`match`, `provides`, `profiles`, `targets`
+|From the definition
+|None
+
+|`image`
+|From the definition, with `/opt/<key>` under `read_only`
+|`/opt/<key>` under `read_only`
+
+|`name`
+|From `--name`, else the key
+|From `--name`, else the key
+
+|`description`
+|A fixed text
+|A fixed text
+
+|`emulation_unsafe`
+|Lost
+|None
+|===
+
+The promotion refuses these fragments with exit code 2 and leaves them active:
+
+* fragments with `COPY`, `ARG`, or `LABEL`
+* fragments that have `RUN` instructions both as root and as the final user
+* fragments with an `ENV` value that contains `$`
+* fragments with neither `RUN` nor `WORKDIR`
+
+[#learnings-file]
+== Learnings file
+
+`.sandcast/learnings.yaml` is a list of failed builds and the changes made for them.
+`/sandcast-build` writes it with `sandcast learnings add` and reads it before it writes a fragment.
+The plan and the build do not use it.
+
+[cols="1,4"]
+|===
+|Field |Value
+
+|`attempt`
+|The number of the attempt, 1 or more
+
+|`component`
+|The key of the component
+
+|`failure`
+|What failed
+
+|`change`
+|What was changed for it
+
+|`outcome`
+|`fixed` or `unfixed`
+
+|`date`
+|`YYYY-MM-DD`
+|===
+
+All fields are required.
+An entry that is invalid or contains a value that looks like a credential makes `learnings add` exit with code 2, also if it is already in the file.
+
+[#remote-registry]
+== Remote registry
+
+`sandcast components refresh` downloads component files from a web server into the user cache.
+The other commands use this copy and do not contact the registry.
+
+[IMPORTANT]
+====
+The default registry is not published, so `components refresh` fails with exit code 1 unless you set up a registry of your own.
+The shipped components work without it.
+====
+
+=== Host your own registry
+
+Set `SANDCAST_COMPONENT_REGISTRY_URL` to the base address, and select the release with `--ref`, which is `v0.1.0` by default:
+
+[source,bash]
+----
+SANDCAST_COMPONENT_REGISTRY_URL=https://components.example.com sandcast components refresh --ref v1
+----
+
+sandcast then downloads `https://components.example.com/v1/index.yaml` and the files that it lists, from the same directory:
+
+[source,yaml]
+----
+schema_version: 1
+release: v1
+files:
+  - path: just.yaml
+    sha256: <sha256 of just.yaml>
+----
+
+`schema_version` must be 1.
+sandcast does not compare `release` with the tag.
+Unknown fields are errors.
+
+[cols="1,4"]
+|===
+|Limit |Value
+
+|File names
+|Names that end with `.yaml` or `.yml`, without a directory.
+Another name stops the refresh.
+
+|Size
+|1 MiB for each file, including the index
+
+|Time
+|60 seconds for each request
+
+|Tag
+|Up to 128 letters, digits, and `. _ -`, starting with a letter or digit, but not `current`
+
+|Login
+|sandcast has no setting for a token or a login.
+Do not put a password into the address, because error messages show it.
+|===
+
+[cols="3,4"]
+|===
+|Problem |Result
+
+|The index is missing or invalid, or a file cannot be downloaded
+|Exit code 1.
+The cache stays as it is.
+
+|A file has a wrong checksum, is too large, or is not a valid component
+|Exit code 1.
+sandcast installs the other files, and keeps an earlier valid copy of the refused one from the same release.
+|===
+
+The cache belongs to your user account, so a refresh changes the components for all your projects on this machine.
+The release of the last refresh that installed files stays active, also without the variable.
+To remove the downloaded definitions, delete the directory `components` in the user cache, see xref:reference/files.adoc[Files, cache and variables].
+
+[CAUTION]
+====
+The checksums come from the same server as the files.
+They detect damaged files, but they do not protect you from a malicious registry.
+A component can run any commands as root during the build, so use only a registry that you trust.
+====

@@ -376,3 +376,23 @@ rules:
       - pattern: '^\|`70-harness`'
         message: "list the layers with their section names"
     require_order: ['^== Final user', '^== Directories', '^== Layers', '^== Shells', '^== Session environment', '^== Cleared variables', '^== Policy', '^== Labels', '^== .*targets']
+  # Components, fragments and recipes: all fields, the shipped components, the file formats, and the registry.
+  - glob: content/modules/ROOT/pages/reference/components.adoc
+    require:
+      - pattern: '^\|`installer\.mise\.tool`'
+        message: "list the installer fields"
+      - pattern: '^\|`emulation_unsafe`'
+        message: "list the field emulation_unsafe"
+      - pattern: '^\|`promoted_from`'
+        message: "list the field promoted_from"
+      - pattern: '^\|`iproute2`'
+        message: "list the shipped component iproute2"
+      - pattern: '^\|`zsh`'
+        message: "list the shipped component zsh"
+      - pattern: '^# sandcast-fragment: key='
+        message: "show the header line of a fragment"
+      - pattern: 'SANDCAST_COMPONENT_REGISTRY_URL'
+        message: "name the variable for an own registry"
+      - pattern: 'not published'
+        message: "say that the default registry is not published"
+    require_order: ['^== Component file', '^== .*definitions', '^== Shipped components', '^== Fragment file', '^== Recipe file', '^== Learnings file', '^== Remote registry']
