@@ -35,3 +35,28 @@ rules:
     forbid:
       - pattern: 'only the agent (may|can) reach'
         message: "child processes share the access, so it does not belong to the agent alone"
+  # Prepare the gateway and deliver images: gateway selection, workspace, role, registry push.
+  - glob: content/modules/ROOT/pages/platform/gateway.adoc
+    require:
+      - pattern: 'OPENSHELL_GATEWAY_ENDPOINT'
+        message: "name the variable that wins over --gateway"
+      - pattern: 'openshell workspace create'
+        message: "show how to create the workspace of a project"
+      - pattern: 'Workspace Admin'
+        message: "name the role that the profile import needs"
+      - pattern: 'podman push|--push'
+        message: "show how the image gets into a registry"
+    forbid:
+      - pattern: '[Cc]urrent workspace'
+        message: "the CLI stores no current workspace; it uses --workspace, OPENSHELL_WORKSPACE or default"
+  # Provide a base image: the registry file, its variable, and what a committed manifest needs.
+  - glob: content/modules/ROOT/pages/platform/base-images.adoc
+    require:
+      - pattern: 'base-images\.yaml'
+        message: "name the user registry file"
+      - pattern: 'SANDCAST_CONFIG_DIR'
+        message: "name the variable that points a CI job at a checked-in registry file"
+      - pattern: 'overmount_home'
+        message: "cover overmount_home"
+      - pattern: 'full reference'
+        message: "say that a committed manifest contains the full reference"
