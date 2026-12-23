@@ -152,7 +152,7 @@ The same profiles are also in `.sandcast/build/<target>/profiles/`, where the im
 
 For an OpenShell image, the checks also run in login and interactive shells with the reduced environment that OpenShell gives a session.
 This finds tools that are missing from the `PATH` of a session.
-Verification also fails if the startup of the selected zsh or bash prints errors or does not read the configuration from the manifest.
+For these images, verification also fails if the startup of the selected zsh or bash prints errors or does not read the configuration from the manifest.
 Verification uses only the container engine and no gateway, so it does not test network access.
 
 == From the image to a running sandbox
