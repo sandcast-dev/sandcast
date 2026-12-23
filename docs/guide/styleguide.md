@@ -12,11 +12,13 @@ Project terms and rules that every page follows, on top of the built-in style ru
 - "Profile" means an OpenShell provider profile. Say "shell configuration" for zsh or bash files.
 - "Probe" means the inspection of a base image in a throwaway container.
 - Product names are spelled exactly: sandcast, OpenShell, mise, podman, Claude Code.
+- "Workspace" means the OpenShell gateway workspace. The directory mounted at `/sandbox` is "the sandbox directory".
 - Persona names: "Developer" and "Platform engineer".
 
 ## Rules
 
 - No em dash or en dash characters.
+- Plain professional prose without contractions ("does not", never "doesn't"), as the repository's CLAUDE.md requires.
 - AsciiDoc pages: one sentence per line.
 - Versions and commits come from the baseline attributes, never typed.
 - Task pages: a short paragraph on why, then numbered steps, then a `Check:` line with the expected result.
