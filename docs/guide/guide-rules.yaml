@@ -89,3 +89,17 @@ rules:
         message: "name the domain list of the container target"
     # Command listings, because the text can name a later step earlier.
     require_order: ['^sandcast init', '^sandcast lock', '^sandcast plan', '^sandcast build']
+  # Capture your first project: the skill, the review of its result, and the way to an image.
+  - glob: content/modules/ROOT/pages/developer/capture.adoc
+    require:
+      - pattern: '/sandcast-capture'
+        message: "name the capture skill"
+      - pattern: 'sandcast lock'
+        message: "show the lock step"
+      - pattern: 'sandcast build --verify'
+        message: "end with a verified image"
+      - pattern: 'PINNED'
+        message: "show where the evidence and the pinned versions are"
+    forbid:
+      - pattern: '[Ss]ix steps'
+        message: "the capture skill has seven steps"
