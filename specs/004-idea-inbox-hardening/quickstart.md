@@ -58,6 +58,7 @@ Expected: both use the architecture that `podman info --format '{{.Host.Arch}}'`
 
 ```bash
 go test ./internal/archive ./internal/build
+go test ./internal/build -run '^$' -bench RedactPassArchives
 ```
 
 Expected: findings for planted credentials in zip, tar, gzip and bzip2 files up to three levels, notices for encrypted, damaged, unsupported and oversized archives. The benchmark for a build context with 200 archives finishes in a few seconds.

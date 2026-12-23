@@ -24,7 +24,10 @@ func pushWith(t *testing.T, progress io.Writer, f func(l *Log, out io.Writer) (s
 	l.Phase(PhaseOutputs, "x")
 	eng := &enginetest.Fake{PushFunc: func(_ string, out io.Writer) (string, error) { return f(l, out) }}
 	res := &Result{Image: pushImage, BuildLog: l.Path()}
-	err := Push(context.Background(), eng, l, res)
+	var err error
+	res.imageID, err = eng.ImageID(context.Background(), pushImage)
+	require.NoError(t, err)
+	err = Push(context.Background(), eng, l, res)
 	return l, res, err
 }
 
@@ -155,4 +158,57 @@ func TestPushRemovesALogItCannotRewrite(t *testing.T) {
 	assert.ErrorContains(t, err, l.Path()+" holds a credential of the push output and could not be removed")
 	assert.NotContains(t, err.Error(), splitSecret)
 	assert.True(t, res.Pushed, "the image was pushed all the same")
+}
+
+// When the log has lost lines or could not be checked, the error of a failed
+// push quotes no output: a credential could show only with the lines that
+// are missing.
+func TestPushFailureQuotesNothingUnchecked(t *testing.T) {
+	_, res, err := pushWith(t, nil, func(l *Log, out io.Writer) (string, error) {
+		write(t, out, "Bearer x\n")
+		l.out = errWriter{}
+		write(t, out, "token = os.environ.get(\"TOK\",\n")
+		l.out = l.file
+		write(t, out, "  \""+splitSecret+"\")\ndone\n")
+		return "", errors.New("denied")
+	})
+	assert.EqualError(t, err, "push "+pushImage+": denied")
+	assert.False(t, res.Pushed)
+	assert.Equal(t, []string{"build-log: push: the output could not be written: closed"}, res.Notices)
+
+	l, res, err := pushWith(t, nil, func(l *Log, out io.Writer) (string, error) {
+		f, err := os.Open(l.path)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = f.Close() })
+		l.file = f
+		_, _ = pushSplitSecret(l, out)
+		return "", errors.New("denied")
+	})
+	assert.EqualError(t, err, "push "+pushImage+": denied")
+	assert.False(t, res.Pushed)
+	assert.NoFileExists(t, l.Path())
+	assert.Empty(t, res.BuildLog)
+}
+
+// The tag must still name the image that was scanned and verified.
+func TestPushRefusesAMovedTag(t *testing.T) {
+	l := openTestLog(t, t.TempDir(), nil)
+	eng := &enginetest.Fake{ImageIDs: map[string]string{pushImage: "sha256:other"}}
+	res := &Result{Image: pushImage, BuildLog: l.Path(), imageID: "sha256:built"}
+	err := Push(context.Background(), eng, l, res)
+	require.ErrorContains(t, err, "another build replaced it; nothing was pushed")
+	assert.False(t, res.Pushed)
+	assert.Zero(t, eng.CountOp("push"))
+	res.imageID = ""
+	res.imageIDErr = errors.New("storage is locked for " + plantedToken)
+	require.ErrorContains(t, Push(context.Background(), eng, l, res), "the ID of the built image is not known, so the tag cannot be checked; nothing was pushed, build again: storage is locked for ${SANDCAST_SECRET_1}")
+	res.imageID = "sha256:other"
+	eng.ImageIDErr = map[string]error{pushImage: errors.New("connection lost " + plantedToken)}
+	require.ErrorContains(t, Push(context.Background(), eng, l, res), "connection lost ${SANDCAST_SECRET_1}")
+	assert.False(t, res.Pushed)
+	eng.ImageIDErr = nil
+	assert.Zero(t, eng.CountOp("push"), "no push without the check")
+	res.imageID = "sha256:other"
+	require.NoError(t, Push(context.Background(), eng, l, res))
+	assert.True(t, res.Pushed)
 }

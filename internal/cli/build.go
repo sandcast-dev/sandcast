@@ -240,7 +240,7 @@ func printBuildReport(a *App, r buildReport) {
 			_, _ = fmt.Fprintf(a.Stdout, "allowed domains: %s\n", r.AllowedDomains)
 		}
 		for _, id := range r.Flagged {
-			_, _ = fmt.Fprintf(a.Stdout, "flagged: profile %s: %s\n", id, r.flagReasons[id])
+			_, _ = fmt.Fprintf(a.Stdout, "flagged: profile %s: %s\n", id, safetext.Escape(r.flagReasons[id]))
 		}
 	}
 	for _, n := range r.Notices {

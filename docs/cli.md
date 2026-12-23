@@ -344,9 +344,12 @@ Besides the plan notices, `notices` carries notices that depend on the engine ho
 |------|------|
 | `emulation` | A component with `emulation_unsafe: true` is installed and the target platform's architecture differs from the engine host's (`podman info` or `docker info`). See the [cross-architecture guide](guides/cross-arch.md). `sandcast plan` prints it to stderr too. |
 | `gateway` | The `openshell` CLI is installed, its active gateway is remote and the OpenShell image is a `localhost/` reference. |
-| `unscanned-archive` | An archive in the build context could not be checked completely for credentials: it is encrypted, damaged, in an unsupported format or over a limit, or it contains version control metadata. It is copied unchanged. The notice is printed before pass 1 as well. See [the credential scan](guides/build.md#the-credential-scan). |
+| `unscanned-archive` | An archive in the build context could not be checked completely for credentials: it is encrypted, damaged, in an unsupported format or over a limit, it holds data outside its entries, or it contains version control metadata. It is copied unchanged. The notice is printed before pass 1 as well. See [the credential scan](guides/build.md#the-credential-scan). |
+| `yaml-as-text` | A YAML file, or YAML in an archive, is above a limit of the YAML parser, or follows the first 4 MiB of YAML in archives, and was scanned as text only, which does not find a secret on the line after its key. It is copied unchanged. The notice is printed before pass 1 as well. |
 | `build-log` | The push output could not be written to `build.log`, or the log was removed because a credential in it could not be replaced (`build_log` is empty then). The push itself is not affected, and the exit status stays the same. |
 | `docker-hub` | The image was pushed to `docker.io`: anonymous pulls from cluster nodes are rate limited, so give the gateway's sandbox service account a pull secret or use a registry the cluster already authenticates to. |
+
+While a build runs, a `slow-scan` notice on stderr names a file whose credential scan takes longer than 10 seconds. It is not part of the report.
 
 An engine host or gateway that cannot be queried produces no notice and never fails the build. `notices` repeats the plan notices (see [sandcast plan](#sandcast-plan)); the console prints each one as a `notice:` line before the verify report. With `--verify`, the verify report includes the session checks and their `condition`.
 

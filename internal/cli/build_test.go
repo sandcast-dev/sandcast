@@ -18,6 +18,7 @@ import (
 	"github.com/rhuss/sandcast/internal/engine"
 	"github.com/rhuss/sandcast/internal/pipeline"
 	"github.com/rhuss/sandcast/internal/plan"
+	"github.com/rhuss/sandcast/internal/profile"
 	"github.com/rhuss/sandcast/internal/verify"
 )
 
@@ -456,7 +457,15 @@ func TestEmulationNotice(t *testing.T) {
 	assert.Equal(t, nativeOut, unknownOut)
 	assert.NotContains(t, crossOut, "emulation")
 
+	// The default platform comes from the engine host, so it is asked once.
 	ta := newTestApp(t)
+	ta.write(t, ".sandcast/manifest.yaml", rustManifest)
+	ta.write(t, ".sandcast/mise.lock", rustLock)
+	ta.eng.HostArchitecture = "amd64"
+	require.Equal(t, 0, ta.run("plan"), ta.stderr.String())
+	assert.Equal(t, 1, ta.eng.CountOp("hostarch"))
+
+	ta = newTestApp(t)
 	ta.write(t, ".sandcast/manifest.yaml", rustManifest)
 	ta.write(t, ".sandcast/mise.lock", rustLock)
 	ta.eng.HostArchitecture = "arm64"
@@ -570,7 +579,7 @@ func TestBuildReportNamesUnscannedArchives(t *testing.T) {
 	ta := newTestApp(t)
 	ta.project(t)
 	ta.write(t, ".sandcast/build/openshell/x.tar.xz", "\xfd7zXZ\x00rest")
-	const want = "unscanned-archive: x.tar.xz: unsupported format xz; its content was not checked for credentials"
+	const want = "unscanned-archive: x.tar.xz: unsupported format xz; its content was not checked completely for credentials"
 	require.Equal(t, 0, ta.run("build", "--json"), ta.stderr.String())
 	assert.Contains(t, ta.stderr.String(), "notice: "+want+"\n")
 	var rep buildReport
@@ -578,4 +587,20 @@ func TestBuildReportNamesUnscannedArchives(t *testing.T) {
 	assert.Contains(t, rep.Notices, want)
 	require.Equal(t, 0, ta.run("build"), ta.stderr.String())
 	assert.Contains(t, ta.stdout.String(), "notice: "+want+"\n")
+}
+
+// A log that the push had to remove is not named, and a reason with text
+// from the image is escaped.
+func TestBuildReportWithoutALog(t *testing.T) {
+	ta := newTestApp(t)
+	built := &pipeline.Built{Build: &build.Result{Image: "localhost/demo:latest", Pushed: true, Notices: []string{"build-log: push: the log was removed"},
+		Flagged: []profile.IndexProfile{{AdaptedID: "gh", Flagged: true, FlagReason: "under /sandbox/\x1b[2Jgh"}}}}
+	rep := buildReportOf(pipeline.Env{}, &pipeline.Planned{Plan: &plan.Plan{}}, built, nil)
+	assert.Empty(t, rep.BuildLog)
+	assert.Equal(t, []string{"build-log: push: the log was removed"}, rep.Notices)
+	printBuildReport(ta.App, rep)
+	out := ta.stdout.String()
+	assert.Regexp(t, `(?m)^build log:?\s+-$`, out)
+	assert.Contains(t, out, `flagged: profile gh: under /sandbox/\x1b[2Jgh`)
+	assert.NotContains(t, out, "\x1b")
 }

@@ -330,13 +330,13 @@ A runtime that starts sandboxes from the image can read the label to learn which
 podman image inspect localhost/demo:latest --format '{{index .Labels "io.sandcast.profiles-index"}}'
 ```
 
-After pass 2, sandcast removes the per-run stage image. With `--keep-stage` it instead retags the stage to the stable `<image>:sandcast-stage` and keeps it. It then scans every file in the build directory for credential-shaped values (see [the credential scan](#the-credential-scan)). With `--verify`, the checks of [step 4](#step-4-verify) run next. Last, the image is pushed when `--push` or the target field `push: true` asks for it. A failed check, or a verify that cannot run, means that nothing is pushed: the build exits 1, the report says `pushed: false`, and the image stays in local storage under its final tag. The build report shows the fully qualified reference, whether the image was pushed, the registry digest and the `openshell sandbox create --from <ref>` command. A gateway on a cluster can pull only a pushed registry reference, often for another architecture than your machine's; the [cross-architecture guide](cross-arch.md) shows how to build and push such an image.
+After pass 2, sandcast removes the per-run stage image. With `--keep-stage` it instead retags the stage to the stable `<image>:sandcast-stage` and keeps it. It then scans every file in the build directory for credential-shaped values (see [the credential scan](#the-credential-scan)). With `--verify`, the checks of [step 4](#step-4-verify) run next. Last, the image is pushed when `--push` or the target field `push: true` asks for it. A failed check, or a verify that cannot run, means that nothing is pushed: the build exits 1, the report says `pushed: false`, and the image stays in local storage under its final tag. Before the push, sandcast checks that the tag still names the image this build made. When another build has replaced it in the meantime, or the engine cannot tell, the push fails and nothing is pushed. The build report shows the fully qualified reference, whether the image was pushed, the registry digest and the `openshell sandbox create --from <ref>` command. A gateway on a cluster can pull only a pushed registry reference, often for another architecture than your machine's; the [cross-architecture guide](cross-arch.md) shows how to build and push such an image.
 
 ### The credential scan
 
 sandcast scans the build directory three times: the build context before pass 1, the adapted profiles before pass 2, and everything, including `build.log`, after pass 2. A file that did not change since the scan before is not examined again. A finding before a pass stops the build with exit 1 before anything reaches an image. A finding after pass 2 removes the image, and so does an interrupt before this last scan has ended.
 
-The scan also looks into zip files (and formats built on zip, such as Office documents and wheels), tar, gzip and bzip2 files. It recognizes them by their content, so the file name does not matter, and it follows archives inside archives and archives that follow one another in one file. A finding names the archive, the entry and the line, never the credential:
+The scan also looks into zip files (and formats built on zip, such as Office documents and wheels), tar, gzip and bzip2 files. It recognizes them by their content, so the file name does not matter, and it follows archives inside archives and archives that follow one another in one file. A finding names the archive, the entry and the line, never the credential. A credential in the name of a file or an entry is replaced by a placeholder there too:
 
 ```text
 harness/claude-code/skills/report/template.docx!/word/settings.txt (line 3): github-token ghp_***
@@ -345,7 +345,7 @@ harness/claude-code/skills/report/template.docx!/word/settings.txt (line 3): git
 An archive that sandcast cannot check completely is copied into the image unchanged, and a notice names it on stderr before pass 1 and in the build report:
 
 ```text
-unscanned-archive: harness/claude-code/skills/report/data.tar.xz: unsupported format xz; its content was not checked for credentials
+unscanned-archive: harness/claude-code/skills/report/data.tar.xz: unsupported format xz; its content was not checked completely for credentials
 ```
 
 | Reason | Meaning |
@@ -354,12 +354,20 @@ unscanned-archive: harness/claude-code/skills/report/data.tar.xz: unsupported fo
 | `damaged` | The archive or one of its entries cannot be read to the end. |
 | `unsupported format <name>` | The file, or one inside it, is an xz, zstd, 7z or rar file, or a zip entry uses a compression method that sandcast cannot read. |
 | `over the limit of <limit>` | One archive is checked up to 10,000 entries, 256 MiB of expanded content and three levels of nesting, all archives of one scan together up to 2 GiB. A compressed tar counts as one level. |
-| `contains data outside its entries` | A zip file holds an entry that its directory does not name, or more than 16 archives follow one another in one file. |
+| `contains data outside its entries` | A zip file holds an entry that its directory does not name, a tar file is followed by data of an unknown format, or more than 16 archives follow one another in one file. |
 | `contains version control metadata` | The archive holds a `.git`, `.hg`, `.svn` or similar directory, whose compressed history cannot be checked. |
 
 Packed formats that are not in this section, such as deb, cab and lz4, are not recognized: they are scanned as plain bytes only and get no notice.
 
-What can be read is still checked, so the build may name an archive in a notice and fail on a credential in another part of it. Decide for each notice whether the archive belongs in the image; repack it as `tar.gz` or zip to have it checked. sandcast expands archives in memory and never writes their content to disk. An archive near the limit can need more than 1 GiB of memory and a minute or more to scan.
+What can be read is still checked, so the build may name an archive in a notice and fail on a credential in another part of it. Decide for each notice whether the archive belongs in the image; repack it as `tar.gz` or zip to have it checked. sandcast expands archives in memory and never writes their content to disk. An archive near the limit can need more than 1 GiB of memory and a minute or more to scan. When the scan of one file takes longer than 10 seconds, a `slow-scan` notice on stderr names it. A zip file whose directory names more than ten times the allowed entries is not opened, and at most 100 findings per file are listed.
+
+YAML files are read as YAML, so that a secret is found by its key wherever its value stands. A YAML file above 1 MiB or with more than 5,000 opening brackets is scanned as text only, and so is YAML in archives once 4 MiB of it have been read in one scan. The text scan does not find a secret that stands on the line after its key, so the build names such a file:
+
+```text
+yaml-as-text: harness/claude-code/skills/report/data.yaml: YAML above a limit of the parser; scanned as text only, which does not find a secret on the line after its key
+```
+
+The build refuses a harness file that is a named pipe, a socket or a device.
 
 ### Following a build
 
@@ -386,7 +394,7 @@ grep '^### sandcast ' .sandcast/build/openshell/build.log | tail -n 1
 
 The markers show progress only. A command inside the image can print the same text, so take the result from the exit status and the report.
 
-The output of the push reaches the log line by line while the push runs. sandcast replaces every credential in a line with a placeholder such as `${SANDCAST_SECRET_1}` before it writes the line, holds a private key block back until it is complete, and leaves out a line longer than 1 MiB with a remark. When the push has ended, its section is checked once more as a whole, for credentials that a single line does not show. If the log cannot be written, the push goes on and the report carries a `build-log` notice.
+The output of the push reaches the log line by line while the push runs. sandcast replaces every credential in a line with a placeholder such as `${SANDCAST_SECRET_1}` before it writes the line, holds a private key block back until it is complete, and leaves out a line longer than 1 MiB with a remark. When the push has ended, its section is checked once more as a whole, for credentials that a single line does not show. If the log cannot be written, the push goes on and the report carries a `build-log` notice. The error of a failed push quotes up to five lines of the checked section, and none when the log has lost lines.
 
 ## Step 4: verify
 
@@ -423,7 +431,7 @@ When you press Ctrl-C, or sandcast receives SIGTERM, it stops the command it is 
 
 A sandcast that is killed with SIGKILL (`kill -9`, or the kernel when memory runs out) cannot do that.
 
-- **On Linux**, the kernel sends SIGTERM to the running command as soon as sandcast dies, so nothing is left behind.
+- **On Linux**, the kernel sends SIGTERM to the running command as soon as sandcast dies. A command that ignores SIGTERM keeps running.
 - **On macOS** there is no such mechanism, and the command can keep running, for example a `podman build` that goes on using CPU and memory. A leftover command has the parent process 1. Find it and stop it by its process id:
 
   ```sh

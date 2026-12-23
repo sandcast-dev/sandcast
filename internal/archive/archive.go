@@ -50,6 +50,11 @@ const (
 	ReasonOutside   = "contains data outside its entries"
 )
 
+// directoryFactor is how many times the entry limit the directory of a zip
+// file may name. archive/zip reads the whole directory before the first entry
+// can be visited, so a larger one is refused instead of filling the memory.
+const directoryFactor = 10
+
 // maxParts is the number of archives that may follow one another in one
 // file, such as a zip behind a gzip.
 const maxParts = 16
@@ -62,6 +67,11 @@ var MetadataDirs = map[string]bool{".git": true, ".hg": true, ".svn": true, ".jj
 // Separator joins the path of a nested archive and the path inside it.
 const Separator = "!/"
 
+// Visit gets the content of an entry. header is set for the header of an
+// entry in a compressed tar, which holds its name and is scanned nowhere
+// else.
+type Visit func(entry string, content []byte, header bool)
+
 // Walk visits every entry of the archive data, whose file name is name, and
 // of the archives nested in it, with its path inside the outermost archive
 // (b.tar.gz!/c.txt) and its content. A nested archive is visited itself
@@ -72,7 +82,7 @@ const Separator = "!/"
 // and visits all it can read before and after such a place. It does nothing
 // for data that is no archive. It stops when ctx is cancelled, which is no
 // reason: the caller has to check ctx.
-func Walk(ctx context.Context, name string, data []byte, limits Limits, total *int64, visit func(entry string, content []byte)) []string {
+func Walk(ctx context.Context, name string, data []byte, limits Limits, total *int64, visit Visit) []string {
 	w := &walker{ctx: ctx, limits: limits, total: total, visit: visit, reasons: map[string]bool{}}
 	// The only errors are a limit, which is a reason already, and that of
 	// ctx.
@@ -84,7 +94,7 @@ type walker struct {
 	ctx     context.Context
 	limits  Limits
 	total   *int64
-	visit   func(entry string, content []byte)
+	visit   Visit
 	entries int
 	bytes   int64
 	parts   int
@@ -108,10 +118,14 @@ func (w *walker) entry() error {
 		return err
 	}
 	if w.entries >= w.limits.Entries {
-		return w.limit(fmt.Sprintf("%d entries", w.limits.Entries))
+		return w.tooManyEntries()
 	}
 	w.entries++
 	return nil
+}
+
+func (w *walker) tooManyEntries() error {
+	return w.limit(fmt.Sprintf("%d entries", w.limits.Entries))
 }
 
 // left is the size of the content that may still be expanded.
@@ -127,7 +141,7 @@ func (w *walker) charge(n int64) (int64, error) {
 	case over == 0:
 		return 0, nil
 	case *w.total <= 0:
-		return over, w.limit("2 GiB of expanded content in one scan")
+		return over, w.limit(size(MaxTotal) + " of expanded content in one scan")
 	default:
 		return over, w.limit(size(w.limits.Bytes) + " of expanded content")
 	}
@@ -145,6 +159,9 @@ func (w *walker) read(r io.Reader) ([]byte, error) {
 }
 
 func size(n int64) string {
+	if n >= 1<<30 && n%(1<<30) == 0 {
+		return strconv.FormatInt(n>>30, 10) + " GiB"
+	}
 	if n >= 1<<20 && n%(1<<20) == 0 {
 		return strconv.FormatInt(n>>20, 10) + " MiB"
 	}
@@ -164,7 +181,7 @@ func (w *walker) metadata(name string, dir bool) {
 
 // content visits an entry and, when it is an archive, what is inside it.
 func (w *walker) content(entry string, data []byte, level int) error {
-	w.visit(entry, data)
+	w.visit(entry, data, false)
 	if !recognized(data) {
 		return nil
 	}
@@ -281,6 +298,9 @@ var (
 // starts like a zip nor holds another record of one, is a plain file and not
 // a damaged archive.
 func (w *walker) zip(prefix, name string, data []byte, level int) error {
+	if end := zipEnd(data); end >= 0 && directoryAbove(data, end, directoryFactor*w.limits.Entries) {
+		return w.tooManyEntries()
+	}
 	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
 		if signature(data) == "zip" || zipEnd(data) >= 0 && (bytes.Contains(data, zipLocal) || bytes.Contains(data, zipCentral)) {
@@ -326,6 +346,41 @@ func (w *walker) zip(prefix, name string, data []byte, level int) error {
 		}
 	}
 	return w.zipGaps(prefix, name, data, r.File, level)
+}
+
+// directoryAbove reports whether the directory of a zip file with the end
+// record at end has more than limit records. It looks where archive/zip does:
+// at the place that follows from the size of the directory and at its offset,
+// in the end record and in the one of zip64. Records that are the content of
+// an entry, such as a stored zip, do not count.
+func directoryAbove(data []byte, end, limit int) bool {
+	le := binary.LittleEndian
+	starts := []uint64{uint64(end) - uint64(le.Uint32(data[end+12:])), uint64(le.Uint32(data[end+16:]))} //nolint:gosec // end is a position
+	if at := end - 20; at >= 0 && bytes.HasPrefix(data[at:], []byte("PK\x06\x07")) {
+		p := le.Uint64(data[at+8:])
+		// archive/zip accepts the record anywhere in the file, but looks for
+		// it only when a field of the end record is a marker.
+		rec := data[end:]
+		marker := le.Uint16(rec[10:]) == 0xffff || le.Uint32(rec[12:]) == 0xffff || le.Uint32(rec[12:]) == 0xffffffff || le.Uint32(rec[16:]) == 0xffffffff
+		if n := uint64(len(data)); marker && p <= n && n-p >= 56 && bytes.HasPrefix(data[p:], []byte("PK\x06\x06")) {
+			starts = append(starts, p-le.Uint64(data[p+40:]), le.Uint64(data[p+48:]))
+		}
+	}
+	for _, s := range starts {
+		// A size above the position wraps around and is no place in data.
+		if s >= uint64(len(data)) {
+			continue
+		}
+		left := data[s:]
+		for n := 0; len(left) >= 46 && bytes.HasPrefix(left, zipCentral); {
+			if n++; n > limit {
+				return true
+			}
+			size := 46 + int(le.Uint16(left[28:])) + int(le.Uint16(left[30:])) + int(le.Uint16(left[32:]))
+			left = left[min(size, len(left)):]
+		}
+	}
+	return false
 }
 
 // deflated reads the content of a zip entry and reports data that the entry
@@ -425,7 +480,7 @@ func (w *walker) member(entry string, content []byte, err error, level int) erro
 	}
 	if errors.Is(err, errLimit) {
 		// The content is cut, so nothing nested in it can be walked.
-		w.visit(entry, content)
+		w.visit(entry, content, false)
 		return err
 	}
 	return w.content(entry, content, level)
@@ -451,7 +506,7 @@ func (w *walker) compressed(prefix, name, format string, data []byte, level int)
 		}
 		entry := prefix + strings.TrimSuffix(strings.TrimSuffix(name, ".gz"), ".bz2")
 		if cut {
-			w.visit(entry, content)
+			w.visit(entry, content, false)
 		} else if cerr := w.content(entry, content, level); cerr != nil {
 			return cerr
 		}
@@ -574,7 +629,7 @@ func (w *walker) tar(prefix string, data []byte, level int, mode tarMode) (int, 
 	// rest visits what is left of a stream from position from on.
 	rest := func(from int) {
 		if left := data[from:]; mode.stream != "" && len(bytes.Trim(left, "\x00")) > 0 {
-			w.visit(mode.stream, left)
+			w.visit(mode.stream, left, false)
 		}
 	}
 	for {
@@ -602,7 +657,7 @@ func (w *walker) tar(prefix string, data []byte, level int, mode tarMode) (int, 
 			if mode.stream != "" {
 				// The header as it is in the stream, with every record and
 				// field that the reader drops, and as the reader sees it.
-				w.visit(entry, slices.Concat(data[next:max(next, used())], []byte("\n"+headerText(h))))
+				w.visit(entry, slices.Concat(data[next:max(next, used())], []byte("\n"+headerText(h))), true)
 			}
 			if h.Typeflag != tar.TypeDir && h.Size > 0 {
 				content, err := w.tarContent(r, src, mode)
@@ -612,7 +667,7 @@ func (w *walker) tar(prefix string, data []byte, level int, mode tarMode) (int, 
 				// The rest of the last block is no part of the content.
 				at := used()
 				if pad := data[at:min(at+(tarBlock-at%tarBlock)%tarBlock, len(data))]; mode.stream != "" && len(bytes.Trim(pad, "\x00")) > 0 {
-					w.visit(mode.stream, pad)
+					w.visit(mode.stream, pad, false)
 				}
 			}
 			next = min(used()+(tarBlock-used()%tarBlock)%tarBlock, len(data))
@@ -625,6 +680,11 @@ func (w *walker) tar(prefix string, data []byte, level int, mode tarMode) (int, 
 		if !isTar(data[at:]) {
 			end := used()
 			rest(end)
+			// These bytes are scanned as they are, but nothing knows their
+			// format.
+			if left := bytes.TrimLeft(data[end:], "\x00"); len(left) > 0 && !recognized(left) {
+				w.problem(ReasonOutside)
+			}
 			return end, nil
 		}
 		_, _ = src.Seek(int64(at), io.SeekStart)

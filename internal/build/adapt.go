@@ -9,6 +9,7 @@ import (
 
 	"github.com/rhuss/sandcast/internal/plan"
 	"github.com/rhuss/sandcast/internal/profile"
+	"github.com/rhuss/sandcast/internal/safetext"
 	"github.com/rhuss/sandcast/internal/verify"
 )
 
@@ -93,7 +94,7 @@ func flagWritable(set *profile.AdaptedSet, writable map[string][]string) {
 	for i := range set.Profiles {
 		ap := &set.Profiles[i]
 		if w := writable[ap.UpstreamID]; len(w) > 0 && !ap.Flagged {
-			ap.Flagged, ap.FlagReason = true, writableReason+strings.Join(w, ", ")
+			ap.Flagged, ap.FlagReason = true, safetext.Escape(writableReason+strings.Join(w, ", "))
 			reasons[ap.UpstreamID] = ap.FlagReason
 		}
 	}

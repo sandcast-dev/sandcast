@@ -25,6 +25,9 @@ func (ms *matchSet) overlaps(s, e int) bool {
 	return in(ms.done) || in(ms.pass)
 }
 
+// size returns the number of matches.
+func (ms *matchSet) size() int { return len(ms.done) + len(ms.pass) }
+
 // add adds a match that overlaps no other.
 func (ms *matchSet) add(m match) {
 	i := sort.Search(len(ms.pass), func(i int) bool { return ms.pass[i].start > m.start })

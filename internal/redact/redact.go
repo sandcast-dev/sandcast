@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -59,7 +60,7 @@ type Hit struct {
 	Line int `json:"line"`
 	// Excerpt shows where the secret was found with the secret masked.
 	Excerpt string `json:"excerpt"`
-	// Placeholder is the replacement text, set by Replace only.
+	// Placeholder is the replacement text, set by Replace and Replacer.Scan.
 	Placeholder string `json:"placeholder,omitempty"`
 }
 
@@ -74,8 +75,26 @@ var (
 	refValueRe = regexp.MustCompile(`^(?:env:[A-Z_][A-Z0-9_]*|file:(?:/|~/)\S+|\{env:[A-Z_][A-Z0-9_]*\}|\{file:(?:/|~/)[^}]+\})$`)
 	envRefRe   = regexp.MustCompile(`^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)(?::?[-=?+][^}]*)?\})$`)
 	digestRe   = regexp.MustCompile(`^sha(?:256|384|512):[0-9a-fA-F]+$`)
-	keyValueRe = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_.-]*)["']?[ \t]*([:=])[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"',;]+))`)
+	// keyValueRe matches a key, its separator and a quoted value, or the first
+	// character of an unquoted one, which goes on to the next of valueEnds. The
+	// search for that end is not part of the expression, because every key
+	// inside a long value would read the rest of the value again.
+	keyValueRe = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_.-]*)["']?[ \t]*([:=])[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"',;]))`)
 )
+
+// valueEnds are the characters that end an unquoted value.
+const valueEnds = " \t\n\f\r\"',;"
+
+// maxJudged bounds the work on overlapping values. In a run of text without
+// spaces the value of every key goes on to the end, so a run with many secret
+// names would be read again for each of them. Once values with this many
+// bytes in total were no secrets, the next one that ends at the same place
+// counts as a secret.
+const maxJudged = 64 << 10
+
+// maxCallHead is the distance to the end of a run in which a key is always
+// examined for a call with secret arguments.
+const maxCallHead = 256
 
 // pattern is one credential shape. Submatch 1 of re is the secret.
 type pattern struct {
@@ -290,11 +309,20 @@ type match struct {
 
 // Scan reports every credential found in text, in order of appearance.
 func Scan(text string) []Hit {
-	ms := findMatches(text)
+	return hitsOf(text, findMatches(text, noLimit), nil)
+}
+
+// hitsOf turns the matches in text into hits. placeholder, which may be nil,
+// returns the placeholder of a secret.
+func hitsOf(text string, ms []match, placeholder func(secret string) string) []Hit {
 	hits := make([]Hit, 0, len(ms))
 	lines := lineCounter{text: text}
 	for _, m := range ms {
-		hits = append(hits, Hit{Kind: m.kind, Line: lines.line(m.start), Excerpt: m.excerpt})
+		h := Hit{Kind: m.kind, Line: lines.line(m.start), Excerpt: m.excerpt}
+		if placeholder != nil {
+			h.Placeholder = placeholder(text[m.start:m.end])
+		}
+		hits = append(hits, h)
 	}
 	return hits
 }
@@ -331,22 +359,26 @@ func NewReplacer(start int) *Replacer {
 // Next returns the number the next new secret will get.
 func (r *Replacer) Next() int { return r.next }
 
+// Scan is like the function Scan, but the hits carry the placeholders of
+// Replace, and it stops after limit of them, so that a text full of
+// credentials does not fill the memory.
+func (r *Replacer) Scan(text string, limit int) []Hit {
+	return hitsOf(text, findMatches(text, limit), r.placeholder)
+}
+
 // Replace replaces every credential in text with its placeholder.
 func (r *Replacer) Replace(text string) (string, []Hit) {
-	ms := findMatches(text)
+	ms := findMatches(text, noLimit)
 	if len(ms) == 0 {
 		return text, nil
 	}
+	hits := hitsOf(text, ms, r.placeholder)
 	var b strings.Builder
-	hits := make([]Hit, 0, len(ms))
 	prev := 0
-	lines := lineCounter{text: text}
-	for _, m := range ms {
-		ph := r.placeholder(text[m.start:m.end])
+	for i, m := range ms {
 		b.WriteString(text[prev:m.start])
-		b.WriteString(ph)
+		b.WriteString(hits[i].Placeholder)
 		prev = m.end
-		hits = append(hits, Hit{Kind: m.kind, Line: lines.line(m.start), Excerpt: m.excerpt, Placeholder: ph})
 	}
 	b.WriteString(text[prev:])
 	return b.String(), hits
@@ -461,7 +493,7 @@ func walkYAML(node ast.Node, path, key string, hits *[]Hit) {
 // scanScalar reports the credentials inside one string value, and the value
 // itself when it sits under a secret-looking key.
 func scanScalar(value string, line int, path, key string, hits *[]Hit) {
-	ms := findMatches(value)
+	ms := findMatches(value, noLimit)
 	lines := lineCounter{text: value}
 	for _, m := range ms {
 		*hits = append(*hits, Hit{
@@ -508,8 +540,13 @@ func joinPath(path, key string) string {
 	return path + "." + key
 }
 
-// findMatches returns non-overlapping matches sorted by position.
-func findMatches(text string) []match {
+// noLimit makes findMatches return every match.
+const noLimit = math.MaxInt
+
+// findMatches returns non-overlapping matches sorted by position. It ends
+// once it has limit matches, which are then not always the first ones. What
+// looks like a credential and is none does not count.
+func findMatches(text string, limit int) []match {
 	var found matchSet
 	// addCallSecrets reports the secret arguments of a call that is itself
 	// accepted as a value.
@@ -525,24 +562,43 @@ func findMatches(text string) []match {
 		if !p.possible(text, lower) {
 			continue
 		}
-		for _, idx := range p.re.FindAllStringSubmatchIndex(text, -1) {
-			s, e := idx[2], idx[3]
-			if s < 0 || found.overlaps(s, e) {
-				continue
-			}
-			if p.valid != nil && !p.valid(text, s, e) {
-				if p.kind == KindBearer || p.kind == KindAuthHeader {
-					addCallSecrets(p.kind, p.excerpt(""), s)
+		// With a limit, the candidates come in batches of growing size, so
+		// that many matches need little memory and many candidates that are
+		// no credential hide none behind them.
+		n, tried := -1, 0
+		if limit != noLimit {
+			n = limit
+		}
+		for found.size() < limit {
+			all := p.re.FindAllStringSubmatchIndex(text, n)
+			for _, idx := range all[tried:] {
+				if found.size() >= limit {
+					break
 				}
-				continue
+				s, e := idx[2], idx[3]
+				if s < 0 || found.overlaps(s, e) {
+					continue
+				}
+				if p.valid != nil && !p.valid(text, s, e) {
+					if p.kind == KindBearer || p.kind == KindAuthHeader {
+						addCallSecrets(p.kind, p.excerpt(""), s)
+					}
+					continue
+				}
+				found.add(match{kind: p.kind, start: s, end: e, excerpt: p.excerpt(text[s:e])})
 			}
-			found.add(match{kind: p.kind, start: s, end: e, excerpt: p.excerpt(text[s:e])})
+			if n < 0 || len(all) < n {
+				break
+			}
+			tried = len(all)
+			n *= 4
 		}
 		found.endPass()
 	}
 	// A pair whose key is not a secret resumes the search right after its
 	// separator, so that https://host/?access_token=... is still examined.
-	for pos := 0; pos < len(text); {
+	var run valueRun
+	for pos := 0; pos < len(text) && found.size() < limit; {
 		idx := keyValueRe.FindStringSubmatchIndex(text[pos:])
 		if idx == nil {
 			break
@@ -553,37 +609,66 @@ func findMatches(text string) []match {
 			}
 		}
 		key := text[idx[2]:idx[3]]
-		s, e := -1, -1
-		for g := 3; g <= 5; g++ {
-			if idx[2*g] >= 0 {
-				s, e = idx[2*g], idx[2*g+1]
-				break
-			}
-		}
 		sep := text[idx[4]:idx[5]]
-		// In a URL query or fragment the value ends at the next & or #, so
-		// the parameters after it survive Replace.
-		if sep == "=" && idx[2] > 0 && strings.IndexByte("?&#", text[idx[2]-1]) >= 0 {
-			if i := strings.IndexAny(text[s:e], "&#"); i >= 0 {
-				e = s + i
-			}
-		}
 		named := SecretName
 		if sep == "=" && idx[2] > 0 && strings.IndexByte("?&#-", text[idx[2]-1]) >= 0 {
 			// A URL query parameter or a --flag=value pair.
 			named = SecretParam
 		}
+		if !named(key) && !authName(key) {
+			pos = idx[5]
+			continue
+		}
+		// In a URL query or fragment the value ends at the next & or #, so
+		// the parameters after it survive Replace.
+		param := sep == "=" && idx[2] > 0 && strings.IndexByte("?&#", text[idx[2]-1]) >= 0
 		// Judge and replace only the item of an inline [..] or {..}, so the
 		// brackets survive Replace.
-		v := text[s:e]
-		item := flowItem(v)
-		lead := len(v) - len(strings.TrimLeft(v, "[{"))
-		s, e = s+lead, s+lead+len(item)
+		var s, e int
+		unquoted := idx[2*5] >= 0
+		if unquoted {
+			s = idx[2*5]
+			var end int
+			end, e = run.value(text, s, param)
+			s += len(text[s:end]) - len(strings.TrimLeft(text[s:end], "[{"))
+			e = max(s, e)
+		} else {
+			g := 3
+			if idx[2*g] < 0 {
+				g = 4
+			}
+			s, e = idx[2*g], idx[2*g+1]
+			if param {
+				if i := strings.IndexAny(text[s:e], "&#"); i >= 0 {
+					e = s + i
+				}
+			}
+			v := text[s:e]
+			s += len(v) - len(strings.TrimLeft(v, "[{"))
+			e = s + len(flowItem(v))
+		}
+		item := text[s:e]
 		if sep == ":" {
 			sep = ": "
 		}
 		excerpt := key + sep + mask
-		if !secretPairWith(named, key, item) || found.overlaps(s, e) {
+		// A value that covers an earlier match is not reported again, so it
+		// need not be judged.
+		taken := found.overlaps(s, e)
+		spent := new(int)
+		if unquoted && named(key) {
+			spent = run.spent(param)
+		}
+		over := *spent > maxJudged
+		if taken && over && len(item) > maxCallHead {
+			// Only a key near the end of the run can start a call whose
+			// arguments go on behind it.
+			pos = idx[5]
+			continue
+		}
+		unjudged := over && len(item) >= MinKeyValueLength
+		if taken || !unjudged && !secretPairWith(named, key, item) {
+			*spent += len(item)
 			if named(key) {
 				addCallSecrets(KindKeyValue, excerpt, s)
 			}
@@ -595,6 +680,50 @@ func findMatches(text string) []match {
 	}
 	found.endPass()
 	return found.done
+}
+
+// valueRun is a run of text that no character of valueEnds interrupts. The
+// unquoted value of every key in it goes on to its end, or to the next & or #
+// in a URL query, so both are looked for only once.
+type valueRun struct {
+	end, param int
+	// endItem and paramItem are the same places without the closing brackets
+	// before them.
+	endItem, paramItem int
+	// endSpent and paramSpent are the bytes of the values up to these places
+	// that were no secrets.
+	endSpent, paramSpent int
+}
+
+// spent returns the counter for the value that value returned last.
+func (r *valueRun) spent(param bool) *int {
+	if param {
+		return &r.paramSpent
+	}
+	return &r.endSpent
+}
+
+// value returns the end of the unquoted value that starts at s, with and
+// without closing brackets. s never gets smaller from call to call.
+func (r *valueRun) value(text string, s int, param bool) (end, item int) {
+	place := func(from, to int, chars string) (int, int) {
+		if i := strings.IndexAny(text[from:to], chars); i >= 0 {
+			to = from + i
+		}
+		return to, from + len(strings.TrimRight(text[from:to], "]}"))
+	}
+	if s >= r.end {
+		*r = valueRun{}
+		r.end, r.endItem = place(s, len(text), valueEnds)
+	}
+	if !param {
+		return r.end, r.endItem
+	}
+	if s >= r.param {
+		r.param, r.paramItem = place(s, r.end, "&#")
+		r.paramSpent = 0
+	}
+	return r.param, r.paramItem
 }
 
 // secretSuffixes mark a word of a name as naming a credential.
@@ -745,12 +874,22 @@ func secretPairWith(named func(string) bool, key, value string) bool {
 	if named(key) && secretValue(value) {
 		return true
 	}
+	return authName(key) && isBasicCredential(value)
+}
+
+// authName reports a key whose last word is auth.
+func authName(key string) bool {
 	words := splitWords(key)
-	return len(words) > 0 && words[len(words)-1] == "auth" && isBasicCredential(value)
+	return len(words) > 0 && words[len(words)-1] == "auth"
 }
 
 // isBasicCredential reports base64 of user:password.
 func isBasicCredential(s string) bool {
+	// Decoding takes memory for the whole value, also when it ends early at
+	// the padding. The decoder skips line ends.
+	if i := strings.IndexAny(s, "=:"); i >= 0 && strings.TrimLeft(s[i:], "=\r\n") != "" {
+		return false
+	}
 	b, err := base64.StdEncoding.DecodeString(s)
 	return err == nil && bytes.IndexByte(b, ':') > 0
 }
@@ -779,20 +918,19 @@ func IsPathLike(v string) bool {
 // is not a reference (including env:, file:, {env:} and {file:} references),
 // a function call, a placeholder, a path, a URL, a digest or a number.
 func secretValue(v string) bool {
+	// The checks that mostly end early come first.
 	switch {
 	case len(v) < MinKeyValueLength,
-		strings.ContainsFunc(v, unicode.IsSpace),
-		strings.Contains(v, "${"),
-		envRefRe.MatchString(v),
-		strings.Contains(v, "://"),
-		digestRe.MatchString(v),
 		strings.HasPrefix(v, "<") && strings.HasSuffix(v, ">"),
 		strings.HasPrefix(v, "{{"),
+		IsPathLike(v),
+		strings.Contains(v, "${"),
+		strings.Contains(v, "://"),
+		envRefRe.MatchString(v),
+		digestRe.MatchString(v),
 		refValueRe.MatchString(v),
-		isCall(v):
-		return false
-	}
-	if IsPathLike(v) {
+		isCall(v),
+		strings.ContainsFunc(v, unicode.IsSpace):
 		return false
 	}
 	if _, err := strconv.ParseFloat(v, 64); err == nil {

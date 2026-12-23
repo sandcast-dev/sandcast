@@ -39,6 +39,19 @@ type Default struct {
 // it is fallback, the platform of the sandcast binary (FR-016). The only
 // error is that of a cancelled ctx.
 func DefaultPlatform(ctx context.Context, eng engine.Engine, fallback string) (Default, error) {
+	arch, err := hostArch(ctx, eng)
+	if ctx.Err() != nil {
+		return Default{}, ctx.Err()
+	}
+	if err != nil {
+		return NoEnginePlatform(err, fallback), nil
+	}
+	return Default{Value: "linux/" + arch, Origin: OriginEngineHost}, nil
+}
+
+// hostArch asks the engine for the architecture of its host and waits for
+// at most hostArchTimeout, also when the engine ignores the cancellation.
+func hostArch(ctx context.Context, eng engine.Engine) (string, error) {
 	type answer struct {
 		arch string
 		err  error
@@ -51,19 +64,15 @@ func DefaultPlatform(ctx context.Context, eng engine.Engine, fallback string) (D
 		arch, err := eng.HostArch(askCtx)
 		ch <- answer{arch, err}
 	}()
-	var a answer
 	select {
-	case a = <-ch:
+	case a := <-ch:
+		return a.arch, a.err
 	case <-askCtx.Done():
-		a.err = fmt.Errorf("no answer within %s", hostArchTimeout)
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		return "", fmt.Errorf("no answer within %s", hostArchTimeout)
 	}
-	if err := ctx.Err(); err != nil {
-		return Default{}, err
-	}
-	if a.err != nil {
-		return NoEnginePlatform(a.err, fallback), nil
-	}
-	return Default{Value: "linux/" + a.arch, Origin: OriginEngineHost}, nil
 }
 
 // NoEnginePlatform is the default without an answer of the engine for the

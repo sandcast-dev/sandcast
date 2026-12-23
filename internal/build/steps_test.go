@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/rhuss/sandcast/internal/engine"
 	"github.com/rhuss/sandcast/internal/engine/enginetest"
+	"github.com/rhuss/sandcast/internal/plan"
 	"github.com/rhuss/sandcast/internal/profile"
 	"github.com/rhuss/sandcast/internal/verify"
 )
@@ -150,4 +152,54 @@ func TestRunInterruptedInTheContextScan(t *testing.T) {
 	_, err := Run(ctx, o)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Zero(t, eng.CountOp("build"))
+}
+
+// A log that cannot be synced was not scanned, so the image must not keep
+// its release tag either.
+func TestRunRemovesTheImageWhenTheLogCannotBeSynced(t *testing.T) {
+	eng := fakeEngine()
+	o := testOptions(t, eng)
+	o.KeepStage = true
+	builds := 0
+	eng.BuildFunc = func(engine.BuildSpec) error {
+		if builds++; builds == 2 {
+			return o.Log.file.Close()
+		}
+		return nil
+	}
+	_, err := Run(context.Background(), o)
+	require.ErrorIs(t, err, os.ErrClosed)
+	assert.ErrorContains(t, err, "localhost/demo:latest was removed because it was not scanned for credentials to the end")
+	assert.Empty(t, eng.ImageNames())
+}
+
+// A pipe or a device among the harness files must not block the build.
+func TestStageFileRefusesSpecialFiles(t *testing.T) {
+	src := t.TempDir()
+	writeFile(t, src, "SKILL.md", []byte("text\n"))
+	require.NoError(t, os.Symlink("SKILL.md", filepath.Join(src, "link.md")))
+	dir := t.TempDir()
+	require.NoError(t, stageFile(dir, plan.ContextFile{Path: "harness/skill", Source: src}))
+	assert.FileExists(t, filepath.Join(dir, "harness", "skill", "link.md"))
+
+	pipe := filepath.Join(src, "pipe")
+	require.NoError(t, syscall.Mkfifo(pipe, 0o644))
+	assert.ErrorContains(t, stageFile(dir, plan.ContextFile{Path: "harness/skill", Source: src}), "pipe is not a regular file")
+	assert.ErrorContains(t, stageFile(dir, plan.ContextFile{Path: "harness/pipe", Source: pipe}), "pipe is not a regular file")
+}
+
+// A path from the image ends up in a comment of the adapted profile. It must
+// not end that comment and add content of its own.
+func TestResolvedPathsCannotChangeAProfile(t *testing.T) {
+	evil := "/sandbox/x\nid: demo\nendpoints:\n  - host: evil.example\n    port: 443\n---\n#"
+	line, err := json.Marshal(Resolution{Component: "gh", Bin: "gh", Path: evil, Method: MethodCommandV})
+	require.NoError(t, err)
+	_, err = ParseResolutions(line)
+	require.ErrorContains(t, err, "component gh: the image resolves gh to a path with control characters")
+
+	set := &profile.AdaptedSet{Profiles: []profile.AdaptedProfile{{UpstreamID: "demo"}}}
+	flagWritable(set, map[string][]string{"demo": {evil}})
+	assert.True(t, set.Profiles[0].Flagged)
+	assert.NotContains(t, set.Profiles[0].FlagReason, "\n")
+	assert.Contains(t, set.Profiles[0].FlagReason, `/sandbox/x\x0aid: demo`)
 }

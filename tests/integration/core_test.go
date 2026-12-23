@@ -76,7 +76,7 @@ func TestCoreFlow(t *testing.T) {
 	requireMise(t)
 	dir := project(t, coreManifest)
 	removeImages(t, engine, "localhost/sandcast-it-core:latest", "localhost/sandcast-it-core-plain:latest")
-	platform := hostPlatform()
+	platform := hostPlatform(t)
 
 	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", platform).code)
 	r := sandcast(t, dir, nil, "plan")
@@ -257,7 +257,7 @@ func TestSessionEnvironment(t *testing.T) {
 	broken := "localhost/sandcast-it-session-broken:latest"
 	dir := project(t, sessionManifest("sc-session", "localhost/sandcast-it-session"))
 	removeImages(t, engine, img, broken)
-	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform()).code)
+	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform(t)).code)
 	r := sandcast(t, dir, nil, "build", "--verify")
 	require.Zero(t, r.code, "build --verify runs the session checks and passes")
 	assert.Contains(t, r.stdout, "session checks")
@@ -553,7 +553,7 @@ targets:
     image: localhost/sandcast-it-lock
 `)
 	removeImages(t, engine, img)
-	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform()).code)
+	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform(t)).code)
 	r := sandcast(t, dir, nil, "build", "--verify", "--json")
 	require.Zero(t, r.code, "build --verify")
 	var rep struct {
@@ -708,7 +708,7 @@ targets:
     image: localhost/sandcast-it-mise-project
 `)
 	removeImages(t, engine, img)
-	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform()).code)
+	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform(t)).code)
 	r := sandcast(t, dir, nil, "build", "--verify")
 	require.Zero(t, r.code, "build --verify")
 	assert.Contains(t, r.stdout, "session.mise.project-config")

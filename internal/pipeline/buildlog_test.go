@@ -209,7 +209,7 @@ func TestBuildReportsUnscannedArchives(t *testing.T) {
 	}
 	built, err := Build(context.Background(), e.env, e.planned, BuildOptions{})
 	require.NoError(t, err)
-	want := "unscanned-archive: harness/s/x.tar.xz: unsupported format xz; its content was not checked for credentials"
+	want := "unscanned-archive: harness/s/x.tar.xz: unsupported format xz; its content was not checked completely for credentials"
 	assert.Equal(t, []string{"notice: " + want}, stderr)
 	assert.Equal(t, []string{want}, built.Build.Notices)
 	data, err := os.ReadFile(filepath.Join(e.dir, plan.PlanFile))

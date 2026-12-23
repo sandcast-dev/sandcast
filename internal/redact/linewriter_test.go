@@ -12,6 +12,7 @@ import (
 
 func TestLineWriter(t *testing.T) {
 	const block = "-----BEGIN RSA PRIVATE KEY-----\nMIIfakefakefake\n-----END RSA PRIVATE KEY-----"
+	const oneLine = `-----BEGIN PRIVATE KEY-----\nMIIfake\n-----END PRIVATE KEY-----`
 	long := strings.Repeat("x", maxLine)
 	tests := []struct {
 		name   string
@@ -33,6 +34,10 @@ func TestLineWriter(t *testing.T) {
 		{name: "key block with CR LF", writes: []string{strings.ReplaceAll(block, "\n", "\r\n") + "\r\n"}, open: "${SANDCAST_SECRET_1}\n", closed: "${SANDCAST_SECRET_1}\n"},
 		{name: "two key blocks sharing a line", writes: []string{block + block + "\nafter\n"},
 			open: "${SANDCAST_SECRET_1}${SANDCAST_SECRET_1}\nafter\n", closed: "${SANDCAST_SECRET_1}${SANDCAST_SECRET_1}\nafter\n"},
+		{name: "key block on one line", writes: []string{`{"k":"` + oneLine + `"} tail` + "\nafter\n"},
+			open: `{"k":"${SANDCAST_SECRET_1}"} tail` + "\nafter\n", closed: `{"k":"${SANDCAST_SECRET_1}"} tail` + "\nafter\n"},
+		{name: "a second key block starts behind one on the same line", writes: []string{oneLine + " -----BEGIN PRIVATE KEY-----\nMIIother\n-----END PRIVATE KEY----- s\nafter\n"},
+			open: "${SANDCAST_SECRET_1} ${SANDCAST_SECRET_2} s\nafter\n", closed: "${SANDCAST_SECRET_1} ${SANDCAST_SECRET_2} s\nafter\n"},
 		{name: "unfinished key block", writes: []string{"a\nkey: -----BEGIN PRIVATE KEY-----\nMIIfake\nMIIfake"}, open: "a\n", closed: "a\nkey: ${SANDCAST_SECRET_1}\n"},
 		{name: "key block above the limit", writes: []string{"p -----BEGIN PRIVATE KEY-----\n", strings.Repeat(strings.Repeat("k", 63)+"\n", maxLine/64+1), "more\n-----END PRIVATE KEY----- s\nafter\n"},
 			open: "p ${SANDCAST_SECRET_1} s\nafter\n", closed: "p ${SANDCAST_SECRET_1} s\nafter\n"},
@@ -101,12 +106,10 @@ func TestLineWriterByteByByte(t *testing.T) {
 	assert.Equal(t, whole.String(), single.String())
 }
 
-func TestLineWriterTail(t *testing.T) {
-	w := NewLineWriter(NewReplacer(1), &strings.Builder{})
-	assert.Empty(t, w.Tail())
-	_, _ = w.Write([]byte("1\n2\n3\n\n4\n5\ndenied for " + fakeGitHub))
-	require.NoError(t, w.Close())
-	assert.Equal(t, []string{"2", "3", "4", "5", "denied for ${SANDCAST_SECRET_1}"}, w.Tail(), "the last five redacted lines with text")
+func TestTail(t *testing.T) {
+	assert.Empty(t, Tail(""))
+	assert.Equal(t, []string{"2", "3", "4", "5", "denied"}, Tail("1\n2\n3\n\n4\n5\r\ndenied"), "the last five lines with text")
+	assert.Equal(t, []string{strings.Repeat("x", tailLineLen) + "..."}, Tail(strings.Repeat("x", tailLineLen+1)))
 }
 
 type failingWriter struct {
@@ -133,5 +136,4 @@ func TestLineWriterFailingTarget(t *testing.T) {
 	assert.Equal(t, 10, n)
 	assert.EqualError(t, w.Close(), "no space left on device")
 	assert.Equal(t, []string{"one\n", "two\n", "three\n"}, f.got, "one write per line")
-	assert.Equal(t, []string{"one", "two", "three"}, w.Tail())
 }

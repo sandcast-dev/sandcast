@@ -1,7 +1,7 @@
 // Package proc starts the host commands of sandcast: the container engine,
 // mise, openshell, git and version queries. Every command stops the same
-// way when its context is cancelled, and on Linux it does not outlive
-// sandcast.
+// way when its context is cancelled, and on Linux it gets a termination
+// signal when sandcast dies.
 package proc
 
 import (

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/rhuss/sandcast/internal/fsutil"
+	"github.com/rhuss/sandcast/internal/safetext"
 	"github.com/rhuss/sandcast/internal/version"
 )
 
@@ -195,6 +196,11 @@ func (ap *AdaptedProfile) header() string {
 	}
 	if ap.Flagged {
 		lines = append(lines, "# Flagged:      "+ap.FlagReason)
+	}
+	// A line end in a value, for example in the reason that an existing image
+	// carries, must not end the comment.
+	for i := range lines {
+		lines[i] = safetext.Escape(lines[i])
 	}
 	return strings.Join(lines, "\n") + "\n\n"
 }

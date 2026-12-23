@@ -22,6 +22,9 @@ import (
 // A log that cannot be written does not fail the push; res.Notices says so.
 func Push(ctx context.Context, eng engine.Engine, log *Log, res *Result) error {
 	log.Phase(PhasePush, res.Image)
+	if err := unmoved(ctx, eng, res); err != nil {
+		return err
+	}
 	start, err := log.size()
 	if err != nil {
 		return fmt.Errorf("push %s: read build log: %w", res.Image, err)
@@ -38,15 +41,11 @@ func Push(ctx context.Context, eng engine.Engine, log *Log, res *Result) error {
 		res.Pushed, res.Digest = true, digest
 	} else {
 		// The error quotes the end of the checked section. One line does not
-		// show every credential, so lines that are not checked as a whole
-		// are quoted only when the log has lost some.
-		tail := redact.Tail(section)
-		switch {
-		case err != nil:
-			tail = nil
-		case werr != nil:
-			text, _ := secrets.Replace(strings.Join(out.Tail(), "\n"))
-			tail = redact.Tail(text)
+		// show every credential, so nothing is quoted when the section could
+		// not be checked or has lost lines.
+		var tail []string
+		if err == nil && werr == nil {
+			tail = redact.Tail(section)
 		}
 		msg, _ := secrets.Replace(pushErr.Error())
 		if len(tail) > 0 {
@@ -62,6 +61,27 @@ func Push(ctx context.Context, eng engine.Engine, log *Log, res *Result) error {
 		res.notice("the log was removed, because a credential in the push output could not be replaced: " + err.Error())
 	}
 	return pushErr
+}
+
+// unmoved fails when the tag of res names another image than the one this
+// build made, scanned and verified: a build in another directory can use the
+// same tag. It also fails when the engine did not tell the ID of either.
+func unmoved(ctx context.Context, eng engine.Engine, res *Result) error {
+	if res.imageID == "" {
+		err := res.imageIDErr
+		if err == nil {
+			err = errors.New("the engine reported none")
+		}
+		return fmt.Errorf("push %s: the ID of the built image is not known, so the tag cannot be checked; nothing was pushed, build again: %s", res.Image, hideSecrets(err.Error()))
+	}
+	id, err := eng.ImageID(ctx, res.Image)
+	if err != nil {
+		return fmt.Errorf("push %s: %s", res.Image, hideSecrets(err.Error()))
+	}
+	if id != res.imageID {
+		return fmt.Errorf("push %s: the tag names another image than the one this build made, so another build replaced it; nothing was pushed, build again", res.Image)
+	}
+	return nil
 }
 
 // notice adds a build-log notice about the push.

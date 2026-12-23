@@ -51,7 +51,6 @@ type LineWriter struct {
 	afterCR bool
 	// held is the open private key block.
 	held *heldKey
-	tail []string
 	err  error
 }
 
@@ -120,9 +119,6 @@ func (w *LineWriter) Close() error {
 	}
 	return w.err
 }
-
-// Tail returns the last redacted lines that hold any text, at most five.
-func (w *LineWriter) Tail() []string { return w.tail }
 
 // collect adds part of a line to the current one.
 func (w *LineWriter) collect(p []byte) {
@@ -249,34 +245,29 @@ func (w *LineWriter) placeholder(rest string) string {
 	return w.r.placeholder(w.held.body.String() + rest)
 }
 
-// emit writes one redacted line and remembers it for Tail.
+// emit writes one redacted line.
 func (w *LineWriter) emit(text string) {
 	if _, err := io.WriteString(w.out, text+"\n"); err != nil && w.err == nil {
 		w.err = err
 	}
-	w.tail = appendTail(w.tail, text)
 }
 
 // Tail returns the last lines of a redacted text that hold any text, at most
-// five, like LineWriter.Tail.
+// five.
 func Tail(text string) []string {
 	var tail []string
 	for line := range strings.Lines(text) {
-		tail = appendTail(tail, strings.TrimRight(line, "\r\n"))
-	}
-	return tail
-}
-
-func appendTail(tail []string, line string) []string {
-	if strings.TrimSpace(line) == "" {
-		return tail
-	}
-	if len(line) > tailLineLen {
-		line = strings.ToValidUTF8(line[:tailLineLen], "") + "..."
-	}
-	tail = append(tail, line)
-	if len(tail) > tailLines {
-		tail = tail[1:]
+		line = strings.TrimRight(line, "\r\n")
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if len(line) > tailLineLen {
+			line = strings.ToValidUTF8(line[:tailLineLen], "") + "..."
+		}
+		tail = append(tail, line)
+		if len(tail) > tailLines {
+			tail = tail[1:]
+		}
 	}
 	return tail
 }

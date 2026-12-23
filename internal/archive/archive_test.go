@@ -75,7 +75,7 @@ func decode(t testing.TB, s string) []byte {
 func walked(name string, data []byte, l Limits) (map[string]string, []string) {
 	got := map[string]string{}
 	total := int64(MaxTotal)
-	reasons := Walk(context.Background(), name, data, l, &total, func(entry string, content []byte) { got[entry] += string(content) })
+	reasons := Walk(context.Background(), name, data, l, &total, func(entry string, content []byte, _ bool) { got[entry] += string(content) })
 	return got, reasons
 }
 
@@ -201,7 +201,7 @@ func TestWalkLimits(t *testing.T) {
 
 	// The limit of one scan is shared by its archives.
 	total := int64(70)
-	visit := func(string, []byte) {}
+	visit := func(string, []byte, bool) {}
 	assert.Empty(t, Walk(context.Background(), "1.zip", zipOf(t, file{"1", big}), DefaultLimits, &total, visit))
 	assert.Equal(t, int64(10), total)
 	assert.Equal(t, []string{"over the limit of 2 GiB of expanded content in one scan"}, Walk(context.Background(), "2.zip", zipOf(t, file{"1", big}), DefaultLimits, &total, visit))
@@ -262,7 +262,7 @@ func TestWalkRestOfACompressedTar(t *testing.T) {
 	behind := append(tarOf(t, file{"a.txt", "a\n"}), "needle behind the tar\n"...)
 	for name, entry := range map[string]string{"x.tar.gz": "x.tar", "x.tgz": "x.tar", "x": "x"} {
 		got, reasons := walked(name, gzipOf(t, behind), DefaultLimits)
-		assert.Empty(t, reasons, name)
+		assert.Equal(t, []string{ReasonOutside}, reasons, name)
 		assert.Contains(t, got[entry], "needle behind the tar", name)
 	}
 	three := tarOf(t, file{"a.txt", "a\n"}, file{"b.txt", "b\n"}, file{"c.txt", "needle in the third\n"})
@@ -272,7 +272,8 @@ func TestWalkRestOfACompressedTar(t *testing.T) {
 	assert.Contains(t, got["a.txt"], "a\n")
 	assert.Contains(t, got["x.tar"], "needle in the third")
 	// An uncompressed tar is scanned as a file.
-	got, _ = walked("x.tar", behind, DefaultLimits)
+	got, reasons = walked("x.tar", behind, DefaultLimits)
+	assert.Equal(t, []string{ReasonOutside}, reasons)
 	assert.NotContains(t, got, "x.tar")
 }
 

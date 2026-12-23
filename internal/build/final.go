@@ -38,19 +38,19 @@ func (r *run) buildFinal(ctx context.Context, labelJSON string) error {
 }
 
 // scanOutputs scans the whole build directory with the engine output in
-// build.log. It never leaves an image that failed the scan, or whose scan was
-// interrupted, under the release tag, nor a kept stage image, which holds the same content.
+// build.log. It never leaves an image that failed the scan, or whose scan did
+// not reach the end, under the release tag, nor a kept stage image, which holds the same content.
 func (r *run) scanOutputs(ctx context.Context) error {
-	if err := r.Log.file.Sync(); err != nil {
-		return err
+	err := r.Log.file.Sync()
+	if err == nil {
+		err = r.scan(ctx, LockFileName, verify.FileName)
 	}
-	err := r.scan(ctx, LockFileName, verify.FileName)
 	if err == nil {
 		return nil
 	}
-	why := "failed the credential scan"
-	if ctx.Err() != nil {
-		why = "was not scanned for credentials to the end"
+	why := "was not scanned for credentials to the end"
+	if ctx.Err() == nil && errors.As(err, new(*SecretError)) {
+		why = "failed the credential scan"
 	}
 	cleanup, cancel := cleanupContext(ctx)
 	defer cancel()

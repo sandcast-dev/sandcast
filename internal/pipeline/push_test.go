@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -49,8 +50,10 @@ func TestBuildPushesOnlyAfterVerify(t *testing.T) {
 		target bool
 		prep   func(e *scriptedBuild)
 		pushed bool
-		phases []string
-		check  func(t *testing.T, err error)
+		// unpushed is set when the push phase ends before the engine pushes.
+		unpushed bool
+		phases   []string
+		check    func(t *testing.T, err error)
 	}{
 		{name: "verify passes", opts: BuildOptions{Verify: true, Push: &yes}, pushed: true, phases: []string{"verify", "push", "done: succeeded"}},
 		{name: "push through the target field", opts: BuildOptions{Verify: true}, target: true, pushed: true, phases: []string{"verify", "push", "done: succeeded"}},
@@ -62,6 +65,23 @@ func TestBuildPushesOnlyAfterVerify(t *testing.T) {
 			phases: []string{"verify", "done: failed in verify"}, check: func(t *testing.T, err error) { require.ErrorIs(t, err, verify.ErrChecksFailed) }},
 		{name: "verify cannot run", opts: BuildOptions{Verify: true, Push: &yes}, prep: func(e *scriptedBuild) { e.run[2] = errors.New("engine broke") },
 			phases: []string{"verify", "done: failed in verify"}, check: func(t *testing.T, err error) { require.ErrorContains(t, err, "engine broke") }},
+		{name: "the build directory becomes a link", opts: BuildOptions{Verify: true, Push: &yes}, prep: func(e *scriptedBuild) {
+			builds, build := 0, e.eng.BuildFunc
+			e.eng.BuildFunc = func(spec engine.BuildSpec) error {
+				if builds++; builds == 2 {
+					if err := errors.Join(os.Rename(e.dir, e.dir+"-moved"), os.Symlink(e.dir+"-moved", e.dir)); err != nil {
+						return err
+					}
+				}
+				return build(spec)
+			}
+		}, phases: []string{"verify", "done: failed in verify"}, check: func(t *testing.T, err error) { require.ErrorAs(t, err, new(*UsageError)) }},
+		{name: "another build takes the tag during verify", opts: BuildOptions{Verify: true, Push: &yes}, prep: func(e *scriptedBuild) {
+			e.checks = func(spec engine.RunSpec) []byte {
+				e.eng.ImageIDs = map[string]string{image: "sha256:other"}
+				return passingChecks(spec)
+			}
+		}, phases: []string{"verify", "push", "done: failed in push"}, unpushed: true, check: func(t *testing.T, err error) { require.ErrorContains(t, err, "another build replaced it") }},
 		{name: "push fails", opts: BuildOptions{Push: &yes}, prep: func(e *scriptedBuild) { e.eng.PushErr = map[string]error{image: errors.New("denied")} },
 			phases: []string{"push", "done: failed in push"}, check: func(t *testing.T, err error) { require.ErrorContains(t, err, "push "+image+": denied") }},
 	}
@@ -81,7 +101,7 @@ func TestBuildPushesOnlyAfterVerify(t *testing.T) {
 			require.NotNil(t, built.Build)
 			assert.Equal(t, tt.pushed, built.Build.Pushed)
 			wantPushes := 0
-			if tt.phases[len(tt.phases)-2] == "push" {
+			if tt.phases[len(tt.phases)-2] == "push" && !tt.unpushed {
 				wantPushes = 1
 			}
 			assert.Equal(t, wantPushes, e.eng.CountOp("push"))

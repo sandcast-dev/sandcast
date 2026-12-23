@@ -14,7 +14,7 @@ import (
 	"github.com/rhuss/sandcast/internal/verify"
 )
 
-// scan runs the credential scan on the build directory and reports the archives that
+// scan runs the credential scan on the build directory and reports the files that
 // it could not scan completely, each once per build. Files that did not
 // change since the scan before are not examined again.
 func (r *run) scan(ctx context.Context, skip ...string) error {
@@ -114,6 +114,9 @@ func stageFile(dir string, f plan.ContextFile) error {
 	// Modes are kept (plus read for everyone), so scripts stay executable
 	// after COPY.
 	if !fi.IsDir() {
+		if err := regular(fi, f.Source); err != nil {
+			return err
+		}
 		data, err := os.ReadFile(f.Source)
 		if err != nil {
 			return err
@@ -148,10 +151,22 @@ func stageFile(dir string, f plan.ContextFile) error {
 		if info.IsDir() {
 			return fmt.Errorf("stage %s: %s is a symlink to a directory, which is not supported", f.Source, rel)
 		}
+		if err := regular(info, rel); err != nil {
+			return fmt.Errorf("stage %s: %w", f.Source, err)
+		}
 		data, err := fs.ReadFile(src, rel)
 		if err != nil {
 			return fmt.Errorf("stage %s: %s: %w", f.Source, rel, err)
 		}
 		return fsutil.AtomicWriteFile(filepath.Join(target, filepath.FromSlash(rel)), data, info.Mode().Perm()|0o444)
 	})
+}
+
+// regular refuses a named pipe, a socket or a device: reading one can wait
+// forever or never end.
+func regular(fi fs.FileInfo, name string) error {
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file (%s)", name, fi.Mode().Type())
+	}
+	return nil
 }

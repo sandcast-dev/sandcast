@@ -287,7 +287,7 @@ func TestBuildLockErrors(t *testing.T) {
 	_, err := Build(in)
 	var le *LockError
 	require.True(t, errors.As(err, &le), "got %v", err)
-	assert.Equal(t, "linux-x64", le.Platform)
+	assert.Equal(t, "linux-x64", le.MisePlatform)
 	assert.Contains(t, err.Error(), "starship")
 	assert.NotContains(t, err.Error(), "go@", "go has a linux-x64 entry")
 
@@ -528,7 +528,7 @@ func TestBuildDeltaEdgeCases(t *testing.T) {
 		_, err := Build(in)
 		var le *LockError
 		require.ErrorAs(t, err, &le)
-		assert.Equal(t, "linux-x64", le.Platform)
+		assert.Equal(t, "linux-x64", le.MisePlatform)
 		require.Len(t, le.Errors, 1)
 		assert.Equal(t, "starship", le.Errors[0].Key, "a present tool still fails for the missing platform")
 	})

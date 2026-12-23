@@ -204,12 +204,13 @@ type Inputs struct {
 
 // LockError reports lockfile gaps for the selected platform; plan exits 2.
 type LockError struct {
-	// Platform is the mise platform name.
-	Platform string
-	Errors   []mise.ToolError
-	// Target is the build platform and Origin where it came from ("engine
-	// host", "sandcast binary") when nobody chose it. The pipeline sets them.
-	Target, Origin string
+	// MisePlatform is the mise platform name.
+	MisePlatform string
+	Errors       []mise.ToolError
+	// Platform is the build platform and PlatformOrigin where it came from
+	// ("engine host", "sandcast binary") when nobody chose it. The pipeline
+	// sets them.
+	Platform, PlatformOrigin string
 }
 
 func (e *LockError) Error() string {
@@ -217,10 +218,10 @@ func (e *LockError) Error() string {
 	for _, te := range e.Errors {
 		parts = append(parts, te.Error())
 	}
-	text := fmt.Sprintf("the lockfile does not cover %s:\n  %s", e.Platform, strings.Join(parts, "\n  "))
-	if e.Origin != "" {
+	text := fmt.Sprintf("the lockfile does not cover %s:\n  %s", e.MisePlatform, strings.Join(parts, "\n  "))
+	if e.PlatformOrigin != "" {
 		text += fmt.Sprintf("\nthe platform %s was taken from the %s, because neither --platform nor the manifest names one; run \"sandcast lock --platform %s\" to add it to the lockfile",
-			e.Target, e.Origin, e.Target)
+			e.Platform, e.PlatformOrigin, e.Platform)
 	}
 	return text
 }
@@ -925,7 +926,7 @@ func checkPlatformEntries(lock *mise.Lockfile, wanted []Wanted, platform string)
 	if len(gaps) == 0 {
 		return nil
 	}
-	return &LockError{Platform: platform, Errors: lock.Check(gaps, platform)}
+	return &LockError{MisePlatform: platform, Errors: lock.Check(gaps, platform)}
 }
 
 func checkLock(lock *mise.Lockfile, tools []mise.Tool, platform string) error {
@@ -935,10 +936,10 @@ func checkLock(lock *mise.Lockfile, tools []mise.Tool, platform string) error {
 			errs = append(errs, mise.ToolError{Key: t.Key, Tool: t.Tool, Platform: platform,
 				Reason: fmt.Sprintf("no %s; run \"sandcast lock\"", LockPathRel)})
 		}
-		return &LockError{Platform: platform, Errors: errs}
+		return &LockError{MisePlatform: platform, Errors: errs}
 	}
 	if errs := lock.Check(tools, platform); len(errs) > 0 {
-		return &LockError{Platform: platform, Errors: errs}
+		return &LockError{MisePlatform: platform, Errors: errs}
 	}
 	return nil
 }

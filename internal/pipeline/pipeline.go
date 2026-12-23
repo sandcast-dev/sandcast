@@ -233,6 +233,8 @@ type Planned struct {
 	// and are known to fail under user-mode emulation. It is not part of the
 	// plan file; RuntimeNotices compares it with the engine host (FR-016).
 	EmulationUnsafe []string
+	// PlatformOrigin is Probed.PlatformOrigin. It never enters the plan file.
+	PlatformOrigin string
 }
 
 // Plan gathers the inputs and builds the plan. It does not write anything
@@ -314,7 +316,7 @@ func Plan(ctx context.Context, env Env, opts PlanOptions) (*Planned, error) {
 		var re *plan.ReferenceError
 		var be *plan.BinsError
 		if errors.As(err, &le) {
-			le.Target, le.Origin = platform.Value, probed.PlatformOrigin
+			le.Platform, le.PlatformOrigin = platform.Value, probed.PlatformOrigin
 		}
 		if errors.As(err, &le) || errors.As(err, &re) || errors.As(err, &be) {
 			return nil, &UsageError{Err: err}
@@ -342,6 +344,7 @@ func Plan(ctx context.Context, env Env, opts PlanOptions) (*Planned, error) {
 	slices.Sort(unsafe)
 	return &Planned{
 		EmulationUnsafe: unsafe,
+		PlatformOrigin:  probed.PlatformOrigin,
 		Plan:            p,
 		Dir:             env.Layout.BuildDir(target),
 		LockData:        lockData,
@@ -605,9 +608,14 @@ const CrossArchGuide = "docs/guides/cross-arch.md"
 // an emulation notice for every emulation-unsafe planned component when the
 // build platform's architecture differs from the architecture of the
 // machine the engine runs on (the remote host of a remote connection). An
-// engine that cannot report its architecture yields no notice.
+// engine that does not report its architecture in time yields no notice.
 func RuntimeNotices(ctx context.Context, env Env, planned *Planned) []string {
 	if planned == nil || planned.Plan == nil || len(planned.EmulationUnsafe) == 0 || env.Engine == nil {
+		return nil
+	}
+	if planned.PlatformOrigin != "" {
+		// The platform is the one of the engine host, or the engine did not
+		// answer when it was asked.
 		return nil
 	}
 	platform := planned.Plan.Platform.Value
@@ -616,7 +624,7 @@ func RuntimeNotices(ctx context.Context, env Env, planned *Planned) []string {
 		return nil
 	}
 	want, _, _ = strings.Cut(want, "/")
-	host, err := env.Engine.HostArch(ctx)
+	host, err := hostArch(ctx, env.Engine)
 	if err != nil || host == "" || host == want {
 		return nil
 	}

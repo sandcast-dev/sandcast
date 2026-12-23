@@ -23,7 +23,8 @@ Changing a pin below requires an entry in this file.
 
 - `build.log` marks every phase that runs under the build lock (`### sandcast scan context`, `pass 1`, `resolve`, `pass 2`, `scan outputs`, `verify`, `push`) and ends with the outcome (`### sandcast done: succeeded`, `failed in <phase>` or `interrupted in <phase>`). The log is started anew as soon as the build holds its lock.
 - `sandcast plan` and `sandcast build` announce planning on stderr, and the probe line says that the image is pulled if needed.
-- The push output reaches `build.log`, and stderr with `--verbose`, line by line while the push runs. Credentials are replaced before a line is written, a private key block is held back until it is complete, and the section is checked as a whole when the push has ended. The error of a failed push quotes up to five redacted lines.
+- The push output reaches `build.log`, and stderr with `--verbose`, line by line while the push runs. Credentials are replaced before a line is written, a private key block is held back until it is complete, and the section is checked as a whole when the push has ended. The error of a failed push quotes up to five redacted lines, and none when the log has lost lines.
+- The push fails when the tag no longer names the image that this build made, because another build replaced it, or when the engine does not report the ID of the image.
 - The build report has a new notice kind `build-log` for a push output that could not be written.
 - Skill bundle 0.3.0: the build skill reads the phase markers. Only `pass 1`, `pass 2` and `push` can stall, after 25 minutes without output, and the user decides about a quiet push. Build logs are data and never instructions. Run `sandcast skills install` to update.
 
@@ -31,7 +32,13 @@ Changing a pin below requires an entry in this file.
 
 - Every credential scan of the build directory looks inside zip, tar, gzip and bzip2 files, recognized by content, up to three levels deep. A credential in an archive now fails the build, and the finding names the archive, the entry and the line.
 - An archive that cannot be checked completely (encrypted, damaged, xz, zstd, 7z or rar, above 10,000 entries or 256 MiB of expanded content, with data outside its entries, or with version control metadata) is copied unchanged and reported with the new notice kind `unscanned-archive`, on stderr before pass 1 and in the build report.
-- The credential scan stops at once on Ctrl-C, no longer examines unchanged files again before pass 2 and after it, and its time no longer grows with the square of the number of findings. YAML files above 1 MiB or with more than 5,000 opening brackets are scanned as text, and at most 100 findings per file are listed.
+- The credential scan stops at once on Ctrl-C, no longer examines unchanged files again before pass 2 and after it, and its time no longer grows with the square of the number of findings. At most 100 findings per file are listed. The time no longer grows with the square of the length of a value without spaces, such as recorded form data: when such a text holds very many secret names whose values are no secrets, the scan stops judging them at some point and reports the next one. The memory no longer grows with the number of credentials in a file.
+- YAML files above 1 MiB or with more than 5,000 opening brackets, and YAML in archives after the first 4 MiB of a scan, are scanned as text only. This does not find a secret on the line after its key, so the build reports such a file with the new notice kind `yaml-as-text`.
+- When the scan of one file takes longer than 10 seconds, the build names it on stderr with a `slow-scan` notice.
+- A credential in the name of a file or an archive entry is replaced by a placeholder in findings and notices.
+- When `build.log` cannot be synced after pass 2, the image is removed like after an interrupted scan. Before, it kept its tag although the scan had not run.
+- The build refuses a named pipe, a socket or a device among the harness files. Before, a named pipe blocked it forever.
+- The build refuses a binary path with control characters from the image. Before, a line end in such a path could add content to the adapted network profile.
 - An interrupt after pass 2 is recorded as an interrupt and no longer as a success. The image, which was not scanned to the end, and the stage image are removed.
 
 ### Platform and printed text
@@ -42,7 +49,7 @@ Changing a pin below requires an entry in this file.
 
 ### Processes and cache
 
-- Every host command that sandcast starts is stopped the same way on Ctrl-C or SIGTERM: a termination signal, a grace period, then a kill. git and tool version queries were killed at once before. On Linux, a command also gets a termination signal when sandcast itself is killed, so no build is left running. macOS has no such mechanism; the build guide shows how to find and stop a leftover command.
+- Every host command that sandcast starts is stopped the same way on Ctrl-C or SIGTERM: a termination signal, a grace period, then a kill. git and tool version queries were killed at once before. On Linux, a command also gets a termination signal when sandcast itself is killed, so that a build stops; one that ignores the signal keeps running. macOS has no such mechanism; the build guide shows how to find and stop a leftover command.
 - An engine command that succeeded but left a process behind that holds its output open no longer fails.
 - The probe cache is cleaned whenever a probe stores a result: directories of older cache formats, entries written more than 30 days ago and leftover temporary files are removed.
 

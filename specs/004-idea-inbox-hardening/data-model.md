@@ -18,7 +18,6 @@ Transitions: `scan context` -> `pass 1` -> `resolve` -> `pass 2` -> `scan output
 |---|---|
 | pending | bytes of the current line, at most 1 MiB |
 | held | lines of an open private key block, at most 1 MiB |
-| tail | the last five redacted lines |
 | err | the first write error of the target; later input is still consumed |
 
 Rules: only complete, redacted lines are written. `Close` flushes. The same secret gets the same placeholder within one writer.

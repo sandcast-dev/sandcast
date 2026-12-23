@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/probe"
 )
 
@@ -46,4 +47,29 @@ func TestBuildEscapesControlCharacters(t *testing.T) {
 
 func TestNoticeEscapes(t *testing.T) {
 	assert.Equal(t, `workspace-path: image: a\x1bb\x0ac`, Notice(NoticeWorkspacePath, NoticeSubjectImage, "a\x1bb\nc"))
+}
+
+// A reason quotes the version that a tool of the base image prints, and an
+// error of the overmount guard the value of a variable.
+func TestBuildEscapesReasonsAndErrors(t *testing.T) {
+	m := testManifest()
+	m.Components[3].Version = "2"
+	in := testInputs(t, m, nil)
+	in.Probe.Checks["mytool"] = probe.CheckResult{ComponentKey: "mytool", Status: probe.StatusIncompatible, Version: "1\x1b[2J"}
+	p, err := Build(in)
+	require.NoError(t, err)
+	var reasons []string
+	for _, u := range p.Unresolved {
+		reasons = append(reasons, u.Reason)
+	}
+	assert.Contains(t, strings.Join(reasons, "\n"), `1\x1b[2J`)
+	assert.NotContains(t, strings.Join(reasons, "\n"), "\x1b")
+
+	for value, want := range map[string]string{
+		"/sandbox/\x1b[2Jrc": `image env BASH_ENV=/sandbox/\x1b[2Jrc points under`,
+		"$HOME/\x1b[2Jrc":    `image env BASH_ENV=$HOME/\x1b[2Jrc is not a plain absolute path`,
+	} {
+		p := &Plan{Target: manifest.TargetOpenShell, Image: ImageSetup{Env: []EnvVar{{Name: "BASH_ENV", Value: value}}}}
+		assert.ErrorContains(t, checkOvermountGuard(p, DefaultOvermountHome, nil), want)
+	}
 }

@@ -8,17 +8,19 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/goccy/go-yaml"
 	"github.com/stretchr/testify/require"
+
+	"github.com/rhuss/sandcast/internal/engine"
 )
 
 // binary returns the sandcast binary built by make.
@@ -91,8 +93,15 @@ func isolatedEnv(t *testing.T) []string {
 	return env
 }
 
-// hostPlatform is linux/<host arch>.
-func hostPlatform() string { return "linux/" + runtime.GOARCH }
+// hostPlatform is the default platform of plan and build: the architecture of
+// the machine the engine runs on, which can differ from that of the tests.
+func hostPlatform(t *testing.T) string {
+	t.Helper()
+	kind := requireEngine(t)
+	arch, err := engine.NewExec(kind).HostArch(context.Background())
+	require.NoError(t, err)
+	return "linux/" + arch
+}
 
 // result is one sandcast invocation.
 type result struct {

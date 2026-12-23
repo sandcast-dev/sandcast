@@ -60,14 +60,14 @@ func TestWalkSparseTar(t *testing.T) {
 	} {
 		largest := 0
 		total := int64(MaxTotal)
-		reasons := Walk(context.Background(), name, data, limits, &total, func(_ string, c []byte) { largest = max(largest, len(c)) })
+		reasons := Walk(context.Background(), name, data, limits, &total, func(_ string, c []byte, _ bool) { largest = max(largest, len(c)) })
 		assert.Equal(t, []string{"over the limit of 1 MiB of expanded content"}, reasons, name)
 		assert.LessOrEqual(t, largest, 1<<20, name)
 		assert.LessOrEqual(t, int64(MaxTotal)-total, int64(1<<20), name)
 	}
 	// Holes within the limits are expanded and count.
 	total := int64(MaxTotal)
-	reasons := Walk(context.Background(), "x.tar.gz", gzipOf(t, sparseTar(t, 1<<19)), limits, &total, func(string, []byte) {})
+	reasons := Walk(context.Background(), "x.tar.gz", gzipOf(t, sparseTar(t, 1<<19)), limits, &total, func(string, []byte, bool) {})
 	assert.Empty(t, reasons)
 	assert.GreaterOrEqual(t, int64(MaxTotal)-total, int64(1<<19))
 }
@@ -147,6 +147,15 @@ func TestWalkDataOutsideTheEntries(t *testing.T) {
 	_, reasons = walked("x.zip", data, DefaultLimits)
 	assert.Equal(t, []string{ReasonOutside}, reasons)
 
+	// The same with an entry that claims to be compressed.
+	buf.Reset()
+	w = zip.NewWriter(&buf)
+	_, err = w.CreateRaw(&zip.FileHeader{Name: "dir/", Method: zip.Deflate, CompressedSize64: uint64(len(needle))})
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	_, reasons = walked("x.zip", insertBeforeDirectory(t, buf.Bytes(), []byte(needle)), DefaultLimits)
+	assert.Equal(t, []string{ReasonOutside}, reasons)
+
 	// The padding behind an entry of a compressed tar.
 	long := tarOf(t, file{strings.Repeat("n", 150), "a\n"})
 	copy(long[tarBlock+200:], "needle behind the name")
@@ -211,7 +220,7 @@ func TestWalkSurvivesDamage(t *testing.T) {
 			data = data[:r.Intn(len(data))]
 		}
 		total := int64(1 << 20)
-		Walk(context.Background(), "x", data, limits, &total, func(string, []byte) {})
+		Walk(context.Background(), "x", data, limits, &total, func(string, []byte, bool) {})
 	}
 }
 
@@ -219,10 +228,117 @@ func TestWalkStopsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	total := int64(MaxTotal)
 	visited := 0
-	reasons := Walk(ctx, "x.zip", zipOf(t, file{"1", "a"}, file{"2", "b"}, file{"3", "c"}), DefaultLimits, &total, func(string, []byte) {
+	reasons := Walk(ctx, "x.zip", zipOf(t, file{"1", "a"}, file{"2", "b"}, file{"3", "c"}), DefaultLimits, &total, func(string, []byte, bool) {
 		visited++
 		cancel()
 	})
 	assert.Equal(t, 1, visited)
 	assert.Empty(t, reasons, "the caller reports the interrupt")
+}
+
+// Archives in one file are walked up to a limit, and the rest is reported.
+func TestWalkManyArchivesInOneFile(t *testing.T) {
+	// The first archive is no part that follows another one.
+	for n, want := range map[int][]string{maxParts + 1: nil, maxParts + 2: {ReasonOutside}} {
+		var data []byte
+		for i := range n {
+			f := file{fmt.Sprintf("%d.txt", i), "x\n"}
+			if i%2 == 0 {
+				data = append(data, tarOf(t, f)...)
+			} else {
+				data = append(data, gzipOf(t, tarOf(t, f))...)
+			}
+		}
+		got, reasons := walked("x", data, DefaultLimits)
+		assert.Equal(t, want, reasons, "%d archives", n)
+		assert.Contains(t, got, fmt.Sprintf("%d.txt", maxParts), "%d archives", n)
+		assert.NotContains(t, got, fmt.Sprintf("%d.txt", maxParts+1), "%d archives", n)
+	}
+}
+
+// archive/zip reads the whole directory before the first entry is visited,
+// so a directory far above the entry limit is refused before that.
+func TestWalkLargeZipDirectory(t *testing.T) {
+	limits := Limits{Entries: 3, Bytes: 1 << 20, Levels: 3}
+	files := func(n int) []file {
+		out := make([]file, n)
+		for i := range out {
+			out[i] = file{fmt.Sprintf("%d.txt", i), "x"}
+		}
+		return out
+	}
+	want := []string{"over the limit of 3 entries"}
+	got, reasons := walked("x.zip", zipOf(t, files(3*directoryFactor)...), limits)
+	assert.Equal(t, want, reasons)
+	assert.Len(t, got, 3, "the entries up to the limit are visited")
+	large := zipOf(t, files(3*directoryFactor+1)...)
+	got, reasons = walked("x.zip", large, limits)
+	assert.Equal(t, want, reasons)
+	assert.Empty(t, got)
+	got, reasons = walked("x.sh", append([]byte("#!/bin/sh\n"), large...), limits)
+	assert.Equal(t, want, reasons)
+	assert.Empty(t, got, "behind a script")
+
+	// The directory of a stored zip is content and no part of the directory.
+	limits.Bytes = 1 << 30
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for _, f := range []file{{"a.txt", "needle\n"}, {"n.zip", string(large)}} {
+		e, err := w.CreateHeader(&zip.FileHeader{Name: f.name, Method: zip.Store})
+		require.NoError(t, err)
+		_, err = e.Write([]byte(f.content))
+		require.NoError(t, err)
+	}
+	require.NoError(t, w.Close())
+	require.Greater(t, bytes.Count(buf.Bytes(), zipCentral), 3*directoryFactor)
+	got, reasons = walked("x.zip", buf.Bytes(), limits)
+	assert.Equal(t, want, reasons)
+	assert.Equal(t, "needle\n", got["a.txt"])
+}
+
+// The end record of zip64 names the directory of a zip with more than 65,535
+// entries.
+func TestDirectoryAboveZip64(t *testing.T) {
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	const n = 1 << 16
+	for range n {
+		_, err := w.CreateRaw(&zip.FileHeader{Name: "a"})
+		require.NoError(t, err)
+	}
+	require.NoError(t, w.Close())
+	data := buf.Bytes()
+	// Go fills in the size and the offset of the end record all the same.
+	end := zipEnd(data)
+	copy(data[end+12:end+20], "\xff\xff\xff\xff\xff\xff\xff\xff")
+	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	require.NoError(t, err)
+	require.Len(t, r.File, n)
+	record := int(binary.LittleEndian.Uint64(data[end-20+8:]))
+	for name, field := range map[string]int{"both": -1, "offset only": 40, "size only": 48} {
+		one := bytes.Clone(data)
+		if field >= 0 {
+			copy(one[record+field:], bytes.Repeat([]byte{0xff}, 8))
+		}
+		assert.True(t, directoryAbove(one, end, n-1), name)
+		assert.False(t, directoryAbove(one, end, n), name)
+	}
+	// The record may also lie behind the end record.
+	moved := append(bytes.Clone(data), data[record:record+56]...)
+	binary.LittleEndian.PutUint64(moved[end-20+8:], uint64(len(data)))
+	r, err = zip.NewReader(bytes.NewReader(moved), int64(len(moved)))
+	require.NoError(t, err)
+	require.Len(t, r.File, n)
+	assert.True(t, directoryAbove(moved, zipEnd(moved), n-1))
+
+	// Without a marker in the end record, archive/zip ignores the record.
+	plain := bytes.Clone(moved)
+	copy(plain[end+8:end+20], make([]byte, 12))
+	assert.False(t, directoryAbove(plain, zipEnd(plain), 1))
+
+	// Behind a script, archive/zip does not find the zip64 record, so it
+	// reads no directory either.
+	data = append([]byte("#!/bin/sh\n"), data...)
+	_, err = zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	assert.ErrorIs(t, err, zip.ErrFormat)
 }

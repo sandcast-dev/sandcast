@@ -90,3 +90,21 @@ func TestDefaultPlatform(t *testing.T) {
 	assert.Equal(t, OriginBinary, d.Origin)
 	assert.Contains(t, d.Message, "(no container engine found); using linux/amd64 of the sandcast binary")
 }
+
+// The notice about emulation waits for the engine only when it was not asked
+// before, and not for long.
+func TestRuntimeNoticesDoNotWaitForever(t *testing.T) {
+	defer func(d time.Duration) { hostArchTimeout = d }(hostArchTimeout)
+	hostArchTimeout = 50 * time.Millisecond
+	planned := &Planned{Plan: &plan.Plan{Platform: plan.Selected{Value: "linux/amd64"}}, EmulationUnsafe: []string{"rust"}}
+	start := time.Now()
+	assert.Empty(t, RuntimeNotices(context.Background(), Env{Engine: silentEngine{}}, planned))
+	assert.Less(t, time.Since(start), 5*time.Second)
+	eng := &enginetest.Fake{HostArchitecture: "arm64"}
+	assert.Len(t, RuntimeNotices(context.Background(), Env{Engine: eng}, planned), 1)
+	for _, origin := range []string{OriginEngineHost, OriginBinary} {
+		planned.PlatformOrigin = origin
+		assert.Empty(t, RuntimeNotices(context.Background(), Env{Engine: eng}, planned))
+	}
+	assert.Equal(t, 1, eng.CountOp("hostarch"), "a default platform needs no second question")
+}

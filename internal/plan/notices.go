@@ -21,6 +21,8 @@ const (
 	NoticeDockerHub        = "docker-hub"
 	NoticeBuildLog         = "build-log"
 	NoticeUnscannedArchive = "unscanned-archive"
+	NoticeYAMLAsText       = "yaml-as-text"
+	NoticeSlowScan         = "slow-scan"
 )
 
 // NoticeSubjectImage is the subject of notices about the image as a whole.

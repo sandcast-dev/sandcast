@@ -69,6 +69,8 @@ type Options struct {
 	Log *Log
 	// Notify, when set, gets every notice of Result.Notices as soon as it is
 	// known, for example an archive that could not be scanned before pass 1.
+	// It also gets the slow-scan notices, which are about progress and not
+	// part of the result.
 	Notify func(notice string)
 	// AfterResolve runs after the profile set is written, e.g. to write the
 	// container target's allowed-domains file.
@@ -93,6 +95,10 @@ type Result struct {
 	// Notices are the remarks of the build itself, for the report only: they
 	// never enter the plan file.
 	Notices []string `json:"-"`
+	// imageID is the local ID of Image after pass 2, "" when the engine did
+	// not report it, with the reason in imageIDErr.
+	imageID    string
+	imageIDErr error
 }
 
 // Ref returns name:tag.
@@ -126,6 +132,11 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 		Containerfile: filepath.Join(o.Dir, ContainerfileName),
 		BuildLog:      o.Log.Path(),
 	}}
+	r.redactor.slow = func(path string) {
+		if r.Notify != nil {
+			r.Notify(plan.Notice(plan.NoticeSlowScan, hideSecrets(path), fmt.Sprintf("its scan for credentials takes longer than %s", slowScan)))
+		}
+	}
 	if err := r.prepareContext(); err != nil {
 		return nil, err
 	}
@@ -142,6 +153,9 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 	if err := r.buildFinal(ctx, labelJSON); err != nil {
 		return r.res, r.keepDebugImage(ctx, err)
 	}
+	// Push compares it with what the tag names then, and refuses to push
+	// without it.
+	r.res.imageID, r.res.imageIDErr = r.Engine.ImageID(ctx, r.res.Image)
 	r.cleanupStage(ctx)
 	r.Log.DirPhase(PhaseOutputs)
 	return r.res, r.scanOutputs(ctx)

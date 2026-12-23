@@ -43,6 +43,11 @@ type Fake struct {
 	RunFunc func(spec engine.RunSpec) (stdout, stderr []byte, err error)
 	// BuildFunc answers Build calls; it may write to spec.Log.
 	BuildFunc func(spec engine.BuildSpec) error
+	// ImageIDs maps a reference to its local image ID; without an entry the
+	// ID is derived from the reference.
+	ImageIDs map[string]string
+	// ImageIDErr fails ImageID for the listed references.
+	ImageIDErr map[string]error
 	// Images is the set of existing image names.
 	Images map[string]bool
 	// Platforms maps a reference to its os/arch; defaults to the last pulled
@@ -165,6 +170,12 @@ func (f *Fake) ImageID(ctx context.Context, ref string) (string, error) {
 	f.record(Call{Op: "imageid", Args: []string{ref}})
 	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+	if err := f.ImageIDErr[ref]; err != nil {
+		return "", err
+	}
+	if id := f.ImageIDs[ref]; id != "" {
+		return id, nil
 	}
 	sum := sha256.Sum256([]byte(ref))
 	return "sha256:" + hex.EncodeToString(sum[:]), nil

@@ -345,3 +345,12 @@ func TestAdaptedID(t *testing.T) {
 	assert.Equal(t, "github-demo", AdaptedID("github", "demo", true))
 	assert.Equal(t, "github", AdaptedID("github", "", true))
 }
+
+// The reason of a flagged profile can come from the index of an existing
+// image, so a line end in it must not end the comment.
+func TestAdaptedHeaderIsAllComment(t *testing.T) {
+	ap := AdaptedProfile{UpstreamID: "demo", Flagged: true, FlagReason: "x\nid: other"}
+	for _, l := range strings.Split(strings.TrimSpace(ap.header()), "\n") {
+		assert.True(t, strings.HasPrefix(l, "#"), l)
+	}
+}
