@@ -1,0 +1,395 @@
+# Upstream findings collected by cc-guide runs; file them with /guide:upstream.
+findings:
+- id: UF-1
+  source: sandcast
+  kind: bug
+  locations:
+  - ref: internal/pipeline/build.go:65-88
+    quote: 'Push:          resolvePush(opts.Push, t.Push),'
+  summary: '`sandcast build --push --verify` pushes the image before it verifies it,
+    so an image that fails its checks is already in the registry.'
+  evidence: 'build.Run pushes; Verify is called only afterwards, at line 83. The same
+    happens with `push: true` in the manifest. Derived from the source, not run against
+    a registry.'
+  status: collected
+- id: UF-2
+  source: sandcast
+  kind: bug
+  locations:
+  - ref: skills/build/SKILL.md:210
+    quote: sandcast build --verify --json
+  summary: '`/sandcast-build` pushes an unchecked image when the manifest has `push:
+    true`.'
+  evidence: 'The capture sets `push: true` for a registry reference (skills/capture/SKILL.md:96),
+    and the build pushes before the checks (internal/pipeline/build.go:65-88).'
+  status: collected
+- id: UF-3
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: internal/cli/profiles.go:193-195
+    quote: is the one --gateway names, else whatever the openshell CLI selects from
+  summary: The help of `profiles import` says that `--gateway` decides, but `OPENSHELL_GATEWAY_ENDPOINT`
+    wins over it.
+  evidence: openshell:crates/openshell-cli/src/main.rs:98-120 prefers the endpoint
+    over the name.
+  status: collected
+- id: UF-4
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: internal/cli/profiles.go:247
+    quote: 'default: the CLI''s current workspace'
+  summary: The help of `profiles import --workspace` names a current workspace that
+    OpenShell does not store.
+  evidence: openshell:crates/openshell-cli/src/main.rs:516-526 uses `OPENSHELL_WORKSPACE`,
+    else `default`.
+  status: collected
+- id: UF-5
+  source: sandcast
+  kind: bug
+  locations:
+  - ref: internal/pipeline/profiles.go:319-342
+    quote: have[e.ID] = true
+  summary: A profile with the scope `platform` counts as a conflict in the workspace,
+    and `--update` then fails.
+  evidence: The comparison uses only the id; the scope that internal/gateway/openshell.go:65-70
+    parses is not used. Derived from the source, not reproduced on a gateway.
+  status: collected
+- id: UF-6
+  source: sandcast
+  kind: bug
+  locations:
+  - ref: internal/plan/user.go:26
+    quote: u.Name == ""
+  summary: On the OpenShell target a numeric base image user without a passwd entry
+    is replaced by `sandbox` without a notice.
+  evidence: The comment at lines 42-43 says that such a user "stays numeric", which
+    holds only for the container target; the comment at lines 17-20 mentions only
+    root.
+  status: collected
+- id: UF-7
+  source: sandcast
+  kind: bug
+  locations:
+  - ref: internal/pipeline/validate.go:24-50
+    quote: func ValidateReferences
+  summary: '`manifest validate` accepts manifests that `plan` or `build` refuses:
+    short tokens, `env:NAME` and `file:PATH` in MCP entries, duplicate MCP names,
+    several `env` entries for a URL server, and a URL that is not http(s).'
+  evidence: internal/pipeline/harness.go:34-47 and internal/profile/mcp.go run these
+    checks only in `plan` and `build`. Seen in trials with `manifest validate`.
+  status: collected
+- id: UF-8
+  source: sandcast
+  kind: bug
+  locations:
+  - ref: internal/redact/redact.go:47
+    quote: const MinKeyValueLength = 12
+  summary: The credential scan misses values under `PASS` and `db_pass`, after `--password
+    <value>` and `curl -u`, values with spaces, numbers, and values that start with
+    a path prefix.
+  evidence: Seen in trials with made-up values.
+  status: collected
+- id: UF-9
+  source: sandcast
+  kind: bug
+  locations:
+  - ref: internal/component/remote.go:261
+    quote: 'GET %s: %s'
+  summary: The error message of the component registry prints a password from the
+    registry URL in clear text.
+  evidence: Seen in a trial with a local server and `user:password@` in `SANDCAST_COMPONENT_REGISTRY_URL`.
+  status: collected
+- id: UF-10
+  source: sandcast
+  kind: bug
+  locations:
+  - ref: internal/build/resolve.go:48-50
+    quote: command -v "$b"
+  summary: For a tool that is a script, the build writes the path of the script into
+    the profile, while OpenShell compares the interpreter, and the profile is not
+    flagged.
+  evidence: openshell:docs/how-it-works/policies/network-rules.mdx:57-61. Derived
+    from the source.
+  status: collected
+- id: UF-11
+  source: sandcast
+  kind: bug
+  locations:
+  - ref: internal/plan/relocation.go:223
+    quote: content, _ := redact.Replace(in.Content)
+  summary: A credential in a dotfile is replaced by a placeholder without a notice,
+    and the setting stops working.
+  evidence: The list of replacements is discarded. Seen in a run.
+  status: collected
+- id: UF-12
+  source: sandcast
+  kind: bug
+  locations:
+  - ref: internal/build/promote.go:69-81
+    quote: if e := o.Existing; e != nil {
+  summary: The promotion of a fragment loses `emulation_unsafe` and copies the text
+    after `RUN` unchanged, so the JSON form and options such as `--mount` give a recipe
+    that cannot run.
+  evidence: '`RUN ["/bin/echo","hi"]` and `RUN --mount=...` were promoted with exit
+    code 0 in trials; the copy is in lines 134-215.'
+  status: collected
+- id: UF-13
+  source: sandcast
+  kind: bug
+  locations:
+  - ref: internal/build/promote.go:202
+    quote: if len(steps) == 0 {
+  summary: A fragment that contains only `WORKDIR` can be promoted, although the message
+    says that a `RUN` step is required, and the recipe then no longer runs as root.
+  evidence: Seen in a trial.
+  status: collected
+- id: UF-14
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: internal/cli/fragments.go:155
+    quote: 'default: the existing name or the key'
+  summary: The help of `promote --name` promises the existing name, but the code uses
+    the key.
+  evidence: internal/build/promote.go:66-68.
+  status: collected
+- id: UF-15
+  source: sandcast
+  kind: bug
+  locations:
+  - ref: internal/cli/lock.go:64
+    quote: no mise tools in the manifest; nothing to lock
+  summary: '`sandcast lock --json` prints plain text when there is nothing to lock.'
+  evidence: The message goes to stdout before the JSON branch at line 85.
+  status: collected
+- id: UF-16
+  source: sandcast
+  kind: naming-ux
+  locations:
+  - ref: internal/mise/lockcmd.go:179
+    quote: delete it and run sandcast lock again
+  summary: The hint to delete the lockfile leads to the next format error with a recent
+    mise.
+  evidence: internal/mise/lock.go:105-107 accepts only format 3; see issue 32.
+  status: collected
+- id: UF-17
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: README.md:23
+    quote: 2026.9.16 or newer on the host
+  summary: The README asks for this mise release or a newer one, but newer releases
+    write a lockfile format that sandcast refuses.
+  evidence: internal/mise/lock.go:105-107. mise 2026.11.10 already failed in a run,
+    so the bound named in issue 32 is probably too high.
+  status: collected
+- id: UF-18
+  source: sandcast
+  kind: naming-ux
+  locations:
+  - ref: internal/skills/check.go:63
+    quote: sandcast skills install --harness %s
+  summary: The hint of `skills check` does not name `--scope project` when the outdated
+    copy is the one in the project.
+  evidence: Following the hint updates another copy.
+  status: collected
+- id: UF-19
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: README.md:15
+    quote: rebuilds the same image from the same manifest and lockfile
+  summary: The README promises the same image, but the default base image has a moving
+    tag and system packages are not locked.
+  evidence: base-images.yaml:13-16 and internal/plan/fragments.go:28-54.
+  status: collected
+- id: UF-20
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: docs/configuration.md:53
+    quote: '| `components` | list | yes |'
+  summary: The reference lists `components` as required; the code does not check it.
+  evidence: internal/manifest/manifest.go:301-410; a manifest without the field is
+    valid.
+  status: collected
+- id: UF-21
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: docs/configuration.md:68
+    quote: '`">=3.12"`'
+  summary: The reference offers version ranges, which `sandcast lock` cannot lock
+    for tools from mise.
+  evidence: The forms with `>=`, `^` and `~` failed in trials; docs/guides/build.md:66
+    recommends a range too.
+  status: collected
+- id: UF-22
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: docs/configuration.md:180
+    quote: shown in the plan as base image notes
+  summary: '`sandcast plan` does not print the notes of a base image.'
+  evidence: internal/cli/plan.go:78-122; the notes are only in `plan.yaml`.
+  status: collected
+- id: UF-23
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: docs/configuration.md:412-413
+    quote: facts/<digest-hex>_<os>-<arch>.json
+  summary: The names of the cache directories are out of date.
+  evidence: internal/probe/cache.go:22-33 writes `facts-v4` and `checks-v4`.
+  status: collected
+- id: UF-24
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: docs/configuration.md:429
+    quote: Not read by sandcast.
+  summary: sandcast reads both variables itself, for the check of the gateway.
+  evidence: internal/gateway/openshell.go:209,236.
+  status: collected
+- id: UF-25
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: docs/guides/cross-arch.md:47
+    quote: enable it by default for `applehv`
+  summary: Rosetta is not enabled by default in recent podman releases.
+  evidence: The release notes of podman 5.6.0 and containers.conf(5) give the default
+    `false`.
+  status: collected
+- id: UF-26
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: docs/guides/cross-arch.md:101
+    quote: use ubuntu-24.04-arm for arm64
+  summary: The recommended runner has a podman that is too old for sandcast.
+  evidence: .github/workflows/ci.yml:42-43 says that sandcast needs podman 5; the
+    runner has 4.9.3. The example at line 113 also pushes before the checks.
+  status: collected
+- id: UF-27
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: docs/guides/cross-arch.md:66
+    quote: CONTAINER_CONNECTION=amd64-builder sandcast lock
+  summary: The variable has no effect on `sandcast lock`, which uses no container
+    engine.
+  evidence: internal/cli/lock.go.
+  status: collected
+- id: UF-28
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: docs/guides/build.md:243
+    quote: comes from the `mise.run` installer
+  summary: The build downloads the mise release binary from GitHub and checks its
+    sha256.
+  evidence: internal/plan/fragments.go:74-81.
+  status: collected
+- id: UF-29
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: docs/guides/profiles.md:3
+    quote: attached to it at start
+  summary: Providers can also be attached to and detached from an existing sandbox.
+  evidence: openshell:docs/how-it-works/providers/profiles.mdx:1344-1358.
+  status: collected
+- id: UF-30
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: skills/capture/SKILL.md:134
+    quote: installed under `/etc`
+  summary: The shell configuration is installed under `/opt/sandcast`.
+  evidence: internal/plan/plan.go:28-42.
+  status: collected
+- id: UF-31
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: skills/capture/SKILL.md:353
+    quote: only when the user builds for a platform other than
+  summary: 'The skill contradicts itself: step 1 always passes `--platform` for a
+    remote gateway.'
+  evidence: skills/capture/SKILL.md:93-97.
+  status: collected
+- id: UF-32
+  source: sandcast
+  kind: doc-drift
+  locations:
+  - ref: components/README.md:37
+    quote: glob patterns relative to the project root
+  summary: A pattern without a slash matches at any depth of the search, not only
+    in the project root.
+  evidence: internal/capture/match.go:231-240.
+  status: collected
+- id: UF-33
+  source: openshell
+  kind: doc-drift
+  locations:
+  - ref: docs/how-it-works/gateways/overview.mdx:17
+    quote: Policy enforcement itself happens inside each sandbox
+  summary: The page says that policy enforcement happens inside each sandbox, but
+    the supervisor outside it decides about network access.
+  evidence: 'docs/about/architecture.mdx:41-44: "it never makes policy decisions".'
+  status: collected
+- id: UF-34
+  source: openshell
+  kind: doc-drift
+  locations:
+  - ref: docs/about/installation.mdx:15
+    quote: and a local gateway with one command
+  summary: The installation page promises a local gateway with one command, but the
+    packages of v0.1.13 contain no local compute driver.
+  evidence: tasks/scripts/release.py:295-316, docs/extensibility/drivers.mdx:26-35.
+    Not tried on a machine.
+  status: collected
+- id: UF-35
+  source: openshell
+  kind: doc-drift
+  locations:
+  - ref: docs/tutorials/first-network-policy.mdx:68
+    quote: Received HTTP code 403 from proxy after CONNECT
+  summary: The tutorial shows a 403 for a denied connection, but a transparent connection
+    normally fails with EACCES.
+  evidence: crates/openshell-supervisor-network/src/proxy.rs:831-869 and crates/openshell-sandbox/src/network_broker.rs:1172-1174;
+    docs/observability/overview.mdx:95-99 fits the code.
+  status: collected
+- id: UF-36
+  source: openshell
+  kind: missing-doc
+  locations:
+  - ref: docs/how-it-works/policies/manage-policies.mdx:371-377
+    quote: '| `request_authority_mismatch` |'
+  summary: The table of error codes lacks `credential_placement_mismatch`.
+  evidence: crates/openshell-supervisor-network/src/l7/relay.rs:715.
+  status: collected
+- id: UF-37
+  source: openshell
+  kind: bug
+  locations:
+  - ref: crates/openshell-server/src/grpc/provider.rs:811
+    quote: if provider.profile_workspace != workspace
+  summary: A profile of the whole gateway can be deleted although providers in workspaces
+    still use it, and these providers lose their rules.
+  evidence: Only providers created with `--global-profile` block the deletion; crates/openshell-server/src/grpc/policy.rs:3639-3650.
+    Derived from the source.
+  status: collected
+- id: UF-38
+  source: openshell
+  kind: naming-ux
+  locations:
+  - ref: crates/openshell-server/src/auth/workspace_authz.rs:170-172
+    quote: --role user
+  summary: The hint for a user who is not a member suggests the role `user`, also
+    when the call needs `admin`.
+  evidence: The same text is used for every call.
+  status: collected
