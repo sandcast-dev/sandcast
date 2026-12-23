@@ -9,3 +9,7 @@ sources:
   repo: https://github.com/ai-openshell/openshell
   ref: v0.1.13
   commit: 18fae6bd0f145b6dcff94069478f2f5163e4f3de
+- id: mise
+  repo: https://github.com/jdx/mise
+  ref: v2026.10.4
+  commit: 96cca90d3e55519a47cffa0cb99baa4c3d3ecca3
