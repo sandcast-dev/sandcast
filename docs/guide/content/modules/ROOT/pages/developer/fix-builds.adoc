@@ -19,7 +19,7 @@
 // sandcast:internal/pipeline/probe.go:65-85
 // sandcast:internal/plan/plan.go:203-215,305-374,421-424,922-935
 // sandcast:internal/plan/references.go:27-49
-// sandcast:internal/plan/delta.go:172-178
+// sandcast:internal/plan/delta.go:100-107,172-178
 // sandcast:internal/plan/relocation.go:347-385
 // sandcast:internal/plan/fragments.go:28-82,168-174
 // sandcast:internal/plan/types.go:24-28
@@ -500,7 +500,8 @@ If you have pushed the image before, podman can pull that one, and `sandcast ver
 
 == Messages that need no action
 
-* Lines that start with `notice: added`, `notice: lockfile-shadow`, or `notice: workspace-path`, with the default base image
+* Lines that start with `notice: added`, `notice: lockfile-shadow`, or `notice: workspace-path`, with the default base image.
+A `workspace-path` line that contains `still comes first on PATH, so the mounted workspace provides it` is an exception, see xref:reference/status.adoc#known-problems[Known problems].
 * `(eval):1: can't change option: zle` in a row with the result `ok`
 * `note: nftables: nft does not resolve in the image environment; not checked in the session`
 * `probe cache hit: no container started`

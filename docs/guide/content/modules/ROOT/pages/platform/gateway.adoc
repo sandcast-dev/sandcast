@@ -34,6 +34,7 @@
 // sandcast:internal/engine/exec.go:326-329
 // sandcast:internal/imageref/imageref.go:127-132
 // sandcast:internal/manifest/manifest.go:37-44,119-136,412-423,636-639
+// sandcast:CHANGELOG.md:15
 // sandcast:docs/guides/cross-arch.md:3-5,22-25,108-109
 
 Before a developer can start a sandbox from a sandcast image, you prepare two things on the OpenShell gateway.
@@ -84,7 +85,7 @@ A gateway starts sandboxes through a compute driver.
 In the OpenShell release that this guide covers, the link:{openshell-blob}/deploy/docker/Dockerfile.gateway[gateway image] and the link:{openshell-blob}/tasks/scripts/release.py[Homebrew formula] do not include the drivers for Docker, Podman, and virtual machines.
 OpenShell link:{openshell-blob}/docs/extensibility/drivers.mdx[keeps them in the `ai-openshell/desktop` repository], and the gateway starts them as separate programs.
 Without the driver it needs, the gateway reports `compute driver binary openshell-driver-podman not found`, or the same message with the name of another driver.
-This guide has not checked where you can get the driver binaries.
+The changelog of sandcast says that this repository link:{sandcast-blob}/CHANGELOG.md[publishes no driver binaries], and this guide knows no tested way to get one.
 A gateway on Kubernetes does not need these drivers.
 
 == Create a workspace for each project
