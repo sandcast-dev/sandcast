@@ -20,7 +20,7 @@
 // sandcast:internal/pipeline/probe.go:124-141
 // sandcast:internal/pipeline/validate.go:31-75
 // sandcast:internal/plan/select.go:38-137
-// sandcast:internal/plan/delta.go:131-179,240-255
+// sandcast:internal/plan/delta.go:67-179,240-255
 // sandcast:internal/plan/plan.go:275-409,744-838,971-1004
 // sandcast:internal/plan/fragments.go:28-174
 // sandcast:internal/plan/references.go:11-35
@@ -37,32 +37,45 @@
 // sandcast:internal/build/promote.go:38-246
 // sandcast:internal/build/learnings.go:16-104
 // sandcast:internal/fsutil/layout.go:12-23
-// sandcast:skills/build/SKILL.md:100
+// sandcast:skills/build/SKILL.md:98,100
+// mise:src/toolset/tool_request.rs:104-120
 // sandcast:components/*.yaml
 // sandcast:CHANGELOG.md:44
 
 This page describes the files that tell sandcast how to install a tool, and the components that it ships.
 xref:developer/unknown-tools.adoc[Add a tool sandcast does not know] shows how to use them, and xref:reference/commands.adoc[Commands] lists the flags of the commands.
 
-[cols="1,2,3"]
+[cols="2,3,4"]
 |===
-|File |Location in the project |Content
+|Section |Location |Content
 
-|<<component-file,Component>>
+|<<shipped-components>>
+|In sandcast
+|The 25 components that you can use without a file of your own
+
+|<<component-file>>
 |`.sandcast/components/*.yaml`
 |How to install and check a tool, and what it needs
 
-|<<fragment-file,Fragment>>
+|<<definition-tiers>>
+|sandcast, the user cache, and the project
+|Which definition applies if there are several
+
+|<<fragment-file>>
 |`.sandcast/fragments/<key>.containerfile`
 |Containerfile instructions for one tool
 
-|<<recipe-file,Recipe>>
+|<<recipe-file>>
 |`.sandcast/recipes/*.yaml`
 |A component file that sandcast generated from a fragment
 
-|<<learnings-file,Learnings>>
+|<<learnings-file>>
 |`.sandcast/learnings.yaml`
 |Failed builds and the changes made for them
+
+|<<remote-registry>>
+|A web server and the user cache
+|Component files that you share between projects
 |===
 
 [#component-file]
@@ -261,6 +274,7 @@ Of the shipped components, only `rust` sets it, see xref:platform/other-architec
 Needs an entry in `.sandcast/mise.lock`.
 |The version in the lockfile.
 `sandcast lock` resolves it from the first of these values: `version` in the manifest, `installer.mise.version`, `check.expect.version`, `latest`.
+A range such as `>=1.2` does not work here, because `sandcast lock` fails.
 
 |`package`
 |Installs all packages in one step, as root.
@@ -300,10 +314,13 @@ For the target `openshell`, also if a command exists only below the sandbox dire
 |`install`, or `unresolvable` if there is no package for the package manager.
 
 |`incompatible`
-|Only the version does not match.
+|The exit code and the text are as expected, but the version does not match.
+This includes an output without a version if a version is expected.
 |`shadow` for a mise tool.
 `unresolvable` for a package or a script.
 |===
+
+In the finished image, the verification fails for every result other than `present`.
 
 The version comes from the first line of the output whose first number contains a dot.
 sandcast compares it with the expected version as follows:
@@ -313,22 +330,25 @@ sandcast compares it with the expected version as follows:
 |Expected version |Accepts
 
 |Empty or `latest`
-|Any version
+|Any version, also an output without one
 
 |`1.25`
 |`1.25` and `1.25.x`
 
 |`>=1.2`, `>1.2`, `\<=1.2`, `<1.2`, `=1.2`
-|The versions of this comparison
+|The versions of this comparison.
+Only for packages and scripts.
 
 |`^1.2`
-|1.2 or newer with the same first number
+|1.2 or newer with the same first number.
+Only for packages and scripts.
 
 |`~1.2`
-|1.2 or newer with the same first two numbers
+|1.2 or newer with the same first two numbers.
+Only for packages and scripts.
 
 |A word such as `lts`
-|Any version
+|Any version, but the output must contain one
 |===
 
 [#image-needs]
@@ -386,38 +406,39 @@ The message names the file.
 == Shipped components
 
 sandcast ships 25 components.
-The column "Proposed" says whether the capture and `components match` propose the component for every project (`match.always`).
+`iproute2` and `nftables` are only for the target `openshell`, all others are for both targets.
+The capture and `components match` propose `ca-certificates`, `curl`, `git`, `iproute2`, and `nftables` for every project (`match.always`).
 All mise tools have the version `latest`, which `sandcast lock` turns into a fixed version.
 
-[cols="3,2,4,2,3,2"]
+[cols="3,2,4,3"]
 |===
-|Key |Installer |mise tool or packages |Targets |Profiles |Proposed
+|Key |Installer |mise tool or packages |Profiles
 
-|`bash` |package |`bash` |both |none |no
-|`bat` |mise |`bat` |both |none |no
-|`ca-certificates` |package |`ca-certificates` |both |none |yes
-|`claude-code` |mise |`claude` |both |`claude-code` |no
-|`codex` |mise |`codex` |both |`codex` |no
-|`curl` |package |`curl` |both |none |yes
-|`fzf` |mise |`fzf` |both |none |no
-|`gh` |mise |`gh` |both |`github` |no
-|`git` |package |`git` |both |`github`, `gitlab` |yes
-|`go` |mise |`go` |both |`go-proxy` |no
-|`iproute2` |package |`iproute2` (apt-get, apk), `iproute` (dnf, yum) |`openshell` |none |yes
-|`jq` |mise |`jq` |both |none |no
-|`lsd` |mise |`lsd` |both |none |no
-|`nftables` |package |`nftables` |`openshell` |none |yes
-|`node` |mise |`node` |both |`npm` |no
-|`opencode` |mise |`opencode` |both |none |no
-|`pnpm` |mise |`pnpm` |both |`npm` |no
-|`python` |mise |`python` |both |`pypi` |no
-|`ripgrep` |mise |`ripgrep` |both |none |no
-|`rust` |mise |`rust` |both |`crates-io` |no
-|`starship` |mise |`starship` |both |none |no
-|`uv` |mise |`uv` |both |`pypi` |no
-|`yq` |mise |`yq` |both |none |no
-|`zoxide` |mise |`zoxide` |both |none |no
-|`zsh` |package |`zsh` |both |none |no
+|`bash` |package |`bash` |none
+|`bat` |mise |`bat` |none
+|`ca-certificates` |package |`ca-certificates` |none
+|`claude-code` |mise |`claude` |`claude-code`
+|`codex` |mise |`codex` |`codex`
+|`curl` |package |`curl` |none
+|`fzf` |mise |`fzf` |none
+|`gh` |mise |`gh` |`github`
+|`git` |package |`git` |`github`, `gitlab`
+|`go` |mise |`go` |`go-proxy`
+|`iproute2` |package |`iproute2` (apt-get, apk), `iproute` (dnf, yum) |none
+|`jq` |mise |`jq` |none
+|`lsd` |mise |`lsd` |none
+|`nftables` |package |`nftables` |none
+|`node` |mise |`node` |`npm`
+|`opencode` |mise |`opencode` |none
+|`pnpm` |mise |`pnpm` |`npm`
+|`python` |mise |`python` |`pypi`
+|`ripgrep` |mise |`ripgrep` |none
+|`rust` |mise |`rust` |`crates-io`
+|`starship` |mise |`starship` |none
+|`uv` |mise |`uv` |`pypi`
+|`yq` |mise |`yq` |none
+|`zoxide` |mise |`zoxide` |none
+|`zsh` |package |`zsh` |none
 |===
 
 `codex` and `opencode` belong to agents that sandcast cannot select yet, so add them to the manifest yourself.
@@ -479,7 +500,8 @@ A fragment starts as root, and the last `USER` must not be root.
 A fragment without `USER` is allowed.
 
 |`COPY`
-|Allowed, but the source paths are relative to `.sandcast/build/<target>/` and not to the project.
+|Allowed.
+Without `--from`, the source paths are relative to `.sandcast/build/<target>/` and not to the project.
 This directory contains only files that sandcast generates, so the build fails for a project file.
 
 |`FROM`, `ADD`, `SHELL`, and all others
@@ -521,13 +543,14 @@ In the first two cases, the policy in the image lets the sandbox read `/opt/<key
 A recipe is a component file with the installer `script`, and the rules for <<component-file,component files>> apply.
 `sandcast promote <key>` generates it from the fragment, sets `promoted_from`, and marks the fragment as `superseded`.
 An existing recipe for the key is replaced.
+If the manifest entry has `bins`, the command removes them and writes the whole manifest again, and YAML comments are lost.
 
 [cols="1,4"]
 |===
 |In the fragment |In the recipe
 
 |`RUN`
-|A part of `installer.script.run`.
+|The text after `RUN`, or the content of its heredoc, becomes a part of `installer.script.run`, unchanged.
 All parts run in one shell, so a `cd` also applies to the next part.
 
 |`USER`
@@ -538,11 +561,19 @@ The final user comes from the last plan of the default target, and every other u
 |`mkdir -p <directory> && cd <directory>`
 
 |`ENV`
-|`image.env`
+|`image.env`.
+The variable then also exists in the sessions of `openshell sandbox exec`, see xref:reference/image.adoc[Image contents].
 
 |Comments
-|Lost
+|Lost, except inside a heredoc
 |===
+
+[WARNING]
+====
+The promotion does not check that the text after `RUN` is a shell command.
+It accepts `RUN ["/bin/echo", "hi"]` and `RUN --mount=type=cache,target=/x echo hi`, but the recipe is then not a valid script, and the fragment is already `superseded`.
+Rewrite such a `RUN` as a plain shell command before the promotion.
+====
 
 [cols="1,2,2"]
 |===
@@ -577,45 +608,22 @@ The final user comes from the last plan of the default target, and every other u
 |None
 |===
 
+Without a definition, the check `command -v` prints only the path of the command and normally no version.
+If the manifest entry has a `version` other than `latest`, which the fragment ignored, the verification of the recipe then fails with `incompatible`.
+Change the check after the promotion to a command that prints the version, for example `hadolint --version`.
+
 The promotion refuses these fragments with exit code 2 and leaves them active:
 
 * fragments with `COPY`, `ARG`, or `LABEL`
 * fragments that have `RUN` instructions both as root and as the final user
-* fragments with an `ENV` value that contains `$`
+* fragments with an `ENV` value that contains `$`, or with an `ENV` that continues on a second line with a backslash
 * fragments with neither `RUN` nor `WORKDIR`
 
 [#learnings-file]
 == Learnings file
 
-`.sandcast/learnings.yaml` is a list of failed builds and the changes made for them.
-`/sandcast-build` writes it with `sandcast learnings add` and reads it before it writes a fragment.
-The plan and the build do not use it.
-
-[cols="1,4"]
-|===
-|Field |Value
-
-|`attempt`
-|The number of the attempt, 1 or more
-
-|`component`
-|The key of the component
-
-|`failure`
-|What failed
-
-|`change`
-|What was changed for it
-
-|`outcome`
-|`fixed` or `unfixed`
-
-|`date`
-|`YYYY-MM-DD`
-|===
-
-All fields are required.
-An entry that is invalid or contains a value that looks like a credential makes `learnings add` exit with code 2, also if it is already in the file.
+`.sandcast/learnings.yaml` is a list of failed builds and the changes made for them, which `/sandcast-build` writes and reads; the plan and the build do not use it.
+Its fields are the flags of `sandcast learnings add`, see xref:reference/commands.adoc[Commands].
 
 [#remote-registry]
 == Remote registry
@@ -675,18 +683,8 @@ Another name stops the refresh.
 Do not put a password into the address, because error messages show it.
 |===
 
-[cols="3,4"]
-|===
-|Problem |Result
-
-|The index is missing or invalid, or a file cannot be downloaded
-|Exit code 1.
-The cache stays as it is.
-
-|A file has a wrong checksum, is too large, or is not a valid component
-|Exit code 1.
-sandcast installs the other files, and keeps an earlier valid copy of the refused one from the same release.
-|===
+If the index is missing or invalid, or a file cannot be downloaded, the refresh exits with code 1 and leaves the cache as it is.
+If a file has a wrong checksum, is too large, or is not a valid component, the refresh also exits with code 1, but it installs the other files and keeps an earlier valid copy of the refused one from the same release.
 
 The cache belongs to your user account, so a refresh changes the components for all your projects on this machine.
 The release of the last refresh that installed files stays active, also without the variable.
