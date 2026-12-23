@@ -501,7 +501,7 @@ podman run --rm quay.io/<user>/greeter-dev:latest bash -lc 'go version'
 // expect: contains "go1.27.5"
 
 The `home-rc-path` notice matters if you work with bash in this image.
-An interactive bash that is not a login shell reads this `.bashrc` and then does not find Go and the other tools from mise.
+An interactive bash that is not a login shell reads this `.bashrc` and then does not find Go, starship, and fzf, and `claude` starts the older version from the base image.
 Use the default shell, zsh, or start `bash -l`.
 
 As the first notice says, both targets share the one `base_image` of the manifest, so this image also has the user `sandbox` and the home directory `/sandbox`.
