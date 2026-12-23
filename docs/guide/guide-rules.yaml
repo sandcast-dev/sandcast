@@ -448,3 +448,22 @@ rules:
         message: "link to the provider profiles"
       - pattern: 'xref:platform/ci\.adoc'
         message: "link to the CI page"
+  # Status and known limits: the baseline, what was tested, and the known problems with their issues.
+  - glob: content/modules/ROOT/pages/reference/status.adoc
+    require:
+      - pattern: '^include::ROOT:partial\$baseline-note\.adoc\[\]'
+        message: "include the baseline note"
+      - pattern: 'issues/22\['
+        message: "link sandcast issue 22"
+      - pattern: 'issues/23\['
+        message: "link sandcast issue 23"
+      - pattern: 'issues/24\['
+        message: "link sandcast issue 24"
+      - pattern: 'issues/32\['
+        message: "link sandcast issue 32"
+      - pattern: 'not published'
+        message: "say that the component registry is not published"
+    forbid:
+      - pattern: '/pull/\d'
+        message: "pull requests are out of scope for this guide"
+    require_order: ['^== What this guide describes', '^== What was tested', '^== Known problems', '^=== Locking', '^=== Building and pushing', '^=== .*sandbox', '^=== Profiles and gateway', '^=== Credentials', '^=== Reproducibility']
