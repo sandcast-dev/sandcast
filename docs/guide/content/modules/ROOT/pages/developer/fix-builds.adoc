@@ -164,7 +164,8 @@ The end of the line contains the reason, if mise gave one.
 
 If the line contains `mise.lock has no linux-x64 entry for <tool>` or `has no checksum`, it suggests the command that you have just run.
 Look at the text in `(mise: ...)` at the end instead, because repeating the command helps only after a temporary network error.
-If mise has no checksum for the tool at all, xref:developer/unknown-tools.adoc[use a fragment] instead.
+If mise has no checksum for the tool at all, replace its entry in the manifest with a key of your own and xref:developer/unknown-tools.adoc[store a fragment] under that key.
+sandcast ignores a fragment under the old key, because the component has a definition.
 
 A version range such as `>=1.25` causes a `404`, because mise uses it literally in the download address:
 
@@ -176,6 +177,7 @@ Write an exact version or a prefix such as `"1.27"` into the manifest and lock a
 See xref:developer/update-tools.adoc[Update tools and rebuild] for the accepted values.
 
 If no tool could be locked and there was no lockfile before, the message is `mise lock produced no usable lockfile: ...`, followed by the reason for each tool.
+Check the network connection first, and then the reasons as described above.
 
 === `mise not found on PATH` and `host mise is too old`
 
