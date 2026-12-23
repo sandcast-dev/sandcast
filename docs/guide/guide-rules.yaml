@@ -179,3 +179,25 @@ rules:
         message: "say that a version range does not work"
       - pattern: '--no-cache-layers'
         message: "name the option that skips the layer cache"
+  # Build in CI: runner with podman 5, checks before the push, and what a runner does not have.
+  - glob: content/modules/ROOT/pages/platform/ci.adoc
+    require:
+      - pattern: '--push=false'
+        message: "build without a push, so that the checks come first"
+      - pattern: 'podman push'
+        message: "push with podman after the checks"
+      - pattern: 'ubuntu-26\.04|ubuntu-latest'
+        message: "use a runner with podman 5"
+      - pattern: '~/\.gitconfig|home directory'
+        message: "say that the job has none of the files from a home directory"
+      - pattern: '--password-stdin'
+        message: "keep the registry token off the command line"
+      - pattern: '^permissions:'
+        message: "limit the permissions of the workflow"
+    forbid:
+      - pattern: 'ubuntu-24\.04'
+        message: "this runner has podman 4.9, which cannot build the images"
+      - pattern: 'build --verify --push$'
+        message: "this command publishes the image before the checks"
+    # The commands in the workflow listing, because the text names them too.
+    require_order: ['^ +run: sandcast build --verify --push=false', '^ +podman push']
