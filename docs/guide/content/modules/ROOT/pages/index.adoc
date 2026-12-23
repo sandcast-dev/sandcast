@@ -58,7 +58,7 @@ System packages such as `git` are the exception.
 See xref:platform/ci.adoc[Build in CI].
 
 You provide sandboxes for several projects, and the network rules must match the paths inside each image::
-The rules recognize a program by its real path, which depends on how the tool was installed.
+OpenShell recognizes a program by its real path, not by a symbolic link, and this path depends on how the tool was installed.
 The build looks up these paths in the new image and writes them into the rules.
 See xref:platform/profiles.adoc[Manage provider profiles].
 
