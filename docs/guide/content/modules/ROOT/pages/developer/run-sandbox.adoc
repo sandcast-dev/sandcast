@@ -191,7 +191,7 @@ imported: claude-code (workspace scope)
 imported: go-proxy (workspace scope)
 ----
 +
-A line such as `exists: go-proxy (left unchanged)` means that the workspace already has a profile with this name.
+A line such as `exists: go-proxy (left unchanged)` means that the workspace or the whole gateway already has a profile with this name.
 If it comes from an earlier build of the same project, repeat the command with `--update`.
 Otherwise read xref:platform/profiles.adoc[Manage provider profiles] first: `--update` replaces the profile for everybody in the workspace, and it fails if the profile was imported for the whole gateway.
 
@@ -459,12 +459,12 @@ To use a new image, create a new sandbox:
 
 . Set a new tag in the manifest, for example `tag: "2"` below `image`, so that the gateway does not use an old copy of the image.
 
-. Build the image, and push it unless your local gateway uses it directly:
+. Build the image, and push it if all checks pass.
+With a local gateway that uses the image directly, leave out the push:
 +
 [source,bash]
 ----
-sandcast build --verify --push=false
-podman push quay.io/<user>/greeter:2
+sandcast build --verify --push=false && podman push quay.io/<user>/greeter:2
 ----
 
 . Download your results, delete the old sandbox, and wait until it is gone, as described above.
