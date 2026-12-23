@@ -22,6 +22,8 @@
 // sandcast:internal/cli/plan.go:44-122
 // sandcast:internal/cli/build.go:68-102,132-138
 // sandcast:internal/pipeline/build.go:65-102
+// sandcast:internal/build/build.go:289-303
+// sandcast:skills/build/SKILL.md:205-212
 // sandcast:README.md:106-121
 
 In this tutorial, Claude Code asks you a few questions about your project, and sandcast builds an image from your answers.
@@ -120,7 +122,8 @@ If the project has no manifest yet, the skill asks for the basic settings:
 |The one of your own machine: `linux/arm64` on a Mac with Apple silicon, `linux/amd64` on most others
 |===
 
-You do not need the registry account until you push the image.
+These answers fit even if you have no gateway yet, because they only set an image name that every gateway can use later.
+You do not need the registry account until you push the image, and until then any name works for `<user>`.
 If your gateway runs on another platform, xref:developer/run-sandbox.adoc[Start a sandbox] shows how to switch.
 For a local gateway that shares the container storage of your machine, answer that the image runs locally, and use the name `localhost/greeter` here and in the commands below.
 
@@ -166,7 +169,8 @@ The skill offers to run `sandcast lock`, which records the exact tool versions i
 Accept.
 
 At the end, the agent summarizes what is in the manifest and what it removed from your shell configuration.
-It suggests `/sandcast-build` as the next step, but you can leave Claude Code now and use the `sandcast` commands below.
+It suggests `/sandcast-build` as the next step.
+Leave Claude Code instead and use the `sandcast` commands below: with these answers the manifest contains `push: true`, so the skill would push the image before it is checked, and fail without a registry login.
 
 == Review the manifest
 
