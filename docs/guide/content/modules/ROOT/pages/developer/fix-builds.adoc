@@ -17,7 +17,7 @@
 // sandcast:internal/pipeline/pipeline.go:197-209,252-329,359-398
 // sandcast:internal/pipeline/build.go:39-91,102-114
 // sandcast:internal/pipeline/probe.go:65-85
-// sandcast:internal/plan/plan.go:203-215,305-364,922-935
+// sandcast:internal/plan/plan.go:203-215,305-374,421-424,922-935
 // sandcast:internal/plan/references.go:27-49
 // sandcast:internal/plan/delta.go:172-178
 // sandcast:internal/plan/relocation.go:347-385
