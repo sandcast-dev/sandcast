@@ -12,11 +12,13 @@
 // sandcast:internal/plan/plan.go:53
 // sandcast:internal/plan/relocation.go:142-172,223
 // sandcast:internal/manifest/manifest.go:83-104,119-136,270-297,497-560
-// sandcast:internal/profile/mcp.go:25-61,100-141
-// sandcast:internal/build/build.go:126-133,223-225,267-305,486-546
+// sandcast:internal/profile/mcp.go:25-141
+// sandcast:docs/guides/capture.md:222-224
+// sandcast:internal/build/build.go:126-158,223-225,267-305,395-430,470-546
 // sandcast:internal/build/redactpass.go:15-83
 // sandcast:internal/build/learnings.go:56-58
 // sandcast:internal/redact/redact.go:17-47,60-77,82-265,637-742
+// sandcast:internal/redact/calls.go:9-60
 // sandcast:internal/cli/manifest.go:34-116,141-144
 // sandcast:internal/cli/fragments.go:71-73,205-207
 // sandcast:internal/cli/build.go:120-129
@@ -25,14 +27,13 @@
 // sandcast:skills/capture/SKILL.md:58-70
 // sandcast:components/node.yaml:1-18
 // sandcast:components/git.yaml:16-17
-// sandcast:base-images.yaml:13-24
 // sandcast:profiles/overlay/npm.yaml:11-38
 // sandcast:profiles/overlay/claude-code-subscription.yaml:7-39,43-74
 // sandcast:internal/cli/profiles.go:33-43,186-252
 // openshell:crates/openshell-cli/src/run.rs:5776-5819,5948-5968
 // openshell:crates/openshell-cli/src/commands/common.rs:1055-1089
 // openshell:docs/how-it-works/providers/overview.mdx:55-58,79-102,119-122,167-189,276-293
-// openshell:crates/openshell-cli/src/main.rs:516-526,1028-1059
+// openshell:crates/openshell-cli/src/main.rs:516-526,918-944,1028-1059,1536-1552,1613-1620,1658-1673,1857-1903
 // url:https://code.claude.com/docs/en/mcp
 
 Your image contains Claude Code, but not yet the MCP servers, plugins, and skills that you use on your own machine.
@@ -84,8 +85,8 @@ Put instructions that Claude Code needs in every sandbox into the `CLAUDE.md` of
 
 [CAUTION]
 ====
-The upload also copies the `.mcp.json` of the project, and sandcast does not check it for credentials.
-Replace a token in this file with a reference such as `$\{DOCS_TOKEN}` before you upload the project.
+sandcast checks none of the files that you upload, so look for credentials yourself, for example in `.env` and `.claude/settings.local.json`.
+In `.mcp.json`, replace a token with a reference such as `$\{MCP_DOCS_TOKEN}`.
 ====
 
 === Log in with an API key
@@ -138,7 +139,9 @@ harnesses:
 +
 `$\{SANDCAST_SECRET_1}` is a placeholder that stands for a secret, and you write it exactly like this.
 At runtime, Claude Code reads the token from the variable to the left of it, `MCP_DOCS_TOKEN`.
-You can choose another name for this variable, but a server with a URL can have only one entry under `env`.
+Name the variable after your server, in the form `MCP_<NAME>_TOKEN`.
+Do not use names such as `ANTHROPIC_API_KEY`, `HTTPS_PROXY`, or `NPM_TOKEN`, because Claude Code reads such credential variables as empty in the URL and headers of a server, and the connection fails.
+A server with a URL can have only one entry under `env`.
 If the server needs no token, leave out `env`.
 
 . In the same file, set a new tag, for example `tag: "2"` below `image`, so that the gateway does not use an old copy of the image.
@@ -161,7 +164,9 @@ sandcast build --verify --push=false
 // expect: exit 0 and contains " 0 failed"
 
 . Look at the network profile that the build generated for the server.
-Its name is `mcp-` and the name of the server.
+Its name is `mcp-` and the name of the server in lower case, with a dash for all other characters except digits.
+For a server `Team Docs` it is `mcp-team-docs`, and you use this name for `--type` below.
+A server on `localhost`, or on a host that the profile `claude-code` already covers, gets no profile of its own.
 +
 Check: the profile names your variable and the host of the server.
 +
@@ -234,6 +239,7 @@ OpenShell replaces it with the token when Claude Code sends a request to the hos
 
 A server that is only in the `.mcp.json` of the project gets no network profile, so add it to the manifest under the same name.
 If both files define it, Claude Code uses the entry from `.mcp.json`.
+Use the same variable in both, here `MCP_DOCS_TOKEN`, because the provider supplies only this one.
 
 == Add an MCP server with a command
 
@@ -253,10 +259,10 @@ harnesses:
 sandcast copies the command as it is and does not check whether the program exists in the image.
 
 * Add the component that contains the program, here `node` for `npx`.
-The default base image already has Node.js, but others may not.
+The base image may already contain Node.js, and the component makes sure of it.
 * Replace paths that exist only on your machine, such as `/opt/homebrew/bin/server`.
 * The build generates no network profile for the server.
-The component `node` brings the profile `npm`, which allows downloads from `registry.npmjs.org`, and you need a provider for it.
+The component `node` brings the profile `npm`, which allows downloads from `registry.npmjs.org`, and you need a provider for it, without a credential.
 If the server contacts other hosts, write a profile for them, see xref:platform/profiles.adoc[Manage provider profiles].
 
 === Cases without a recipe
@@ -266,8 +272,8 @@ This guide has no recipe for two kinds of servers:
 * a server with a command that needs a credential
 * a server with a credential inside its URL, for example in the path or after a `?`
 
-sandcast accepts a placeholder in both, but its source code and documentation do not settle how the value gets into the sandbox.
-The generated profile of a URL server declares only the credential under `env`.
+sandcast accepts a placeholder in both places, but it generates no profile that declares the variable of this placeholder.
+This guide has not verified a way to supply the value.
 Leave such a server out of the image, and do not write its credential into the manifest.
 
 == Add plugins
@@ -357,7 +363,8 @@ MCP entries follow stricter rules than the rest:
 |===
 
 `NAME` must be in capital letters, and `PATH` must start with `/` or `~/`.
-In MCP entries, the table applies to values under a name that looks like a secret, such as `MCP_DOCS_TOKEN`.
+For an MCP server with a command, the last column applies to values under a name that looks like a secret, such as `FILES_TOKEN`.
+For a server with a URL, a value that is not a reference is refused under any name.
 
 === Commands that refuse a credential
 
@@ -366,7 +373,7 @@ In MCP entries, the table applies to values under a name that looks like a secre
 |Command |What it checks |Exit code
 
 |`sandcast manifest validate`
-|The manifest
+|The manifest and the stored fragments
 |2
 
 |`sandcast manifest set-shell`
@@ -405,13 +412,25 @@ sandcast: scaffold harness claude-code: claude-code MCP server docs: env MCP_DOC
 
 === What the checks miss
 
+The checks find common mistakes, but a passed check does not prove that a file contains no secret.
 sandcast recognizes the formats of common tokens, for example from Anthropic, GitHub, and AWS.
-It also reports values under names that look like a secret, such as `API_TOKEN` or `PASSWORD`, with these gaps:
+It also reports values under names that look like a secret, such as `API_TOKEN` or `DB_PASSWORD`.
 
-* Outside MCP entries, a value with fewer than 12 characters is not reported, so a short password in the shell configuration goes unnoticed.
+Outside MCP entries, values without a known format get through in the following cases, and the list is not complete:
+
+* a value with fewer than 12 characters, such as a short password in the shell configuration
+* a value that contains spaces or `+${+`, consists only of digits, starts like a path with `/` or `~/`, or looks like a function call
+* a secret under another name, and also under names such as `PASS` or `db_pass`
+* a password in a command, after `--password` and a space or after `curl -u`
+
 In MCP entries, short values count too, but `sandcast manifest validate` does not see them, only `plan` and `build` do.
-* A secret in an unknown format under a harmless name is not recognized.
-* The content of the base image and of installed plugins is not scanned.
+
+Some content is not scanned at all:
+
+* the base image, and plugins that the build installs from a remote marketplace.
+A marketplace directory that sandcast copies from your project is scanned.
+* the log of a build that fails in podman or docker.
+Check `.sandcast/build/openshell/build.log` yourself before you share it.
 
 In dotfiles, sandcast replaces a recognized credential with a placeholder and does not tell you, see xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles].
 
