@@ -145,12 +145,12 @@ var lockSeed = []byte(fmt.Sprintf("lockfile_version = %d\n", LockFormatVersion))
 // existing lockfile, or lockSeed when there is none, isolated from the host
 // mise configuration, installs and state (see isolatedEnv). When that run
 // fails, it retries one tool at a time so that one unresolvable tool (offline
-// host, missing release) does not block the others. The resulting lockfile is checked for every tool and
-// platform: components without a complete entry land in Failed with mise's
-// reason when one is found in its output. Successful tools take mise's new
-// entries, failed tools keep their entries from the existing lockfile (none
-// for a new tool), and the result is written to lockPath atomically when it
-// differs.
+// host, missing release) does not block the others. The resulting lockfile is
+// checked for every tool and platform: components without a complete entry
+// land in Failed with mise's reason when one is found in its output.
+// Successful tools take mise's new entries, failed tools keep their entries
+// from the existing lockfile (none for a new tool), and the result is written
+// to lockPath atomically when it differs.
 //
 // An error is returned when the inputs are invalid, mise is missing or too
 // old, the existing lockfile is unreadable, or there is no existing lockfile
