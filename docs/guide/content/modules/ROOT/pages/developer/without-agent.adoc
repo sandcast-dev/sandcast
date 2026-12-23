@@ -29,7 +29,9 @@
 // sandcast:internal/plan/delta.go:53-178
 // sandcast:internal/cli/plan.go:44-75,79-122
 // sandcast:internal/cli/probe.go:101-107
-// sandcast:internal/plan/plan.go:103-118,592-620,717-723
+// sandcast:internal/component/types.go:189-199
+// sandcast:internal/plan/plan.go:103-118,203-215,592-620,717-742
+// sandcast:internal/plan/encode.go:77-90
 // sandcast:internal/cli/build.go:63-102,132-138,162-182,207-248
 // sandcast:internal/pipeline/build.go:37-91,133-156
 // sandcast:internal/plan/user.go:17-37
@@ -42,14 +44,13 @@
 // sandcast:docs/guides/build.md:491,520
 
 You can write the manifest yourself and run each step from the shell.
-This page does that for a small Go project.
-It also explains the output, so come back here when you want to know what a plan or a build tells you.
+This page does that for a small Go project and explains what the plan and the build print.
 
 You need podman and mise, set up as described in xref:developer/install.adoc[Install sandcast].
 The skills and an OpenShell gateway are not necessary.
 
 The output comes from one recorded run on an arm64 Mac, with `example` as the registry user.
-In the commands, replace `<user>` with your own.
+Replace `<user>` with your own, in the commands and in the manifest.
 Your digests and versions will differ, and `...` marks lines that are left out.
 
 == The example project
@@ -117,7 +118,8 @@ created .sandcast/.gitignore
 ----
 +
 If you have no registry yet, leave out `--image`.
-The image is then called `localhost/greeter`, which is enough for this page if you use that name in the later commands too.
+sandcast then uses the name `localhost/greeter` and adds a note that only a local OpenShell gateway can use such an image.
+For this page that is enough, so write `localhost/` instead of `quay.io/<user>/` in the manifest and in the commands.
 
 . Ask sandcast which components fit the project:
 +
@@ -141,7 +143,6 @@ available: bash, bat, claude-code, codex, fzf, gh, jq, lsd, node, opencode, pnpm
 sandcast found `go.mod` and read the Go version from it.
 The last line lists the other components it knows.
 Without `--no-host`, the command also proposes components for tools that it finds on your `PATH`.
-It changes nothing in the manifest.
 
 . Open `.sandcast/manifest.yaml` and add what you want in the image:
 +
@@ -199,7 +200,7 @@ xref:reference/manifest.adoc[Manifest] describes all fields, and xref:developer/
 
 `sandcast lock` asks mise for the exact version and the download of each tool and writes them to `.sandcast/mise.lock`.
 If your mise is newer than the release in `sandcast version`, it may write a lockfile format that sandcast cannot read.
-In that case, first prepare the project as described in xref:developer/install.adoc[Install sandcast].
+In that case, xref:developer/install.adoc#newer-mise[prepare the project] first.
 
 . Lock the tools.
 +
@@ -279,11 +280,11 @@ wrote .sandcast/build/openshell/plan.yaml
 The columns compare the base image with your manifest:
 
 `STATUS`:: Whether the base image has the component.
-Besides `present` and `missing` there is `incompatible`, for a component that is there but not in the version that the manifest asks for.
+A tool that is only under `/sandbox` counts as `missing`, and one in another version than the required one is `incompatible`.
 `INSTALLED`:: The version in the base image.
 A dash next to `present` means that the check reports no version, as for `ca-certificates`.
-`REQUIRED`:: The version that the manifest asks for.
-A dash means that it asks for no particular one.
+`REQUIRED`:: The version from the manifest or, if it names none, from the component definition.
+A dash means that neither asks for a particular one.
 `ACTION`:: What the build does.
 
 There are four actions, and xref:how-it-works.adoc[How sandcast works] explains how sandcast chooses between them:
@@ -293,13 +294,11 @@ There are four actions, and xref:how-it-works.adoc[How sandcast works] explains 
 * `shadow` installs the locked version in addition to the copy in the base image and puts it first on the `PATH`.
 * `unresolvable` means that sandcast cannot install the component, and the build stops unless the component is optional or you supply the installation step.
 
-In this plan, `claude-code` has the action `shadow`.
-The base image contains version 2.1.156, but the lockfile has a newer one, which was the latest when `sandcast lock` ran.
+In this plan, `claude-code` has the action `shadow`, because the lockfile has a newer version than the base image.
 The table does not show the locked version, but a notice below it does.
 
 The second table lists the network profiles that belong to the components.
-Go needs `go-proxy` to download modules, and Claude Code needs `claude-code` to reach its API.
-xref:network-access.adoc[OpenShell and network access] explains what they allow.
+xref:network-access.adoc[OpenShell and network access] explains what these two allow.
 
 === The notices
 
@@ -316,7 +315,6 @@ notice: added ca-certificates implicitly: needed by the mise installer
 ----
 
 These six components are in the table although they are not under `components` in the manifest.
-Each notice gives the reason.
 
 ----
 notice: lockfile-shadow: claude-code: base image has 2.1.156, mise.lock pins 2.1.356 for linux/arm64; installing 2.1.356
@@ -338,6 +336,7 @@ If your project needs Python, add the `python` component instead of relying on t
 
 The build makes a new plan and does not read the one you just looked at.
 If you gave `--platform` to `sandcast plan`, repeat it here, or set `platform: linux/amd64` in the manifest so that it applies to every command.
+The lockfile must cover this platform, otherwise both commands stop.
 
 . Build the image and check it.
 In the recorded run this took about 65 seconds, with the base image already downloaded.
@@ -399,8 +398,7 @@ quay.io/example/greeter  latest      9ef463212be9  21 seconds ago  3.63 GB
 
 === What the output means
 
-The build prints each notice of the plan twice, once before it starts and once in the report.
-The listing above leaves them out.
+The build prints each notice of the plan twice, once before it starts and once in the report; the listing above leaves them out.
 
 The first table checks each component in the finished image.
 The session checks repeat this in login and interactive shells, with the reduced environment of an OpenShell session.
@@ -408,7 +406,7 @@ The session checks repeat this in login and interactive shells, with the reduced
 The `RESULT` column decides whether a check passed.
 Two messages look like problems but are harmless:
 
-* `(eval):1: can't change option: zle` comes from zsh.
+* `(eval):1: can't change option: zle` comes from zsh and takes the place of the version in the `session.zsh` rows of the components.
 The line `source <(fzf --zsh)` in the shell configuration sets up key bindings, and the checks run without a terminal.
 In a terminal the message does not appear.
 * The note about `nft` says that this program is not on the `PATH` of the image.
@@ -485,6 +483,8 @@ sandcast build --target container --verify
 ...
 notice: base image nvidia-community-base is a registry entry of the openshell target; the container target uses it as well
 ...
+notice: home-rc-path: image: /sandbox/.bashrc resets PATH; bash sessions that read it lose the directories set before it
+...
 building quay.io/example/greeter-dev:latest (log: .sandcast/build/container/build.log)
 image:          quay.io/example/greeter-dev:latest
 ...
@@ -500,9 +500,13 @@ podman run --rm quay.io/<user>/greeter-dev:latest bash -lc 'go version'
 ----
 // expect: contains "go1.27.5"
 
-Both targets share the one `base_image` of the manifest, as the notice says.
-The container image therefore also has the user `sandbox` and the home directory `/sandbox` of the OpenShell base image.
-It contains no OpenShell policy, sandcast does not add `iproute2` and `nftables`, and the verification has no session checks.
+The `home-rc-path` notice matters if you work with bash in this image.
+An interactive bash that is not a login shell reads this `.bashrc` and then does not find Go and the other tools from mise.
+Use the default shell, zsh, or start `bash -l`.
+
+As the first notice says, both targets share the one `base_image` of the manifest, so this image also has the user `sandbox` and the home directory `/sandbox`.
+For the `container` target, sandcast adds no OpenShell policy, no `iproute2`, and no `nftables`, but this base image already contains all three.
+sandcast also keeps the Python environment under `/sandbox/.venv` on the `PATH`, and the verification has no session checks.
 
 The build also writes a list of the hosts in the network profiles:
 
