@@ -14,7 +14,7 @@
 // sandcast:internal/fsutil/layout.go:11-23
 // sandcast:internal/plan/delta.go:73-178
 // sandcast:internal/plan/fragments.go:28-54,111-136
-// sandcast:internal/plan/plan.go:305-374
+// sandcast:internal/plan/plan.go:305-374,934-956
 // sandcast:internal/build/build.go:192-208
 // sandcast:internal/build/resolve.go:38-72
 // sandcast:internal/profile/adapt.go:93-113
@@ -24,6 +24,9 @@
 // openshell:docs/how-it-works/gateways/overview.mdx:11-19
 // openshell:docs/how-it-works/policies/network-rules.mdx:64-70
 // openshell:docs/how-it-works/providers/overview.mdx:26-32,149-150
+// openshell:docs/extensibility/drivers.mdx:26-35
+// openshell:deploy/docker/Dockerfile.gateway:18
+// openshell:tasks/scripts/release.py:295-316
 // openshell:docs/how-it-works/sandboxes/overview.mdx:201-216
 // mise:docs/dev-tools/index.md:7-9
 // mise:docs/dev-tools/mise-lock.md:8-11
@@ -61,6 +64,7 @@ See xref:platform/profiles.adoc[Manage provider profiles].
 
 You need a tool that sandcast does not know::
 You describe the installation in a file in your project, and later builds repeat it.
+If the tool needs network access, you also write a profile with the rules for it.
 See xref:developer/unknown-tools.adoc[Add a tool sandcast does not know].
 
 == The parts and what they do for you
@@ -89,13 +93,14 @@ The first step is usually the _capture_, the guided setup in Claude Code.
 It writes the _manifest_, a text file that names the base image, the tools, and your shell configuration.
 `sandcast lock` adds the lockfile, and you commit both.
 
-From these files, the build produces the image and a _provider profile_ for each service that your tools use.
-A profile names the servers of the service and the programs in your image that can connect to them.
+From these files, the build produces the image and the network profiles, which OpenShell calls _provider profiles_.
+A profile names the servers of a service and the programs in your image that can connect to them.
+sandcast has definitions for common tools, and it writes the profiles that these definitions name.
 
 The gateway then needs both results.
 It gets the image from a registry, or directly from podman if it runs on your machine and shares the image storage.
-The profiles arrive there through an import, which alone does not open a connection for a new sandbox.
-You also create a _provider_ from each profile you need, with a credential if the service asks for one, and attach it to your sandbox.
+A profile has an effect only after you import it into the gateway, create a _provider_ from it, and attach this provider to your sandbox.
+The provider also stores the credential if the service asks for one.
 
 xref:how-it-works.adoc[How sandcast works] explains the build step by step, and xref:network-access.adoc[OpenShell and network access] explains how OpenShell decides about a connection.
 
@@ -129,7 +134,8 @@ The steps after the manifest are the same in both cases.
 
 sandcast is young: its first release was published as a pre-release, and this guide describes a later commit.
 Claude Code is the only agent that the guided setup supports.
-You need an OpenShell gateway to start a sandbox, and this guide does not describe how to install one.
+To start a sandbox you need an existing OpenShell gateway, because this guide does not describe how to install one.
+In the OpenShell release it covers, the gateway image and the Homebrew formula do not contain the drivers that a local gateway needs.
 The guided setup and the steps with a gateway were checked against the source code, but not run for this guide.
 The gateway tests of sandcast itself last ran with an older OpenShell release.
 xref:reference/status.adoc[Status and known limits] lists what was tested, and the known problems with their workarounds.
@@ -138,6 +144,6 @@ xref:reference/status.adoc[Status and known limits] lists what was tested, and t
 
 * As a developer, xref:developer/install.adoc[install sandcast] and build your first image.
 You need no gateway until you start the sandbox.
-* As a platform engineer, read xref:network-access.adoc[OpenShell and network access] for the terms, and then xref:platform/gateway.adoc[prepare the gateway].
+* As a platform engineer, read xref:network-access.adoc[OpenShell and network access] for the terms, and then xref:platform/gateway.adoc[prepare your existing gateway] for the images and profiles.
 
 include::partial$baseline-note.adoc[]
