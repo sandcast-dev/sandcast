@@ -225,3 +225,21 @@ rules:
         message: "the Rosetta default changed between podman releases"
       - pattern: '^CONTAINER_CONNECTION=\S+ sandcast lock'
         message: "sandcast lock uses no container engine"
+  # Manage provider profiles: lint, flags, import and its conflicts, scopes, removal.
+  - glob: content/modules/ROOT/pages/platform/profiles.adoc
+    require:
+      - pattern: '^sandcast profiles lint \.sandcast/profiles/'
+        message: "show how to lint a project profile"
+      - pattern: '^sandcast profiles import .*--dry-run'
+        message: "show the preview of an import"
+      - pattern: '^sandcast profiles import .*--suffix'
+        message: "show the import with suffixed ids"
+      - pattern: '^sandcast profiles import .*--scope platform'
+        message: "show the import for the whole gateway"
+      - pattern: '\bflagged\b'
+        message: "explain a flagged profile"
+      - pattern: '^openshell profile delete'
+        message: "show how to delete a profile"
+    forbid:
+      - pattern: 'profile import --from \.sandcast'
+        message: "openshell reads index.yaml in this directory as a profile and fails"
