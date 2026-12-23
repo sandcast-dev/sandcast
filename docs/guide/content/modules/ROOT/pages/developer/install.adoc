@@ -123,7 +123,8 @@ sandcast does not check the version, so an older podman fails only during the bu
 On Ubuntu, use 26.04, which ships podman 5.
 The podman package of Ubuntu 24.04 is version 4.9 and therefore too old.
 
-. On macOS, create and start the virtual machine in which podman runs containers:
+. On macOS, create and start the virtual machine in which podman runs containers.
+Leave out the first command if `podman machine list` already shows a machine:
 +
 [source,bash]
 ----
