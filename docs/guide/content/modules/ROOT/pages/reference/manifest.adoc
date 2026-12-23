@@ -26,14 +26,17 @@
 // sandcast:internal/pipeline/build.go:37-151
 // sandcast:internal/plan/select.go:29-174
 // sandcast:internal/plan/delta.go:131-179
-// sandcast:internal/plan/plan.go:28-46,305-319,408-410,743-810,1070-1084
+// sandcast:internal/plan/plan.go:28-46,305-319,337-364,408-410,743-810,1070-1084
 // sandcast:internal/plan/references.go:27-49
 // sandcast:internal/component/types.go:189-199
 // sandcast:internal/component/version.go:22-64
-// sandcast:internal/harness/claudecode/scaffold.go:44-66,104-118,210-402,404-524
+// sandcast:internal/harness/claudecode/scaffold.go:44-66,70-118,210-402,404-524
 // sandcast:internal/profile/mcp.go:25-104,143-184
 // sandcast:internal/profile/adapt.go:247-254
-// sandcast:internal/build/build.go:115-187,240-245,289-305
+// sandcast:internal/build/build.go:115-187,240-245,289-305,395-435,470-481,494-546
+// sandcast:internal/build/assemble.go:63-65
+// sandcast:internal/component/conflicts.go:11-38
+// sandcast:internal/redact/redact.go:328-345
 // sandcast:components/go.yaml:6-9
 // sandcast:components/iproute2.yaml:20
 // sandcast:components/nftables.yaml:19
@@ -123,7 +126,8 @@ The tables mark each rule with the first command that reports a violation:
 Both need a container engine.
 
 |(build)
-|Only `sandcast build` reports it, after the first pass of the image build.
+|Only `sandcast build` reports it.
+Links that are not allowed in a skill or plugin directory stop it before the first pass of the image build, and mistakes in the `url` or `name` of an MCP server after this pass.
 |===
 
 Most violations stop the command.
@@ -220,6 +224,8 @@ The option `--platform` wins over this field.
 sandcast must have a definition or an active fragment for the key, unless the entry is optional (validate).
 `plan` lists such a key as `unresolved` and exits with 0, and `build` stops.
 
+Two components must not provide the same command, also if sandcast added one of them (validate).
+
 |`version`
 |String
 |No
@@ -239,7 +245,7 @@ sandcast must have a definition or an active fragment for the key, unless the en
 |The commands of a component that has a fragment and no definition.
 Refused if a definition exists (validate).
 Each name contains only letters, digits, `.`, `_`, `+`, and `-`, and occurs once (validate).
-No other component may provide the same command (validate).
+They count as commands that the component provides, see `key`.
 |===
 
 `sandcast components list` prints the keys.
@@ -276,7 +282,7 @@ What the value does depends on how the component is installed:
 `sandcast lock` keeps a locked version that still matches, unless you use `--bump`.
 
 In the last column, the value never selects a version.
-If the base image contains another one, the component is unresolved (plan).
+If the base image contains another one, the component is unresolved (plan), unless it has an active fragment, which the build then uses.
 If the build installs another one, `sandcast verify` fails.
 For a component that has only a fragment, sandcast ignores `version`.
 
@@ -298,6 +304,9 @@ See xref:developer/update-tools.adoc[Update tools and rebuild] for changing vers
 |None
 |`claude-code`.
 The schema also knows `codex`, `opencode`, and `pi`, but this release has no support for them and refuses them (validate).
+
+List a harness once.
+`manifest validate` accepts a second entry with the same name, but the build then writes the configuration twice and fails if the image has no `jq` to merge it (build).
 
 |`mcp_servers`
 |List
@@ -357,8 +366,12 @@ If the path ends in `/sse`, Claude Code uses the SSE transport, otherwise stream
 |No
 |Empty
 |With `url`, at most one entry, and its value is a reference such as `$\{SANDCAST_SECRET_1}` or `$\{MCP_DOCS_TOKEN}` (plan).
-sandcast sends it as a bearer token.
+sandcast writes a header such as `Authorization: Bearer $\{MCP_DOCS_TOKEN}` into the configuration of Claude Code in the image.
+Claude Code reads the variable at runtime and sends the header.
+
 With `command`, the variables of the program; other values are allowed, but no credentials (plan).
+
+In both cases, `$\{SANDCAST_SECRET_1}` stands for the variable to the left of it, in the example `MCP_DOCS_TOKEN`, and `$\{VAR}` stands for `VAR`.
 |===
 
 `manifest validate` already refuses credentials that it recognizes anywhere in the manifest.
@@ -388,6 +401,7 @@ A GitHub repository as `<owner>/<repository>`, a git URL, or a directory.
 Must not contain a credential or a placeholder (plan).
 A directory in the project starts with `./`, because sandcast reads `plugins/mine` as a repository.
 Outside the project, only directories below `~/.claude/skills` and `~/.claude/plugins` are accepted (plan).
+The rule for links in a skill applies to this directory too (build).
 |===
 
 [#skills]
@@ -411,6 +425,7 @@ Letters, digits, `.`, `_`, and `-`, with a letter or digit at the start, and onl
 |The directory of the skill.
 Must not be empty (validate).
 Must exist in the project or below `~/.claude/skills` or `~/.claude/plugins`, also after symbolic links are resolved (plan).
+Must not contain a symbolic link to a directory or to a place outside the skill (build).
 |===
 
 [#shell]
@@ -542,6 +557,7 @@ These commands write the whole file again:
 * `sandcast promote`, if the entry of the component has `bins`
 
 All YAML comments are then lost, and so are optional fields with the value `false` or an empty value.
+If `components` is missing, the new file contains `components: []`.
 Commit the manifest before you run one of them.
 
 xref:reference/commands.adoc[Commands] describes these commands.
