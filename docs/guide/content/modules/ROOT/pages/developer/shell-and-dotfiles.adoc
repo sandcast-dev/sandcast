@@ -21,7 +21,7 @@
 // sandcast:internal/plan/types.go:129-143
 // sandcast:internal/shell/hooks.go:5-18
 // sandcast:internal/shell/shell.go:50-72,122-133
-// sandcast:docs/guides/build.md:209,225
+// sandcast:docs/guides/build.md:209,223,225
 
 You want your prompt, your aliases, and your git settings in the sandbox too.
 A plain copy of `~/.zshrc` often breaks there, because it loads plugins and programs that exist only on your machine.
@@ -239,7 +239,7 @@ go version go1.27.5 linux/arm64
 ll='ls -l'
 ----
 +
-For bash, use `bash -ic` instead of `zsh -lic`.
+For bash in an OpenShell image, use `bash -ic` instead of `zsh -lic`.
 Without the `i`, bash does not read your configuration.
 It prints the alias as `alias ll='ls -l'`.
 
@@ -413,5 +413,7 @@ The shells in an OpenShell image do not read `.zshrc`, `.bashrc`, or `.profile` 
 Otherwise, a project that you do not trust could run code as soon as you open a shell.
 This applies to your own files there too, so change the configuration in the manifest and build again.
 
-There is an exception for base images whose bash has no system-wide `bashrc`, such as Fedora and RHEL.
-If OpenShell starts an interactive bash there, it reads `.bashrc` from the home directory, which can be the sandbox directory.
+There are two exceptions.
+In base images whose bash has no system-wide `bashrc`, such as Fedora and RHEL, an interactive bash reads `.bashrc` from the home directory, which is the sandbox directory in a sandbox.
+The same is true for the startup files of a zsh that a fragment or the recipe of another component installs.
+xref:reference/image.adoc[Image contents] has the details.

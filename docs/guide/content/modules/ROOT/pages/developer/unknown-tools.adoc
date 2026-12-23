@@ -22,6 +22,8 @@
 // sandcast:internal/cli/lock.go:77-105
 // sandcast:internal/pipeline/pipeline.go:549-591
 // sandcast:internal/build/fragments.go:16-78,112-229
+// sandcast:internal/plan/encode.go:122-140
+// openshell:crates/openshell-sandbox/src/boundary_exec.rs:142-201
 // sandcast:internal/build/promote.go:38-246
 // sandcast:internal/build/learnings.go:24-104
 // sandcast:internal/build/build.go:153-158,289-306
@@ -241,6 +243,10 @@ sandcast does not check what the commands do, so a fragment that ignores the fol
 The policy in the image lets the sandbox read `/opt/<key>` for the key of the fragment, but no other directory that you create under `/opt`.
 * Install nothing into the home directory or `/sandbox`.
 In the default base image both are the same directory, and OpenShell mounts the sandbox directory over it.
+* Do not rely on `ENV` for settings that the tool needs at runtime.
+Commands that you start with `openshell sandbox exec` do not see these variables, and the verification does not notice it.
+After a promotion and a new build they are there, but the promotion refuses a value that contains `$`.
+xref:reference/image.adoc[Image contents] describes the environment of a session.
 * Do not use `COPY` for project files.
 It sees only `.sandcast/build/<target>/`, which sandcast generates.
 

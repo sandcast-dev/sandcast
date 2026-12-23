@@ -27,7 +27,7 @@
 // sandcast:internal/probe/probe.go:209-250
 // sandcast:internal/probe/types.go:115-181
 // sandcast:internal/probe/script.go:14-28
-// sandcast:internal/verify/verify.go:146-238,329-369
+// sandcast:internal/verify/verify.go:146-238,301-306,329-369
 // sandcast:internal/cli/verify.go:39-83,104-162
 // sandcast:internal/cli/skills.go:92
 // sandcast:internal/cli/plan.go:44-66
@@ -466,7 +466,7 @@ session.bash-login.oddtool                session:bash-login        FAIL (missin
 ----
 
 The image has the command, and the first table can even show it as `ok`.
-An OpenShell session does not find it, because it can start without the `ENV` settings of the image.
+The check of the OpenShell session does not find it, because it starts with a minimal `PATH` and without the `ENV` settings of the image.
 A typical cause is a fragment that installs into its own directory and extends the path with `ENV PATH=...`.
 
 Replace the `ENV` line in the fragment with a link in `/usr/local/bin`, and build again:
