@@ -331,3 +331,32 @@ rules:
       - pattern: '^\|`--no-cache-layers`'
         message: "list the flags of build in a table"
     require_order: ['^== Global flags', '^== Exit codes', '^== .*JSON', '^== .*scripts', '^=== `sandcast init`', '^=== `sandcast build`', '^=== `sandcast version`']
+  # Manifest: one section with a stable anchor per object, and the rules that surprise a reader.
+  - glob: content/modules/ROOT/pages/reference/manifest.adoc
+    require:
+      - pattern: '^\|`schema_version`'
+        message: "list the field schema_version"
+      - pattern: '^\|`base_image`'
+        message: "list the field base_image"
+      - pattern: '^\|`allowed_domains_file`'
+        message: "list the field allowed_domains_file"
+      - pattern: '^\|`dotfiles`'
+        message: "list the field dotfiles"
+      - pattern: '^\|`harnesses`'
+        message: "list the field harnesses"
+      - pattern: '^\|`mcp_servers`'
+        message: "list the field mcp_servers"
+      - pattern: '^\|`optional`'
+        message: "list the field optional"
+      - pattern: '^\[#components\]$'
+        message: "give the section for components a stable anchor"
+      - pattern: '^\[#mcp-servers\]$'
+        message: "give the section for mcp_servers a stable anchor"
+      - pattern: '^\[#targets\]$'
+        message: "give the section for targets a stable anchor"
+      - pattern: '^\* `iproute2`'
+        message: "list what sandcast adds by itself"
+    forbid:
+      - pattern: '">=3\.12"'
+        message: "ranges do not work for tools from mise"
+    require_order: ['^== Complete example', '^== Top level', '^== .*components', '^== .*targets']

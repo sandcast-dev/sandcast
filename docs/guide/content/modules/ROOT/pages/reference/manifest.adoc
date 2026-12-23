@@ -1,5 +1,547 @@
 = Manifest
-:guide-no-sources:
 
-// STUB
-This page will list every manifest field with its type, default and rules, and the command that checks it.
+// Sources:
+// sandcast:internal/manifest/manifest.go:22-155,157-176,197-221,251-410,412-467,479-560
+// sandcast:internal/manifest/version.go:18-48
+// sandcast:internal/manifest/dotfiles.go:17-51,69-161
+// sandcast:internal/version/version.go:44
+// sandcast:internal/imageref/imageref.go:20-125
+// sandcast:internal/fsutil/layout.go:25-49
+// sandcast:internal/fsutil/hostpath.go:37-64
+// sandcast:internal/cli/manifest.go:34-161
+// sandcast:internal/cli/init.go:40-73
+// sandcast:internal/cli/fragments.go:140-185
+// sandcast:internal/cli/lock.go:32-53
+// sandcast:internal/cli/plan.go:27-67
+// sandcast:internal/cli/build.go:63-98
+// sandcast:internal/cli/root.go:230-260
+// sandcast:internal/cli/exit.go:59-80
+// sandcast:internal/engine/detect.go:36-65
+// sandcast:internal/registry/registry.go:296-317
+// sandcast:base-images.yaml:8-36
+// sandcast:internal/probe/probe.go:207-250
+// sandcast:internal/pipeline/validate.go:15-77
+// sandcast:internal/pipeline/harness.go:14-70
+// sandcast:internal/pipeline/pipeline.go:156-209,252-329,400-547,593-604
+// sandcast:internal/pipeline/build.go:37-151
+// sandcast:internal/plan/select.go:29-174
+// sandcast:internal/plan/delta.go:131-179
+// sandcast:internal/plan/plan.go:28-46,305-319,408-410,743-810,1070-1084
+// sandcast:internal/plan/references.go:27-49
+// sandcast:internal/component/types.go:189-199
+// sandcast:internal/component/version.go:22-64
+// sandcast:internal/harness/claudecode/scaffold.go:44-66,104-118,210-402,404-524
+// sandcast:internal/profile/mcp.go:25-104,143-184
+// sandcast:internal/profile/adapt.go:247-254
+// sandcast:internal/build/build.go:115-187,240-245,289-305
+// sandcast:components/go.yaml:6-9
+// sandcast:components/iproute2.yaml:20
+// sandcast:components/nftables.yaml:19
+// sandcast:internal/harness/claudecode/component.go:11-27
+// sandcast:internal/mise/lockcmd.go:134-147
+// mise:src/toolset/tool_request.rs:104-120
+// mise:src/toolset/tool_version.rs:936-973
+// mise:docs/dev-tools/mise-lock.md:86-90
+
+The manifest, `.sandcast/manifest.yaml`, describes the image that sandcast builds.
+This page lists its fields and rules.
+To create a manifest, see xref:developer/capture.adoc[Capture your first project] or xref:developer/without-agent.adoc[Build without an agent].
+
+== Complete example
+
+This manifest uses every top-level field, and `sandcast manifest validate` accepts it.
+Only `schema_version`, `name`, `base_image`, and one target with an `image` are required.
+
+[source,yaml]
+----
+schema_version: 1
+name: greeter
+base_image: nvidia-community-base
+engine: podman
+platform: linux/arm64
+components:
+  - key: go
+    version: 1.27.5
+  - key: starship
+    version: "1.28"
+  - key: node
+  - key: hadolint
+    optional: true
+    bins: [hadolint]
+harnesses:
+  - name: claude-code
+    mcp_servers:
+      - name: docs
+        url: https://mcp.example.com/mcp
+        env:
+          MCP_DOCS_TOKEN: "${SANDCAST_SECRET_1}"
+      - name: files
+        command: [npx, -y, my-mcp-server]
+    plugins:
+      - name: my-plugin@my-marketplace
+        source: my-org/my-marketplace
+    skills:
+      - name: release-notes
+        source: .claude/skills/release-notes
+shell:
+  program: zsh
+  components:
+    - starship
+  rc: |
+    alias ll='ls -l'
+    eval "$(starship init zsh)"
+dotfiles:
+  - path: dotfiles/.gitconfig
+targets:
+  openshell:
+    image: quay.io/example/greeter
+    tag: "1.0"
+    push: false
+  container:
+    image: quay.io/example/greeter-dev
+    allowed_domains_file: domains.txt
+----
+
+The registry account `example`, the MCP servers, the plugin, and the skill are made up, so replace them before you make a plan.
+sandcast has no definition for `hadolint`, and the manifest is valid because the entry is optional.
+
+[#checks]
+== Who checks a rule
+
+`sandcast manifest validate` does not find every mistake.
+The tables mark each rule with the first command that reports a violation:
+
+[cols="1,5"]
+|===
+|Mark |Meaning
+
+|(validate)
+|`sandcast manifest validate` reports it, and so do `plan` and `build`.
+
+|(plan)
+|`manifest validate` accepts it, and `sandcast plan` and `sandcast build` report it.
+Both need a container engine.
+
+|(build)
+|Only `sandcast build` reports it, after the first pass of the image build.
+|===
+
+Most violations stop the command.
+Where sandcast only prints a notice or a warning and continues, the table says so.
+
+[#top-level]
+== Top level
+
+[cols="2,1,1,2,6"]
+|===
+|Field |Type |Required |Default |Rules
+
+|`schema_version`
+|Integer
+|Yes
+|None
+|Must be `1` (validate).
+
+|`name`
+|String
+|Yes
+|None
+|1 to 63 lowercase letters, digits, and dashes, with a letter or digit at both ends (validate).
+The name is stored in an image label, and `sandcast profiles import --suffix` adds it to the profile ids.
+
+|`base_image`
+|String
+|Yes
+|None
+|The name of an entry from `sandcast base-images list`, or an image reference.
+Must not be blank (validate).
+The image must be available from its registry or on your machine (plan).
+A name from your own registry file works only on machines with that file, so a committed manifest contains the full reference instead, see xref:platform/base-images.adoc[Provide a base image].
+
+|`engine`
+|String
+|No
+|podman, else docker with a notice
+|`podman` or `docker` (validate).
+The option `--engine` wins over this field.
+If you name an engine, it must be on the `PATH` (plan), and sandcast does not switch to the other one.
+
+|`platform`
+|String
+|No
+|The platform of your machine
+|`linux/amd64` or `linux/arm64` (validate).
+The option `--platform` wins over this field.
+`sandcast lock` without `--platform` locks only this platform.
+
+|`components`
+|List
+|No
+|Empty
+|See <<components>>.
+
+|`harnesses`
+|List
+|No
+|Empty
+|The coding agents, see <<harnesses>>.
+
+|`shell`
+|Object
+|No
+|None
+|See <<shell>>.
+
+|`dotfiles`
+|List
+|No
+|Empty
+|See <<dotfiles>>.
+
+|`targets`
+|Object
+|Yes
+|None
+|At least one of `openshell` and `container` (validate), see <<targets>>.
+|===
+
+[#components]
+== Entries in `components`
+
+[cols="2,1,1,2,6"]
+|===
+|Field |Type |Required |Default |Rules
+
+|`key`
+|String
+|Yes
+|None
+|Lowercase letters, digits, and dashes, with a letter or digit at both ends, and only once in the list (validate).
+sandcast must have a definition or an active fragment for the key, unless the entry is optional (validate).
+`plan` lists such a key as `unresolved` and exits with 0, and `build` stops.
+
+|`version`
+|String
+|No
+|The version in the definition; `latest` for the tools from mise that sandcast ships
+|See <<version-values>>.
+
+|`optional`
+|Boolean
+|No
+|`false`
+|With `true`, the build leaves out the component if sandcast has no way to install it.
+
+|`bins`
+|List of strings
+|No
+|The key
+|The commands of a component that has a fragment and no definition.
+Refused if a definition exists (validate).
+Each name contains only letters, digits, `.`, `_`, `+`, and `-`, and occurs once (validate).
+No other component may provide the same command (validate).
+|===
+
+`sandcast components list` prints the keys.
+A component that does not apply to the target is left out with a notice (plan), for example `nftables` for `container`.
+See xref:developer/unknown-tools.adoc[Add a tool sandcast does not know] for fragments and definitions.
+
+[#version-values]
+=== Values for `version`
+
+What the value does depends on how the component is installed:
+
+[cols="2,3,3"]
+|===
+|Value |Tool from mise |System package or component with an install script
+
+|Exact, `1.27.5`
+|`sandcast lock` selects this version.
+|A condition: the package must have this version.
+
+|Prefix, `"1.27"`
+|`sandcast lock` selects the newest release that starts with `1.27.`
+|A condition: the version must be `1.27` or start with `1.27.`
+
+|`latest`
+|`sandcast lock` selects the newest release.
+|No condition.
+
+|Range, `>=1.25`, `^1.2`, or `~1.2`
+|Does not work: `manifest validate` accepts it, but `sandcast lock` fails.
+|A condition: the version must be in the range.
+|===
+
+`manifest validate` does not check the format of the value.
+`sandcast lock` keeps a locked version that still matches, unless you use `--bump`.
+
+In the last column, the value never selects a version.
+If the base image contains another one, the component is unresolved (plan).
+If the build installs another one, `sandcast verify` fails.
+For a component that has only a fragment, sandcast ignores `version`.
+
+Put a version with a single dot in quotes.
+Without them, YAML reads a number, and `1.30` becomes `1.3`.
+
+See xref:developer/update-tools.adoc[Update tools and rebuild] for changing versions and for the lockfile.
+
+[#harnesses]
+== Entries in `harnesses`
+
+[cols="2,1,1,2,6"]
+|===
+|Field |Type |Required |Default |Rules
+
+|`name`
+|String
+|Yes
+|None
+|`claude-code`.
+The schema also knows `codex`, `opencode`, and `pi`, but this release has no support for them and refuses them (validate).
+
+|`mcp_servers`
+|List
+|No
+|Empty
+|See <<mcp-servers>>.
+
+|`plugins`
+|List
+|No
+|Empty
+|See <<plugins>>.
+
+|`skills`
+|List
+|No
+|Empty
+|See <<skills>>.
+|===
+
+xref:developer/claude-code.adoc[Claude Code and secrets] shows how to use these fields.
+
+[#mcp-servers]
+=== Entries in `mcp_servers`
+
+[cols="2,1,1,2,6"]
+|===
+|Field |Type |Required |Default |Rules
+
+|`name`
+|String
+|Yes
+|None
+|Must not be empty (validate), and occurs once in the list (plan).
+For a server with `url`, it needs at least one letter or digit if the build generates a network profile, and no two generated profiles may get the same id (build).
+The names `Team Docs` and `team-docs` both lead to the id `mcp-team-docs`.
+
+|`command`
+|List of strings
+|One of `command` and `url`
+|None
+|The program and its arguments, for a server that runs in the sandbox.
+Not together with `url` (validate).
+Must not contain a credential (plan).
+
+|`url`
+|String
+|One of `command` and `url`
+|None
+|The address of a remote server.
+Must start with `http://` or `https://` and contain a host (build).
+Must not contain a credential (plan).
+If the path ends in `/sse`, Claude Code uses the SSE transport, otherwise streamable HTTP.
+
+|`env`
+|Map of strings
+|No
+|Empty
+|With `url`, at most one entry, and its value is a reference such as `$\{SANDCAST_SECRET_1}` or `$\{MCP_DOCS_TOKEN}` (plan).
+sandcast sends it as a bearer token.
+With `command`, the variables of the program; other values are allowed, but no credentials (plan).
+|===
+
+`manifest validate` already refuses credentials that it recognizes anywhere in the manifest.
+For MCP servers and the `source` of plugins, `plan` applies stricter rules, and the mark (plan) stands for these.
+
+[#plugins]
+=== Entries in `plugins`
+
+[cols="2,1,1,2,6"]
+|===
+|Field |Type |Required |Default |Rules
+
+|`name`
+|String
+|Yes
+|None
+|Must not be empty (validate).
+`<plugin>` or `<plugin>@<marketplace>`, each part with letters, digits, `.`, `_`, and `-`, and a letter or digit at the start (plan).
+
+|`source`
+|String
+|Yes
+|None
+|The marketplace.
+Must not be empty (validate), also not for the official marketplace, which is `anthropics/claude-plugins-official`.
+A GitHub repository as `<owner>/<repository>`, a git URL, or a directory.
+Must not contain a credential or a placeholder (plan).
+A directory in the project starts with `./`, because sandcast reads `plugins/mine` as a repository.
+Outside the project, only directories below `~/.claude/skills` and `~/.claude/plugins` are accepted (plan).
+|===
+
+[#skills]
+=== Entries in `skills`
+
+[cols="2,1,1,2,6"]
+|===
+|Field |Type |Required |Default |Rules
+
+|`name`
+|String
+|Yes
+|None
+|Must not be empty (validate).
+Letters, digits, `.`, `_`, and `-`, with a letter or digit at the start, and only once in the list (plan).
+
+|`source`
+|String
+|Yes
+|None
+|The directory of the skill.
+Must not be empty (validate).
+Must exist in the project or below `~/.claude/skills` or `~/.claude/plugins`, also after symbolic links are resolved (plan).
+|===
+
+[#shell]
+== Fields of `shell`
+
+[cols="2,1,1,2,6"]
+|===
+|Field |Type |Required |Default |Rules
+
+|`program`
+|String
+|Yes, in `shell`
+|None
+|`zsh` or `bash` (validate).
+
+|`rc`
+|String
+|No
+|Empty
+|The text of the shell configuration.
+In the image, it is in `/opt/sandcast/zdotdir/.zshrc` for zsh and in `/opt/sandcast/bashrc` for bash.
+
+|`components`
+|List of strings
+|No
+|Empty
+|Keys of the components that `rc` uses.
+A key without a definition is skipped with a notice (plan), even if it has a fragment.
+List such a component under the top-level `components` as well.
+|===
+
+See xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles].
+
+[#dotfiles]
+== Entries in `dotfiles`
+
+[cols="2,1,1,2,6"]
+|===
+|Field |Type |Required |Default |Rules
+
+|`path`
+|String
+|Yes
+|None
+|Must not be blank or contain control characters (validate).
+Names one regular file of at most 256 KiB (plan).
+The file is in the project, or it is one of the accepted files in your home directory (plan).
+Credential stores, history files, and names that look like credentials are refused (plan).
+|===
+
+A violation of a rule with the mark (plan) stops nothing: sandcast skips the file with a notice.
+The same happens if the file does not exist on the machine that builds.
+xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles] lists the accepted files and their paths in the image.
+
+[#targets]
+== Fields of `targets`
+
+`targets` has the keys `openshell` and `container`, and both take the same fields.
+Without `--target`, the commands use `openshell` if the manifest has it, and `container` otherwise.
+
+[cols="2,1,1,2,6"]
+|===
+|Field |Type |Required |Default |Rules
+
+|`image`
+|String
+|Yes
+|None
+|The image name in lowercase, without a tag or digest (validate).
+A name without a registry belongs to `docker.io`.
+If a name on `docker.io` has no namespace, sandcast prints a warning and continues (validate).
+
+|`tag`
+|String
+|No
+|`latest`
+|Up to 128 letters, digits, `_`, `.`, and `-`, not starting with `.` or `-` (validate).
+Put a tag such as `"1.10"` in quotes, because YAML otherwise reads the number `1.1`.
+
+|`push`
+|Boolean
+|No
+|`false`
+|With `true`, every `sandcast build` pushes the image, also with `--verify`, and the push happens before the checks.
+The options `--push` and `--push=false` win over this field.
+
+|`allowed_domains_file`
+|String
+|No
+|`allowed-domains.txt`
+|Only for `container` (validate).
+The name of the file in `.sandcast/build/container/` to which the build writes the hosts from the network profiles.
+A file name without a directory and without a dot at the start (validate).
+Names that sandcast uses there itself, such as `plan.yaml`, are refused in any capitalization (validate).
+|===
+
+[#added-components]
+== What sandcast adds
+
+sandcast adds these components if they are not in the list `components`, and `sandcast plan` prints a notice for each:
+
+* `claude-code`, for the harness `claude-code`.
+* `git`, if a harness has `plugins`, because Claude Code clones the marketplaces.
+* `zsh` or `bash`, whichever `shell.program` names.
+* The components in `shell.components`, because the shell configuration uses them.
+* `iproute2` and `nftables`, for the target `openshell`, because OpenShell sandbox images need them.
+* `curl` and `ca-certificates`, if at least one component comes from mise, because the installation of mise needs them.
+
+To set `version` or `optional` for one of them, add an entry with its key under `components`.
+
+[#loading-rules]
+== How sandcast reads the file
+
+Version first:: If `schema_version` is higher than this release supports, sandcast asks you to update it before it looks at the other fields.
+Unknown fields:: A field that sandcast does not know is an error at every level, and so is a field that occurs twice.
+The message contains the line number.
+Credentials:: Commands that load the manifest, such as `lock`, `plan`, and `build`, refuse it with exit code 2 if they recognize a credential in it.
+The message names the place and not the value.
+Not every credential is recognized, see xref:developer/claude-code.adoc[Claude Code and secrets].
+Paths:: In `dotfiles`, `plugins`, and `skills`, `~/` is the home directory on the machine that runs sandcast.
+Other relative paths start at the project directory, which contains `.sandcast/`.
+
+=== Commands that rewrite the file
+
+These commands write the whole file again:
+
+* `sandcast init --force`, which replaces it with a new manifest without components
+* `sandcast manifest set-shell`
+* `sandcast promote`, if the entry of the component has `bins`
+
+All YAML comments are then lost, and so are optional fields with the value `false` or an empty value.
+Commit the manifest before you run one of them.
+
+xref:reference/commands.adoc[Commands] describes these commands.
