@@ -20,9 +20,10 @@
 // sandcast:internal/profile/adapt.go:99-118,204-224
 // sandcast:internal/pipeline/profiles.go:114-131,256-262
 // sandcast:internal/pipeline/build.go:37-64,116-156
-// sandcast:internal/verify/verify.go:120-149
-// sandcast:internal/manifest/manifest.go:33-34
+// sandcast:internal/verify/verify.go:120-149,205-238,301-306
+// sandcast:internal/manifest/manifest.go:33-34,119-144
 // sandcast:internal/harness/claudecode/scaffold.go:26-37,69-116,194-207
+// sandcast:components/bash.yaml:1-13
 // sandcast:components/go.yaml:13-24
 // sandcast:components/rust.yaml:13-25
 // sandcast:policy/default-v0.1.13.yaml:17-34
@@ -228,8 +229,15 @@ Without this field, it uses zsh if the component `zsh` is in the image, otherwis
 |===
 
 OpenShell uses neither the login shell nor the start command.
-It starts bash if the image has it, otherwise `/bin/sh`.
-Startup files in `/etc` then switch from bash to the configured shell:
+It starts bash, and two startup files then switch to the configured shell:
+
+* `/etc/profile.d/zz-sandcast-shell.sh` for a login shell
+* a block at the start of `/etc/bash.bashrc` (Debian and Ubuntu) or `/etc/bash/bashrc` (Alpine) for any other interactive bash
+
+If the image has no bash, OpenShell starts `/bin/sh`, and nothing switches to zsh.
+To use zsh with such a base image, add the component `bash` too.
+
+In an image with bash, you get the following:
 
 [cols="1,1"]
 |===
@@ -310,13 +318,23 @@ The script puts `/opt/mise/shims` first, adds missing directories from the base 
 |Variables of components, Claude Code, and the shell configuration; in the example `GOPATH`, `GOTOOLCHAIN`, `CLAUDE_CONFIG_DIR`, and `ZDOTDIR`
 |Restored by the script.
 
+|Path lists of the base image that sandcast shortened, see <<cleared-variables>>
+|The shortened value, restored by the script.
+
 |Other variables of the base image; in the example `DEBIAN_FRONTEND`, `PYTHONDONTWRITEBYTECODE`, and `PYTHONUNBUFFERED`
 |Missing.
 
 |Variables that a fragment sets with `ENV`
-|Missing, except for `PATH`.
+|Missing, except for `PATH`, which normally arrives.
 After `sandcast promote` and a new build, the script restores them.
 |===
+
+Do not rely on a directory that a fragment adds with `ENV PATH=...`.
+A system profile that resets the `PATH` drops it, and the script does not add it again.
+`sandcast verify` tests with a minimal `PATH` and reports the tool with `does not resolve through the session PATH`.
+Create a link to the tool in `/usr/local/bin` instead, see xref:developer/fix-builds.adoc[Fix a failed build].
+
+More rules apply to the variables:
 
 * To set a missing variable, use `--env` when you create the sandbox.
 For a variable that the script restores, the value from the script replaces yours.
@@ -380,6 +398,7 @@ network_policies: {}
 `read_only`, `read_write`:: The default paths of OpenShell, and the directories below `/opt` that your components use.
 Other paths are not accessible, except for those that OpenShell adds itself.
 `compatibility`:: With `best_effort`, the sandbox also starts if OpenShell cannot apply the rules for files, and then runs without them.
+A kernel without Landlock ABI v3 prevents the start in any case.
 `run_as_user`, `run_as_group`:: `sandbox`, or a numeric ID if the user or group has another name.
 If the group ID is 0, sandcast writes the user ID instead, because OpenShell rejects 0.
 
@@ -434,9 +453,9 @@ They differ in these points:
 |===
 |Subject |`openshell` |`container`
 
-|Base image that runs as root
+|Base image that runs as root, or as a numeric ID without a name
 |sandcast creates the user `sandbox`
-|The image runs as root
+|The image keeps the user
 
 |Working directory
 |`/sandbox`, or the path from the base image registry
@@ -476,8 +495,10 @@ They differ in these points:
 
 |List of the hosts in the profiles
 |None
-|`.sandcast/build/container/allowed-domains.txt`, outside the image
+|`.sandcast/build/container/allowed-domains.txt`, outside the image.
+`allowed_domains_file` in the manifest changes the file name.
 |===
 
-In a container image, a `.bashrc` from the base image can reset the `PATH`, so that bash does not find the installed tools.
+In a container image, the base image can bring a `.bashrc` that resets the `PATH`.
+An interactive bash that is not a login shell reads this file and then does not find the tools that mise installed.
 The plan then prints a `home-rc-path` notice, see xref:developer/without-agent.adoc[Build without an agent], which also explains the list of hosts.
