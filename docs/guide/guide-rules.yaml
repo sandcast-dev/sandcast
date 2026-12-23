@@ -360,3 +360,19 @@ rules:
       - pattern: '">=3\.12"'
         message: "ranges do not work for tools from mise"
     require_order: ['^== Complete example', '^== Top level', '^== .*components', '^== .*targets']
+  # Image contents: where things are in the built image, and how the two targets differ.
+  - glob: content/modules/ROOT/pages/reference/image.adoc
+    require:
+      - pattern: '^\|`/etc/openshell/policy\.yaml`'
+        message: "list the policy file in the table of directories"
+      - pattern: '^\|`/opt/mise`'
+        message: "list the directory of the mise tools"
+      - pattern: '^\|`io\.sandcast\.profiles-index`'
+        message: "list the label with the profile ids"
+      - pattern: '^openshell sandbox create .*--env SANDCAST_NO_SHELL_SWITCH='
+        message: "show how to set the variable that keeps bash"
+      - pattern: '`\.sandcast/build/container/allowed-domains\.txt`'
+        message: "name the domain list of the container target"
+      - pattern: '^\|`70-harness`'
+        message: "list the layers with their section names"
+    require_order: ['^== Final user', '^== Directories', '^== Layers', '^== Shells', '^== Session environment', '^== Cleared variables', '^== Policy', '^== Labels', '^== .*targets']
