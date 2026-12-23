@@ -262,7 +262,7 @@ rules:
         message: "have an entry for a lockfile that does not cover the platform"
       - pattern: '^=== .*another sandcast build is running'
         message: "have an entry for a second build"
-      - pattern: '^=== .*overmount home'
+      - pattern: '^\|.*overmount home'
         message: "have an entry for a path below /sandbox"
     forbid:
       - pattern: '(ghp_|sk-ant-|github_pat_)[A-Za-z0-9]'
