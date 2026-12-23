@@ -1,5 +1,1050 @@
 = Commands
-:guide-no-sources:
 
-// STUB
-This page will list every command with its flags, defaults, exit codes and JSON output.
+// Sources:
+// sandcast:internal/cli/root.go:72-77,85-108,134-149,151-201,203-223,225-260
+// sandcast:internal/cli/exit.go:11-80
+// sandcast:internal/cli/output.go:11-20
+// sandcast:internal/cli/env.go:28-68
+// sandcast:internal/fsutil/layout.go:76-95,137-164,203-226
+// sandcast:internal/engine/detect.go:36-65
+// sandcast:internal/build/build.go:108-114,335-345
+// sandcast:internal/cli/init.go:18-121
+// sandcast:internal/profile/adapt.go:226-245
+// sandcast:internal/manifest/manifest.go:479-495,624-646
+// sandcast:internal/cli/manifest.go:26-161
+// sandcast:internal/cli/baseimages.go:9-59
+// sandcast:internal/pipeline/pipeline.go:66-110
+// sandcast:internal/cli/components.go:15-178
+// sandcast:internal/component/remote.go:50-62,89-202
+// sandcast:internal/version/version.go:9-46
+// sandcast:CHANGELOG.md:44
+// sandcast:internal/cli/capture.go:15-104
+// sandcast:internal/capture/match.go:29-33,55-72,90-93,139-190
+// sandcast:internal/cli/lock.go:14-108
+// sandcast:internal/mise/lockcmd.go:73-78,98-111,134-151,282-298
+// sandcast:internal/cli/probe.go:16-107
+// sandcast:internal/pipeline/probe.go:35-162
+// sandcast:internal/probe/probe.go:208-225
+// sandcast:internal/cli/plan.go:13-122
+// sandcast:internal/pipeline/pipeline.go:156-228,250-285,321-329,359-398,609-636
+// sandcast:internal/plan/types.go:31-60
+// sandcast:internal/plan/plan.go:203-215,506-514
+// sandcast:internal/plan/encode.go:342-374
+// sandcast:internal/plan/references.go:37-49
+// sandcast:internal/component/conflicts.go:5-14
+// sandcast:internal/cli/build.go:22-264
+// sandcast:internal/pipeline/build.go:37-114
+// sandcast:internal/build/build.go:115-307
+// sandcast:internal/cli/verify.go:20-102
+// sandcast:internal/verify/verify.go:27-40
+// sandcast:internal/cli/profiles.go:45-279
+// sandcast:internal/pipeline/profiles.go:114-168,230-362
+// sandcast:internal/profile/index.go:22-31
+// sandcast:internal/gateway/openshell.go:26-31,103-165
+// openshell:crates/openshell-cli/src/main.rs:98-120,497-526
+// sandcast:internal/cli/harness.go:13-126
+// sandcast:internal/harness/adapter.go:84-92
+// sandcast:internal/harness/claudecode/component.go:29-39
+// sandcast:internal/harness/claudecode/discover.go:101-125
+// sandcast:internal/cli/skills.go:12-100
+// sandcast:internal/skills/install.go:23-68
+// sandcast:internal/skills/check.go:20-94
+// sandcast:internal/harness/claudecode/skills.go:18-35
+// sandcast:internal/cli/fragments.go:23-249
+// sandcast:internal/build/fragments.go:27-49,112-195
+// sandcast:internal/build/promote.go:38-126
+// sandcast:internal/build/learnings.go:35-104
+// sandcast:internal/cli/version.go:10-55
+
+This page lists every command of sandcast with its flags, files, exit codes, and JSON keys.
+`sandcast <command> --help` prints the flags too, and `-h` is the short form of `--help`.
+
+[cols="1,3"]
+|===
+|Group |Commands
+
+|<<project>>
+|<<sandcast-init,`init`>>, <<sandcast-manifest-validate,`manifest validate`>>, <<sandcast-manifest-set-shell,`manifest set-shell`>>
+
+|<<base-images-and-components>>
+|<<sandcast-base-images-list,`base-images list`>>, <<sandcast-components-list,`components list`>>, <<sandcast-components-show,`components show`>>, <<sandcast-components-match,`components match`>>, <<sandcast-components-refresh,`components refresh`>>
+
+|<<lockfile>>
+|<<sandcast-lock,`lock`>>
+
+|<<image>>
+|<<sandcast-probe,`probe`>>, <<sandcast-plan,`plan`>>, <<sandcast-build,`build`>>, <<sandcast-verify,`verify`>>
+
+|<<profiles>>
+|<<sandcast-profiles-lint,`profiles lint`>>, <<sandcast-profiles-export,`profiles export`>>, <<sandcast-profiles-import,`profiles import`>>
+
+|<<harness-and-skills>>
+|<<sandcast-harness-list,`harness list`>>, <<sandcast-harness-discover,`harness discover`>>, <<sandcast-skills-install,`skills install`>>, <<sandcast-skills-check,`skills check`>>
+
+|<<fragments-and-learnings>>
+|<<sandcast-fragments-list,`fragments list`>>, <<sandcast-fragments-write,`fragments write`>>, <<sandcast-promote,`promote`>>, <<sandcast-learnings-add,`learnings add`>>
+
+|<<version-and-completion>>
+|<<sandcast-version,`version`>>, <<sandcast-completion,`completion`>>
+|===
+
+== Global flags
+
+Every command accepts these flags.
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--project <dir>`
+|The nearest directory with `.sandcast/`, from the current one upward, else the current directory
+|The project directory, used exactly as given.
+Without the flag, `init` uses the current directory and does not search upward.
+
+|`--engine <name>`
+|`engine` in the manifest, else podman, else docker with a notice
+|`podman` or `docker`.
+Commands that use no container engine ignore it.
+
+|`--json`
+|`false`
+|Print JSON to stdout, see <<json-output>>.
+
+|`--verbose`
+|`false`
+|Print the engine command lines to stderr, and for `build` also the output of the engine.
+|===
+
+[#exit-codes]
+== Exit codes
+
+[cols="1,6"]
+|===
+|Code |Meaning
+
+|`0`
+|Success.
+
+|`1`
+|The operation failed, for example a build, a check, a push, or a call to the gateway.
+Commands that write to a build directory also end with 1 while another sandcast command holds its lock.
+
+|`2`
+|The input is not valid: an unknown flag, a wrong number of arguments, a wrong value, a missing or invalid manifest, or a lockfile that does not cover the platform.
+
+|`3`
+|An external program is missing or has the wrong version: podman or docker for `probe`, `plan`, `build`, `verify`, and `profiles export`, mise for `lock`, and `openshell` for `profiles import`.
+`skills check` uses 3 for skills that do not match.
+
+|`130`
+|You interrupted the command with Ctrl-C, or it received SIGTERM.
+sandcast stops its child processes first; a second Ctrl-C ends it at once.
+|===
+
+The sections of the commands name exit codes only where they add to this table.
+
+== Output to stdout and stderr
+
+Results go to stdout.
+Progress, such as `probing ...`, and errors, which start with `sandcast:`, go to stderr.
+These lines are less obvious:
+
+[cols="2,3,3"]
+|===
+|Command |stdout |stderr
+
+|`manifest validate`, `profiles lint`
+|All diagnostics
+|
+
+|`lock`
+|The result, with the `failed:` lines
+|Notices
+
+|`components list`, `probe`
+|The tables
+|Notices
+
+|`plan`
+|The tables and the notices of the plan
+|Other notices, for example about emulation or a failed pull of the base image
+
+|`build`
+|The report, with the notices of the plan and about emulation
+|The same notices before the build starts, and the last 25 lines of the log if the image build fails without `--verbose`
+
+|`profiles import`
+|The result for each profile
+|The summary of the ids that exist already
+
+|`skills check`
+|The message that the skills match
+|The skills that do not match
+|===
+
+A terminal therefore shows these notices of `build` twice.
+
+[#json-output]
+== JSON output
+
+With `--json`, a command prints one JSON document to stdout instead of the text.
+Notices and progress still go to stderr.
+There are two exceptions:
+
+* `lock --json` prints the sentence `no mise tools in the manifest; nothing to lock` if there is nothing to lock.
+* A command that fails before it has a result prints no JSON, only the error on stderr.
+For example, `build --json` prints none if a component is unresolved.
+
+JSON can also come with an exit code other than 0, for example from `manifest validate`, `lock`, `build`, `verify`, or `plan` with a conflict.
+
+`init`, `manifest set-shell`, `fragments write`, `promote`, `learnings add`, and `completion` ignore `--json`.
+
+In the sections below, optional keys are missing if they have no value.
+
+== Notes for scripts
+
+* A mistyped subcommand, such as `sandcast manifest vaildate`, prints the help text and exits with 0.
+* A mistyped command, such as `sandcast bild`, exits with 1.
+* An unknown flag, such as `sandcast lock --bmp`, exits with 2.
+* `sandcast plan` exits with 0 if a component is unresolved, but `sandcast build` then exits with 2 unless the component is optional.
+Look at `unresolved` in the JSON output of `plan`.
+* `sandcast promote` waits for an answer unless you use `--yes`.
+
+xref:platform/ci.adoc[Build in CI] shows a complete workflow.
+
+[#project]
+== Project
+
+[#sandcast-init]
+=== `sandcast init`
+
+Creates `.sandcast/` with a manifest that has no components yet.
+
+----
+sandcast init [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--name <name>`
+|The directory name in kebab-case
+|The name in the manifest, in kebab-case.
+
+|`--base-image <image>`
+|The default of the registry for the target
+|The name of an entry from `base-images list`, or an image reference.
+
+|`--target <target>`
+|`openshell`
+|`openshell` or `container`.
+
+|`--image <name[:tag]>`
+|`localhost/<name>`
+|The image that the build creates.
+A digest is refused.
+
+|`--platform <platform>`
+|Not set, so the platform of your machine applies later
+|`linux/amd64` or `linux/arm64`, written to the manifest.
+
+|`--push`
+|`false`
+|Write `push: true` for the target, so that every build pushes the image.
+
+|`--force`
+|`false`
+|Replace an existing manifest completely, including its components and comments.
+|===
+
+Reads:: The base image registry.
+Writes:: `.sandcast/manifest.yaml`, and the line `build/` in `.sandcast/.gitignore`.
+Exit codes:: 2 if the manifest exists and `--force` is missing.
+JSON:: None.
+See also:: xref:developer/without-agent.adoc[Build without an agent], xref:reference/manifest.adoc[Manifest]
+
+[#sandcast-manifest-validate]
+=== `sandcast manifest validate`
+
+Checks the schema of the manifest, its references to components and profiles, and whether it contains credentials.
+
+----
+sandcast manifest validate
+----
+
+It has no arguments and no flags of its own.
+
+Reads:: The manifest, the component definitions, the stored fragments, and the profiles.
+Writes:: Nothing.
+Exit codes:: 2 if there is a diagnostic.
+Warnings do not change the exit code.
+JSON:: `valid`, `manifest`, `diagnostics`, `warnings`
+See also:: xref:reference/manifest.adoc[Manifest], xref:developer/fix-builds.adoc[Fix a failed build]
+
+[#sandcast-manifest-set-shell]
+=== `sandcast manifest set-shell`
+
+Stores a shell configuration in the manifest.
+
+----
+sandcast manifest set-shell [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--program <shell>`
+|`zsh`
+|`zsh` or `bash`.
+
+|`--file <file>`
+|Standard input
+|The file with the configuration.
+`-` also means standard input.
+|===
+
+Reads:: The manifest, and the configuration from the file or from standard input.
+Writes:: `shell.program` and `shell.rc` in the manifest; `shell.components` stays as it is.
+The command writes the whole file again, and YAML comments are lost.
+Exit codes:: 2 if the configuration contains a value that looks like a credential.
+JSON:: None.
+See also:: xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles]
+
+[#base-images-and-components]
+== Base images and components
+
+[#sandcast-base-images-list]
+=== `sandcast base-images list`
+
+Lists the base images that you can use by name.
+
+----
+sandcast base-images list [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--target <target>`
+|Both targets
+|Show only `openshell` or `container`.
+|===
+
+Reads:: The registry in sandcast and `~/.config/sandcast/base-images.yaml`.
+Writes:: Nothing.
+Exit codes:: 0 with an empty list for an unknown target, because the value is not checked.
+JSON:: Array of objects with `target`, `name`, `ref`, `default`; optional `notes`
+See also:: xref:platform/base-images.adoc[Provide a base image]
+
+[#sandcast-components-list]
+=== `sandcast components list`
+
+Lists the components that a manifest can use, each with the tier that its definition comes from.
+
+----
+sandcast components list [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--tier <tier>`
+|All tiers
+|Show only components whose effective definition comes from `shipped`, `registry`, or `project`.
+|===
+
+Reads:: The definitions in sandcast, in the user cache, and in `.sandcast/components/` and `.sandcast/recipes/`.
+Writes:: Nothing.
+JSON:: Array of objects with `key`, `name`, `tier`, `installer`, `source_file`, `profiles`; optional `match`
+See also:: xref:reference/components.adoc[Components, fragments and recipes]
+
+[#sandcast-components-show]
+=== `sandcast components show`
+
+Prints the effective definition of one component as YAML.
+
+----
+sandcast components show <key>
+----
+
+[cols="2,2,4"]
+|===
+|Argument |Default |Meaning
+
+|`<key>`
+|Required
+|The key of the component, for example `go`.
+|===
+
+Reads:: The same definitions as <<sandcast-components-list,`components list`>>.
+Writes:: Nothing.
+Exit codes:: 2 if no tier defines the component.
+JSON:: The keys of the definition, plus `tier` and `source_file`
+See also:: xref:developer/unknown-tools.adoc[Add a tool sandcast does not know], xref:reference/components.adoc[Components, fragments and recipes]
+
+[#sandcast-components-match]
+=== `sandcast components match`
+
+Proposes components for a project, with the evidence for each one.
+
+----
+sandcast components match [<dir>] [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Argument or flag |Default |Meaning
+
+|`<dir>`
+|The value of `--project`, else the current directory
+|The directory to search.
+Components of your own still come from the project, not from this directory.
+
+|`--host`
+|`true`
+|Look for tools on the `PATH` and for dotfiles in the home directory.
+
+|`--no-host`
+|`false`
+|Look at the project only.
+
+|`--harness <name>`
+|None
+|Also propose the component of this agent, for example `claude-code`.
+Repeat the flag or separate the names with commas.
+|===
+
+Reads:: The project files, the component definitions, and, without `--no-host`, the tools and dotfiles of your machine.
+Writes:: Nothing.
+Exit codes:: 2 if `<dir>` is not a directory or the harness is unknown.
+JSON:: `project`, `proposals`, `available`, `notes`; optional `dotfiles`, `dotfile_notices`
+See also:: xref:developer/capture.adoc[Capture your first project], xref:developer/without-agent.adoc[Build without an agent]
+
+[#sandcast-components-refresh]
+=== `sandcast components refresh`
+
+Downloads component definitions from a remote registry into the user cache.
+
+[IMPORTANT]
+====
+No registry is published yet, so the command fails with its default settings.
+====
+
+----
+sandcast components refresh [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--ref <tag>`
+|`v0.1.0`
+|The release tag of the registry.
+|===
+
+Reads:: The registry over the network.
+`SANDCAST_COMPONENT_REGISTRY_URL` replaces its address.
+Writes:: The definitions and the active tag in the user cache.
+If a download fails, the cache stays as it is.
+Exit codes:: 1 if a file is rejected, for example because of its checksum; the other files are installed.
+JSON:: `tag`, `dir`, `accepted`, `rejected`, `kept`, `installed`; optional `reasons`
+See also:: xref:reference/components.adoc[Components, fragments and recipes], xref:reference/files.adoc[Files, cache and variables]
+
+[#lockfile]
+== Lockfile
+
+[#sandcast-lock]
+=== `sandcast lock`
+
+Resolves the versions of the tools that mise installs, for all targets of the manifest.
+
+----
+sandcast lock [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--platform <platform>`
+|`platform` in the manifest, else the platform of your machine
+|`linux/amd64` or `linux/arm64`.
+Repeat the flag or separate the values with commas.
+
+|`--bump`
+|`false`
+|Replace the locked versions of tools without an exact version, such as `latest` or `1.25`, with the newest matching ones.
+|===
+
+Reads:: The manifest, the component definitions, and the existing lockfile.
+It runs the mise of your machine.
+Writes:: `.sandcast/mise.lock`, if something changed.
+A tool that fails keeps its old entry.
+Exit codes:: 1 if a tool could not be locked; the others are still written.
+JSON:: `lockfile`, `platforms`, `locked`, `failed`, `changed`; the platforms have the names of mise, `linux-x64` and `linux-arm64`
+See also:: xref:developer/update-tools.adoc[Update tools and rebuild], xref:platform/other-architectures.adoc[Build for another architecture]
+
+[#image]
+== Probe, plan, build, and verify
+
+[#sandcast-probe]
+=== `sandcast probe`
+
+Inspects a base image and prints what it contains.
+
+----
+sandcast probe [<ref>] [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Argument or flag |Default |Meaning
+
+|`<ref>`
+|The base image of the manifest
+|An image reference.
+A name from `base-images list` does not work here.
+
+|`--platform <platform>`
+|`platform` in the manifest, else the platform of your machine
+|`linux/amd64` or `linux/arm64`.
+
+|`--target <target>`
+|`openshell` if the manifest has it, else `container`
+|The target whose components are checked.
+
+|`--no-cache`
+|`false`
+|Discard the stored results for this image and inspect it again.
+|===
+
+The output has a second table, with the components of the manifest, whenever there is a manifest, even if you name another image.
+This table shows the base image as it is: a component that `plan` marks as `shadow` can be `skip` here.
+
+Reads:: The manifest, which is optional with `<ref>`, the component definitions, and the image, which it pulls.
+Writes:: The probe cache in the user cache.
+JSON:: `reference`, `facts`, `delta`, `container_started`, `probed`
+See also:: xref:platform/base-images.adoc[Provide a base image], xref:reference/files.adoc[Files, cache and variables]
+
+[#sandcast-plan]
+=== `sandcast plan`
+
+Decides what the build installs, and writes the result without building an image.
+
+----
+sandcast plan [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--target <target>`
+|`openshell` if the manifest has it, else `container`
+|`openshell` or `container`.
+
+|`--platform <platform>`
+|`platform` in the manifest, else the platform of your machine
+|`linux/amd64` or `linux/arm64`.
+
+|`--no-cache`
+|`false`
+|Discard the stored probe results for the base image and inspect it again.
+
+|`--out <dir>`
+|`.sandcast/build/<target>`
+|Write the plan to this directory.
+`build` does not read it from there.
+|===
+
+Reads:: The manifest, the lockfile, the component definitions, fragments, and profiles, other files that the manifest names, such as dotfiles, and the base image, which it pulls.
+Writes:: `plan.yaml`, `mise/`, and for the target `openshell` also `policy.yaml`, in the output directory; the probe cache; the line `build/` in `.sandcast/.gitignore`.
+Exit codes:: 0 if a component is unresolved; 2 if two components provide the same binary or the lockfile does not cover the platform, and then no plan is written.
+JSON:: The keys of `plan.yaml`, among them `components`, `profiles`, `unresolved`, `conflicts`, `notices`
+See also:: xref:how-it-works.adoc[How sandcast works], xref:developer/without-agent.adoc[Build without an agent]
+
+[#sandcast-build]
+=== `sandcast build`
+
+Builds the image and writes the matching provider profiles.
+
+----
+sandcast build [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--target <target>`
+|`openshell` if the manifest has it, else `container`
+|`openshell` or `container`.
+
+|`--platform <platform>`
+|`platform` in the manifest, else the platform of your machine
+|`linux/amd64` or `linux/arm64`.
+
+|`--verify`
+|`false`
+|Run the checks of <<sandcast-verify,`verify`>> after the build.
+
+|`--push`
+|`push` of the target in the manifest
+|Push the image.
+`--push=false` prevents a push that the manifest asks for.
+
+|`--no-cache-layers`
+|`false`
+|Build without the layer cache of the engine.
+
+|`--keep-stage`
+|`false`
+|Keep the image of the first pass as `<image>:sandcast-stage`.
+|===
+
+[WARNING]
+====
+The push happens before the checks of `--verify`.
+If a check fails, the image is already in the registry.
+Use `--verify --push=false`, and push with podman afterwards.
+====
+
+* The command always makes a new plan, so you do not need to run `plan` first, and changes that you make to `plan.yaml` are lost.
+* For the target `openshell`, the report contains a line `sandbox create: openshell sandbox create --from <image>`.
+This command attaches no provider, see xref:developer/run-sandbox.adoc[Start a sandbox].
+
+Reads:: The same as <<sandcast-plan,`plan`>>.
+If the `openshell` CLI is installed, a build for `openshell` can also ask it for the active gateway, to warn about an image name that starts with `localhost/`.
+Writes:: The image, and in `.sandcast/build/<target>/`, among others, the files of the plan, `Containerfile`, `Containerfile.final`, `build.log`, and `profiles/`; with `--verify` also `verify.yaml`, and for the target `container` the list of allowed domains.
+Exit codes:: 1 if the build, the push, or a check fails; 2 if a component is unresolved and not optional, or for the same reasons as `plan`.
+JSON:: `image`, `pushed`, `containerfile`, `build_log`, `flagged`, `resolutions`, `notices`; optional `image_ref`, `sandbox_create`, `digest`, `stage_image`, `profiles`, `allowed_domains`, `verify`, `error`
+See also:: xref:developer/fix-builds.adoc[Fix a failed build], xref:platform/ci.adoc[Build in CI], xref:reference/image.adoc[Image contents]
+
+[#sandcast-verify]
+=== `sandcast verify`
+
+Runs the checks of all planned components in the finished image.
+
+----
+sandcast verify [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--target <target>`
+|`openshell` if the manifest has it, else `container`
+|`openshell` or `container`.
+
+|`--image <image>`
+|The image and tag of the target
+|The image to check.
+|===
+
+Reads:: The manifest, `.sandcast/build/<target>/plan.yaml` from the last plan or build, and the image.
+Writes:: `.sandcast/build/<target>/verify.yaml`.
+Exit codes:: 1 if a check fails; 2 if there is no `plan.yaml`, for example in a fresh clone.
+JSON:: `image`, `results`, `passed`, `failed`
+See also:: xref:developer/without-agent.adoc[Build without an agent], xref:developer/fix-builds.adoc[Fix a failed build]
+
+[#profiles]
+== Provider profiles
+
+[#sandcast-profiles-lint]
+=== `sandcast profiles lint`
+
+Checks profiles against the rules of the OpenShell release that `sandcast version` names.
+
+----
+sandcast profiles lint [<file|dir>] [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Argument or flag |Default |Meaning
+
+|`<file\|dir>`
+|`.sandcast/build/<target>/profiles/`
+|A profile, or a directory with profiles.
+`index.yaml` and subdirectories are left out.
+
+|`--target <target>`
+|`openshell` if the manifest has it, else `container`
+|The target whose profiles are checked if you name no path.
+|===
+
+Reads:: The profiles, and without a path also the manifest.
+Writes:: Nothing.
+Exit codes:: 2 if there is a diagnostic or the path does not exist.
+JSON:: `files`, which is a number, and `diagnostics`
+See also:: xref:platform/profiles.adoc[Manage provider profiles]
+
+[#sandcast-profiles-export]
+=== `sandcast profiles export`
+
+Copies the profiles out of an existing image, without a build.
+
+----
+sandcast profiles export [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--target <target>`
+|`openshell` if the manifest has it, else `container`
+|`openshell` or `container`.
+
+|`--image <image>`
+|The image and tag of the target
+|The image to read.
+
+|`--suffix`
+|`false`
+|Add the image label to the ids, for example `go-proxy-greeter`.
+|===
+
+Reads:: The manifest and the image.
+Writes:: `.sandcast/build/<target>/profiles/`, which it replaces.
+Exit codes:: 1 if the image cannot be read or contains no profiles.
+JSON:: The keys of `index.yaml`: `schema_version`, `image`, `image_label`, `scope_hint`, `profiles`
+See also:: xref:platform/ci.adoc[Build in CI], xref:platform/profiles.adoc[Manage provider profiles]
+
+[#sandcast-profiles-import]
+=== `sandcast profiles import`
+
+Imports the profiles of the last build or export into an OpenShell gateway.
+
+----
+sandcast profiles import [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--target <target>`
+|`openshell` if the manifest has it, else `container`
+|`openshell` or `container`.
+
+|`--scope <scope>`
+|`workspace`
+|`workspace`, or `platform` for the whole gateway.
+`platform` also turns on `--suffix`.
+
+|`--workspace <name>`
+|`OPENSHELL_WORKSPACE`, else `default`
+|The workspace for the scope `workspace`.
+With `--scope platform`, it has no effect.
+
+|`--gateway <name>`
+|The gateway that the `openshell` CLI selects
+|The name of the gateway.
+`OPENSHELL_GATEWAY_ENDPOINT` wins over this flag.
+
+|`--suffix`
+|`false`
+|Add the image label to the ids.
+
+|`--update`
+|`false`
+|Replace profiles whose id exists already.
+
+|`--dry-run`
+|`false`
+|Show the result without a change to the gateway, which must still be reachable.
+|===
+
+Reads:: The manifest, `.sandcast/build/<target>/profiles/`, and the profiles on the gateway.
+It runs the `openshell` CLI.
+Writes:: The profiles on the gateway.
+If all profiles were imported, it also records their ids and the scope in the local `index.yaml`.
+With `--dry-run`, nothing.
+Exit codes:: 1 if an id exists already and `--update` is missing, also with `--dry-run`.
+Without `--dry-run`, the profiles without a conflict are imported anyway.
+2 if there are no profiles from a build or export.
+3 if `openshell` is missing or is not a 0.1 release.
+JSON:: `scope`, `imported`, `updated`, `conflicts`, `dry_run`, `mapping`, `warnings`; optional `index`, `error`
+See also:: xref:platform/profiles.adoc[Manage provider profiles], xref:platform/gateway.adoc[Prepare the gateway and deliver images]
+
+[#harness-and-skills]
+== Harness and skills
+
+A harness is a coding agent.
+sandcast supports one, Claude Code, with the name `claude-code`.
+
+[#sandcast-harness-list]
+=== `sandcast harness list`
+
+Shows the supported harnesses and whether each one is on your `PATH`.
+
+----
+sandcast harness list
+----
+
+It has no arguments and no flags of its own.
+
+Reads:: The `PATH`.
+Writes:: Nothing.
+JSON:: Array of objects with `name`, `component`, `installed`; optional `path`
+See also:: xref:developer/claude-code.adoc[Claude Code and secrets]
+
+[#sandcast-harness-discover]
+=== `sandcast harness discover`
+
+Lists the MCP servers, plugins, and skills that a harness uses on your machine.
+
+----
+sandcast harness discover <name>
+----
+
+[cols="2,2,4"]
+|===
+|Argument |Default |Meaning
+
+|`<name>`
+|Required
+|The harness, `claude-code`.
+|===
+
+Reads:: The Claude Code configuration in the home directory and in the project.
+Writes:: Nothing.
+It replaces credentials that it recognizes with placeholders in the output.
+Exit codes:: 2 for an unknown harness.
+JSON:: `harness`, `mcp_servers`, `plugins`, `skills`, `redacted`, `notes`
+See also:: xref:developer/claude-code.adoc[Claude Code and secrets]
+
+[#sandcast-skills-install]
+=== `sandcast skills install`
+
+Installs the skills `/sandcast-capture` and `/sandcast-build`.
+
+----
+sandcast skills install [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--harness <name>`
+|`claude-code`
+|The harness that gets the skills.
+
+|`--scope <scope>`
+|`user`
+|`user` for all projects, or `project` for this one.
+
+|`--force`
+|`false`
+|Replace installed skills that have the same or a newer version.
+|===
+
+Reads:: The versions of the installed skills.
+Writes:: `~/.claude/skills/`, or `.claude/skills/` in the project with `--scope project`.
+JSON:: Array of objects with `skill`, `path`, `action`, `version`; optional `reason`
+See also:: xref:developer/install.adoc[Install sandcast]
+
+[#sandcast-skills-check]
+=== `sandcast skills check`
+
+Compares the installed skills with the version in sandcast.
+
+----
+sandcast skills check [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--harness <name>`
+|`claude-code`
+|The harness whose skills are checked.
+|===
+
+Reads:: The skills in the project first, then those in the home directory.
+Writes:: Nothing.
+Exit codes:: 3 if a skill is missing, older, or newer.
+JSON:: `harness`, `ok`, `results`
+See also:: xref:developer/install.adoc[Install sandcast]
+
+[#fragments-and-learnings]
+== Fragments and learnings
+
+[#sandcast-fragments-list]
+=== `sandcast fragments list`
+
+Lists the stored fragments with their status, `active` or `superseded`.
+
+----
+sandcast fragments list
+----
+
+It has no arguments and no flags of its own.
+
+Reads:: `.sandcast/fragments/`.
+Writes:: Nothing.
+JSON:: Array of objects with `key`, `path`, `written`, `status`
+See also:: xref:developer/unknown-tools.adoc[Add a tool sandcast does not know]
+
+[#sandcast-fragments-write]
+=== `sandcast fragments write`
+
+Checks a fragment and stores it for a component.
+
+----
+sandcast fragments write <key> [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Argument or flag |Default |Meaning
+
+|`<key>`
+|Required
+|The key of the component in the manifest.
+
+|`--file <file>`
+|Standard input
+|The file with the fragment.
+`-` also means standard input.
+|===
+
+Reads:: The fragment from the file or from standard input.
+Writes:: `.sandcast/fragments/<key>.containerfile`, which replaces an earlier version.
+Exit codes:: 2 if the fragment breaks a rule or contains a value that looks like a credential; 1 if the file cannot be read.
+JSON:: None.
+See also:: xref:developer/unknown-tools.adoc[Add a tool sandcast does not know], xref:reference/components.adoc[Components, fragments and recipes]
+
+[#sandcast-promote]
+=== `sandcast promote`
+
+Turns a stored fragment into a recipe of the project.
+
+----
+sandcast promote <key> [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Argument or flag |Default |Meaning
+
+|`<key>`
+|Required
+|The key of the fragment.
+
+|`--name <name>`
+|The key
+|The display name of the recipe.
+
+|`--bins <list>`
+|`bins` of an existing definition, else `bins` in the manifest, else the key
+|The binaries that the recipe installs.
+Repeat the flag or separate the names with commas.
+
+|`--yes`
+|`false`
+|Do not show the recipe and do not ask.
+|===
+
+Reads:: The fragment, the component definitions, the manifest, and the last `plan.yaml`.
+Writes:: `.sandcast/recipes/<key>.yaml`, and the status `superseded` in the fragment.
+If the manifest entry has `bins`, the command removes them and writes the whole manifest again, and YAML comments are lost.
+Exit codes:: 1 if you do not answer `y` or `yes`; 2 if there is no such fragment or it cannot become a recipe.
+JSON:: None.
+See also:: xref:developer/unknown-tools.adoc[Add a tool sandcast does not know]
+
+[#sandcast-learnings-add]
+=== `sandcast learnings add`
+
+Records a failed build and the change that you made for it; the build skill uses this command.
+
+----
+sandcast learnings add --component <key> --failure <text> --change <text> [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--component <key>`
+|Required
+|The key of the component.
+
+|`--failure <text>`
+|Required
+|What failed.
+
+|`--change <text>`
+|Required
+|What changes for the next attempt.
+
+|`--attempt <number>`
+|`1`
+|The number of the attempt.
+
+|`--outcome <outcome>`
+|`unfixed`
+|`fixed` or `unfixed`.
+
+|`--date <date>`
+|Today, in UTC
+|The date as `YYYY-MM-DD`.
+|===
+
+Reads:: The existing entries.
+Writes:: A new entry in `.sandcast/learnings.yaml`.
+Exit codes:: 2 if a value is missing or not valid, or looks like a credential.
+JSON:: None.
+See also:: xref:developer/unknown-tools.adoc[Add a tool sandcast does not know]
+
+[#version-and-completion]
+== Version and completion
+
+[#sandcast-version]
+=== `sandcast version`
+
+Prints the version of sandcast and the versions that it is made for.
+
+----
+sandcast version
+----
+
+It has no arguments and no flags of its own.
+
+Reads:: Nothing.
+Writes:: Nothing.
+JSON:: `version`, `openshell`, `openshell_commit`, `mise`, `component_registry`, `skill_bundle`, `manifest_schema_version`, `plan_schema_version`
+See also:: xref:developer/install.adoc[Install sandcast], xref:reference/status.adoc[Status and known limits]
+
+[#sandcast-completion]
+=== `sandcast completion`
+
+Prints a script that completes sandcast commands in your shell.
+
+----
+sandcast completion bash|zsh|fish|powershell [flags]
+----
+
+[cols="2,2,4"]
+|===
+|Flag |Default |Meaning
+
+|`--no-descriptions`
+|`false`
+|Leave out the descriptions of the commands.
+|===
+
+`sandcast completion <shell> --help` shows how to load the script.
+
+Reads:: Nothing.
+Writes:: Nothing.
+JSON:: None.
