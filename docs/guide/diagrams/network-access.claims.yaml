@@ -28,8 +28,8 @@ claims:
   - id: provider
     kind: label
     elements: [provider]
-    text: The profile go-proxy lists proxy.golang.org on port 443 (one of three hosts) and the go executable. sandcast replaces the program paths with the paths inside the image, so the box shows only the end of the path.
-    sources: ["sandcast:profiles/overlay/go-proxy.yaml:28-42", "sandcast:internal/profile/adapt.go:99-105"]
+    text: The profile claude-code lists api.anthropic.com on port 443 (one of three hosts) and the claude executable. sandcast replaces the program paths with the paths inside the image, so the box shows only the end of the path.
+    sources: ["sandcast:profiles/upstream/v0.1.13/claude-code.yaml:25-55", "sandcast:internal/profile/adapt.go:99-105"]
   - id: provider-rule
     kind: connects
     elements: [a_adds, t_adds]
@@ -45,11 +45,11 @@ claims:
     elements: [f_sandbox, f_sandbox_t, go]
     text: The tools run in the sandbox, inside the boundary.
     sources: ["openshell:docs/about/architecture.mdx:30", "openshell:docs/about/architecture.mdx:46"]
-  - id: go-command
+  - id: agent-request
     kind: label
     elements: [go]
-    text: The go command downloads modules itself, from proxy.golang.org.
-    sources: ["sandcast:profiles/overlay/go-proxy.yaml:11", "sandcast:profiles/overlay/go-proxy.yaml:20"]
+    text: Claude Code sends its requests to the model API at api.anthropic.com.
+    sources: ["sandcast:profiles/upstream/v0.1.13/claude-code.yaml:25-42"]
   - id: request
     kind: connects
     elements: [a_request]
@@ -83,8 +83,8 @@ claims:
   - id: host
     kind: label
     elements: [host]
-    text: The public Go module proxy is proxy.golang.org on port 443.
-    sources: ["sandcast:profiles/overlay/go-proxy.yaml:30-34"]
+    text: The Anthropic API is api.anthropic.com on port 443.
+    sources: ["sandcast:profiles/upstream/v0.1.13/claude-code.yaml:39-43"]
   - id: denied-arrow
     kind: connects
     elements: [a_denied, t_else]

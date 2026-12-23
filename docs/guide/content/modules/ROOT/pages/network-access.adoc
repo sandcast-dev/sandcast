@@ -5,7 +5,7 @@
 // openshell:docs/how-it-works/gateways/overview.mdx:11-16
 // openshell:docs/how-it-works/sandboxes/overview.mdx:11
 // openshell:docs/how-it-works/workspaces.mdx:11-18,28-32,47-68
-// openshell:docs/how-it-works/providers/overview.mdx:26-32,115-125,134-149,204-206
+// openshell:docs/how-it-works/providers/overview.mdx:26-32,115-125,134-149,204-206,276-293
 // openshell:docs/how-it-works/providers/profiles.mdx:11,23-26,36,1216-1218,1344-1358
 // openshell:docs/how-it-works/policies/overview.mdx:11-14,35-42,52-88
 // openshell:docs/how-it-works/policies/manage-policies.mdx:33-67,99-103,332-337
@@ -23,7 +23,16 @@
 // openshell:crates/openshell-supervisor-network/data/sandbox-policy.rego:91-99,107-115,144-172,180-185
 // openshell:crates/openshell-tui/src/lib.rs:1393-1411
 // sandcast:profiles/overlay/go-proxy.yaml:11,20-25,28-42
-// sandcast:profiles/upstream/v0.1.13/claude-code.yaml:26-55
+// sandcast:profiles/upstream/v0.1.13/claude-code.yaml:17-55
+// sandcast:profiles/upstream/v0.1.13/copilot.yaml
+// sandcast:profiles/upstream/v0.1.13/openai.yaml
+// sandcast:profiles/upstream/v0.1.13/github.yaml:22-64
+// sandcast:profiles/upstream/v0.1.13/aws-s3.yaml
+// sandcast:profiles/upstream/v0.1.13/pypi.yaml
+// sandcast:profiles/upstream/v0.1.13/SOURCE.md:1-16
+// sandcast:profiles/overlay/gitlab.yaml
+// sandcast:profiles/overlay/npm.yaml:11-38
+// openshell:docs/how-it-works/providers/profiles.mdx:300-316
 // sandcast:internal/profile/adapt.go:99-105
 // sandcast:internal/build/resolve.go:115-144
 // sandcast:internal/build/sections.go:17,428-432
@@ -64,12 +73,12 @@ A profile and its providers are related like a class and its instances:
 | |Profile |Provider
 
 |Example
-|`go-proxy`
-|`greeter-go`, created with `--type go-proxy`
+|`claude-code`
+|`greeter-claude`, created with `--type claude-code`
 
 |Contains
-|Endpoints, binaries, and the names of the credentials
-|The values of the credentials, and the name of its profile
+|Endpoints such as `api.anthropic.com`, the binary `claude`, and the name of the credential, `ANTHROPIC_API_KEY`
+|The value of the key, and the name of its profile
 
 |Comes from
 |The build writes it, and `sandcast profiles import` copies it to the gateway
@@ -83,12 +92,11 @@ A profile and its providers are related like a class and its instances:
 You can create several providers from one profile, for example one for each API key.
 They stay connected to the profile: if you replace it, the access of all providers made from it changes.
 
-The profile `claude-code` says that Claude Code needs an Anthropic API key and can use it at `api.anthropic.com` and two other hosts.
-The key itself is stored in a provider made from this profile, and a second provider can store a different key.
-Programs in the sandbox see only a placeholder, and OpenShell inserts the key into requests to approved endpoints.
+Programs in the sandbox never see the key.
+They get a placeholder, and OpenShell inserts the key into requests to the endpoints of the profile.
 
-The profile `go-proxy` needs no credential, because downloads from the public Go module proxy are anonymous.
-A sandbox still needs a provider made from it, because only providers can be attached.
+Some profiles need no credential, such as `pypi` and `go-proxy` for public downloads.
+A sandbox still needs a provider made from them, because only providers can be attached.
 
 `sandcast profiles import` copies profiles to the gateway and creates no providers.
 Importing a new profile therefore normally grants nothing.
@@ -100,11 +108,66 @@ On a shared gateway with user roles, only administrators create providers, and o
 On a local gateway without such roles, you are an administrator yourself.
 xref:platform/profiles.adoc[Manage provider profiles] covers the import and the choice of the workspace, and xref:developer/run-sandbox.adoc[Start a sandbox] shows how to create and attach a provider.
 
+=== Profiles that already exist
+
+OpenShell and sandcast have ready-made profiles for common services, for example:
+
+[cols="2,4,3,2"]
+|===
+|Profile |Access |Credential |Comes from
+
+|`claude-code`
+|Claude Code to the Anthropic API
+|`ANTHROPIC_API_KEY`
+|OpenShell
+
+|`copilot`
+|GitHub Copilot to its API
+|`COPILOT_GITHUB_TOKEN`
+|OpenShell
+
+|`openai`
+|The OpenAI API
+|`OPENAI_API_KEY`
+|OpenShell
+
+|`github`
+|`git` and `gh` to GitHub, without `git push` and with read-only API access
+|`GITHUB_TOKEN`
+|OpenShell
+
+|`gitlab`
+|`git` and `glab` to `gitlab.com`, with the same limits
+|`GITLAB_TOKEN`
+|sandcast
+
+|`aws-s3`
+|Amazon S3
+|`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`
+|OpenShell
+
+|`pypi`
+|Python packages
+|None
+|OpenShell
+
+|`npm`
+|Node.js packages
+|None
+|sandcast
+|===
+
+The complete lists are the link:{openshell-tree}/providers[example profiles of OpenShell] and the link:{sandcast-tree}/profiles/overlay[additional profiles of sandcast].
+sandcast contains a copy of the OpenShell examples, so you do not have to download them.
+A gateway has none of them until somebody imports them.
+
+The OpenShell documentation explains https://docs.nvidia.com/openshell/latest/how-it-works/providers/profiles[profiles] with all their fields, and https://docs.nvidia.com/openshell/latest/how-it-works/providers/overview[providers].
+
 == The gateway puts the policy together
 
-The diagram shows where the rules of a sandbox come from and how OpenShell applies them to a request of the `go` command.
+The diagram shows where the rules of a sandbox come from and how OpenShell applies them to a request of Claude Code.
 
-image::network-access.svg["Policy file from the image and one rule from the attached go-proxy provider form the effective policy on the gateway, and the supervisor outside the sandbox uses it to allow or deny the request of the go command to proxy.golang.org",role=expand]
+image::network-access.svg["Policy file from the image and one rule from the attached provider with the profile claude-code form the effective policy on the gateway, and the supervisor outside the sandbox uses it to allow or deny the request of Claude Code to api.anthropic.com",role=expand]
 
 The policy of a sandbox normally has two sources.
 The first is a policy file that sandcast writes into the image as `/etc/openshell/policy.yaml`.
@@ -131,29 +194,29 @@ The gateway sends the effective policy to the _supervisor_, the part of OpenShel
 OpenShell creates it together with the sandbox but runs it outside, with Podman for example in a container of its own.
 The sandbox, where the untrusted agent runs, only reports which program wants to connect where, and the supervisor is its only way out.
 
-Suppose that you start `go` in a sandbox with a `go-proxy` provider, and `go` needs a module.
-The rule from this provider lists the `go` binary with its path in your image, and three hosts on port 443:
+Suppose that Claude Code runs in a sandbox with a `claude-code` provider and sends a request to its model.
+The rule from this provider lists the `claude` binary with its path in your image, and three hosts on port 443:
 
-* `proxy.golang.org` for module metadata and downloads
-* `sum.golang.org` for the checksum database
-* `storage.googleapis.com` for the module archives, to which the proxy redirects
+* `api.anthropic.com` for the model
+* `statsig.anthropic.com` and `sentry.io` for telemetry and error reports
 
 The supervisor looks for one rule that lists both the endpoint and the program.
-It finds the `go-proxy` rule, opens the connection to `proxy.golang.org`, and passes the traffic on.
+It finds the `claude-code` rule, replaces the placeholder in the request with your key, and passes the request on to `api.anthropic.com`.
 
 If you run `curl` in your shell with the same address, the supervisor denies the connection, because the rule lists the host but not `curl`.
 Two rules do not complement each other either.
-With a `claude-code` provider attached as well, `go` in your shell still cannot reach `api.anthropic.com`, because no single rule contains both.
+With a `go-proxy` provider attached as well, `go` in your shell still cannot reach `api.anthropic.com`, because no single rule contains both.
 
-A rule can also restrict the requests, for example to reading from an API.
+A rule can also restrict the requests.
+The `github` rule allows `git clone` but not `git push`, for example, and only reading from the GitHub API.
 The `go-proxy` rule has no such restriction, so it covers everything that its hosts serve.
-`storage.googleapis.com` serves every public Google Cloud Storage bucket, not only Go modules.
+One of them, `storage.googleapis.com`, serves every public Google Cloud Storage bucket and not only Go modules.
 
 == Programs pass their access on
 
 A rule also applies to all processes that a listed binary starts, directly or through other processes.
 If Claude Code opens a shell and runs `curl` there, this `curl` can reach the endpoints of Claude Code, although the profile does not list it.
-In the same way, a program that `go` starts can reach the three hosts of the Go module proxy.
+In the same way, a program that `go` starts can reach the hosts of the `go-proxy` profile.
 
 Access does not pass in the other direction: Claude Code can run `go` to download modules, but it cannot connect to `proxy.golang.org` itself.
 
