@@ -448,7 +448,7 @@ openshell sandbox list --workspace greeter --names
 // expect: not-contains "greeter"
 
 . If you do not need the providers for another sandbox, delete them too.
-This also removes your key from the gateway:
+This needs the Workspace Admin role and also removes your key from the gateway:
 +
 [source,bash]
 ----
