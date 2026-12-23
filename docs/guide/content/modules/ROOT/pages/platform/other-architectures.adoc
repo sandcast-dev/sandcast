@@ -1,5 +1,388 @@
 = Build for another architecture
-:guide-no-sources:
 
-// STUB
-This page will cover how the platform is chosen, emulation, Rosetta, and building on a remote podman host.
+// Sources:
+// sandcast:docs/guides/cross-arch.md:3-4,13-24,54-72
+// sandcast:internal/pipeline/pipeline.go:156-169,339-348,361-368,606-636
+// sandcast:internal/mise/platform.go:8-22,35-39
+// sandcast:internal/cli/root.go:69
+// sandcast:internal/cli/plan.go:44-60,72,87-90
+// sandcast:internal/cli/build.go:68,81-94,132-138
+// sandcast:internal/cli/verify.go:48-70,86-87
+// sandcast:internal/cli/lock.go:32-53,71,105
+// sandcast:internal/cli/init.go:89
+// sandcast:internal/manifest/manifest.go:42,254,318-319
+// sandcast:internal/component/types.go:45-48
+// sandcast:components/rust.yaml:30-32
+// sandcast:internal/plan/notices.go:25-29
+// sandcast:internal/probe/probe.go:94-96,207-250
+// sandcast:internal/engine/engine.go:59-75,106-110
+// sandcast:internal/engine/exec.go:35-48,101-113,291-312,357-414
+// sandcast:internal/build/build.go:102-106,202-208,237-246,289-305
+// sandcast:internal/pipeline/build.go:56-76,83-84
+// sandcast:base-images.yaml:13-16
+// sandcast:.github/workflows/ci.yml:42-43
+// url:https://github.com/sandcast-dev/sandcast/issues/9
+// url:https://docs.podman.io/en/latest/markdown/podman-build.1.html
+// url:https://docs.podman.io/en/latest/markdown/podman-pull.1.html
+// url:https://docs.podman.io/en/latest/markdown/podman.1.html
+// url:https://docs.podman.io/en/latest/markdown/podman-system-connection-add.1.html
+// url:https://docs.podman.io/en/latest/markdown/podman-machine-inspect.1.html
+// url:https://docs.podman.io/en/latest/markdown/podman-manifest-create.1.html
+// url:https://github.com/containers/podman/blob/v6.2.1/docs/tutorials/remote_client.md
+// url:https://github.com/containers/podman/blob/v6.2.1/pkg/machine/applehv/stubber.go
+// url:https://github.com/containers/podman/blob/main/RELEASE_NOTES.md
+// url:https://github.com/containers/container-libs/blob/main/common/docs/containers.conf.5.md
+// url:https://blog.podman.io/2025/08/podman-5-6-released-rosetta-status-update/
+// url:https://github.com/containers/podman-machine-os/blob/v5.6.0/podman-image/rosetta-activation.service
+// url:https://github.com/containers/podman-machine-os/blob/v5.8.0/podman-image/rosetta-activation.service
+// url:https://github.com/containers/podman-machine-os/blob/v6.0.0/podman-image/rosetta-activation.service
+
+A sandbox image must fit the processor of the machines that run the sandboxes.
+You need this page if their architecture differs from that of your own machine.
+A common case is an arm64 laptop and a gateway that starts its sandboxes on amd64 servers.
+If both are the same, `sandcast build` already creates the right image.
+
+[NOTE]
+====
+No image for another architecture was built for this guide, neither with emulation nor on a remote host.
+The steps were checked against the source code of sandcast and the documentation and source code of podman.
+Two things come from a real run on an arm64 Mac: the output of `sandcast lock`, and the effect of `sandcast plan --platform linux/amd64` on the base image.
+====
+
+== Choose where to build
+
+[cols="2,3,3"]
+|===
+|Way |When to take it |What to expect
+
+|<<emulation,Emulation on your own machine>>
+|For a first try, or for an occasional build without Rust.
+|Needs no second machine, but the build is slower and some tools fail.
+
+|<<remote-host,A remote podman host>>
+|If you can use a Linux machine with the right architecture over SSH.
+|The build runs natively, and you still work on your own machine.
+The image must go through a registry.
+
+|xref:platform/ci.adoc[A CI runner]
+|If a team needs the image regularly.
+|The build runs natively on a runner with the right architecture and uses only committed files.
+|===
+
+== Set the platform and lock the tools
+
+sandcast supports `linux/amd64` and `linux/arm64`, and it builds for one of them at a time.
+It uses the first of these values that is set:
+
+. The option `--platform`
+. The field `platform` in the manifest
+. The architecture of the machine on which `sandcast` runs
+
+The third value does not depend on podman.
+If an arm64 laptop uses a remote amd64 host and you set no platform, sandcast still builds for `linux/arm64`.
+
+. If the project always builds for the same platform, write it into `.sandcast/manifest.yaml`:
++
+[source,yaml]
+----
+platform: linux/amd64
+----
++
+Otherwise pass `--platform` to each `sandcast plan` and each `sandcast build`.
+The build makes its own plan and does not take over the option from an earlier one.
+The commands on this page contain the option, so they work in both cases.
+
+. Lock the tools for all platforms that you build for.
+This works on any machine with mise, because `sandcast lock` does not use podman:
++
+Check: the line names both platforms (`linux-x64` stands for `linux/amd64`), and no line starts with `failed:`.
++
+[source,bash]
+----
+sandcast lock --platform linux/arm64,linux/amd64
+----
+// expect: exit 0 and contains "linux-x64" and not-contains "failed:"
++
+----
+.sandcast/mise.lock written for [linux-arm64 linux-x64]: 4 tool(s) locked
+----
+
+If a tool has no entry for the platform, the plan and the build stop with `the lockfile does not cover linux-x64`.
+xref:developer/update-tools.adoc[Update tools and rebuild] explains how an entry gets lost and why you should always name all platforms.
+
+`sandcast verify` has no `--platform` option.
+It uses the platform of the last plan or build in the project.
+
+[#emulation]
+== Build with emulation
+
+With emulation, your processor runs programs that were compiled for another one.
+On a Mac, the podman machine contains QEMU for this purpose.
+On Linux, podman needs a package such as `qemu-user-static`, see the https://docs.podman.io/en/latest/markdown/podman-build.1.html[description of `--platform`] in the podman documentation.
+
+[WARNING]
+====
+A plan or build for another platform also changes the base image that other projects on your machine use under the same tag.
+<<base-image-tag>> shows how to get the image for your own platform back.
+====
+
+. Make a plan:
++
+Check: the `platform:` line shows `linux/amd64`, and the plan is written.
++
+[source,bash]
+----
+sandcast plan --platform linux/amd64
+----
+// expect: exit 0 and matches /platform:\s+linux\/amd64/ and contains "wrote .sandcast/build/openshell/plan.yaml"
++
+Look for a line that starts with `notice: emulation:`.
+If there is one, read <<emulation-notice>> before you build.
+
+. Build the image and verify it:
++
+Check: the last line reports `0 failed`.
++
+[source,bash]
+----
+sandcast build --platform linux/amd64 --verify --push=false
+----
+// expect: exit 0 and contains " 0 failed"
+
+[#emulation-notice]
+=== What the emulation notice means
+
+`sandcast plan` and `sandcast build` print this notice if the plan installs Rust and podman runs on another architecture:
+
+----
+notice: emulation: rust: building linux/amd64 on an arm64 engine host; rust is known to fail under QEMU user emulation, see docs/guides/cross-arch.md
+----
+
+The path at the end belongs to the sandcast repository and not to your project.
+The notice does not stop the build.
+
+The evidence for Rust is a report and a comment, and this guide did not repeat the test.
+In {sandcast-repo}/issues/9[sandcast#9], `rustc` crashed with a segmentation fault in a podman machine without Rosetta.
+A comment in the link:{sandcast-blob}/components/rust.yaml[definition of the `rust` component] says that rustup and the installer of the toolchain crash under QEMU.
+For a project with Rust, use a machine with the right architecture.
+
+No notice does not mean that the build runs natively.
+sandcast prints it only for components with `emulation_unsafe: true`, and among the components that it ships, only `rust` has this mark.
+All other tools are installed under emulation without a notice.
+To find out whether a build is emulated, compare the platform with the architecture that podman reports:
+
+[source,bash]
+----
+podman info --format '{{.Host.Arch}}'
+----
+
+If you find another tool that fails, set `emulation_unsafe: true` in your own definition of this component.
+xref:developer/unknown-tools.adoc[Add a tool sandcast does not know] shows where such definitions are.
+
+=== Use Rosetta on a Mac with Apple silicon
+
+Rosetta is a translator from Apple that a podman machine can use for amd64 programs instead of QEMU.
+According to the podman project, it is https://blog.podman.io/2025/08/podman-5-6-released-rosetta-status-update/[faster in many situations].
+Whether Rust builds with it is not documented in the sources of this guide.
+
+Look at your own machine first, because the default for Rosetta has changed between podman releases.
+
+. Check the type of the podman machine and its Rosetta setting:
++
+[source,bash]
+----
+podman machine list
+podman machine inspect --format '{{.Rosetta}}'
+----
++
+The https://github.com/containers/container-libs/blob/main/common/docs/containers.conf.5.md[podman configuration reference] supports Rosetta only for machines of the type `applehv`.
+For a machine of the type `libkrun`, build on another host instead.
+
+. If the setting is `false`, add it to `~/.config/containers/containers.conf` on the Mac.
+If the file already has a `[machine]` table, add the line there:
++
+[source,toml]
+----
+[machine]
+rosetta = true
+----
+
+. Restart the machine, which also stops all containers in it:
++
+[source,bash]
+----
+podman machine stop
+podman machine start
+----
+
+. Test whether the machine uses Rosetta.
++
+Check: the output starts with `enabled`.
++
+[source,bash]
+----
+podman machine ssh "cat /proc/sys/fs/binfmt_misc/rosetta"
+----
+// expect: exit 0 and contains "enabled"
+
+If the file does not exist although the setting is `true`, look at the version of the machine image.
+Images for podman 5.6 to 5.8 use Rosetta only if the file `/etc/containers/enable-rosetta` exists in the machine.
+The https://blog.podman.io/2025/08/podman-5-6-released-rosetta-status-update/[podman blog] shows how to create it.
+The same post says that Rosetta has problems with newer Linux kernels, which Apple fixed in macOS Tahoe.
+
+sandcast prints the emulation notice with Rosetta too, because it only compares the architectures.
+
+[#remote-host]
+== Build on a remote podman host
+
+sandcast runs on your machine as before, but podman sends its work to a server.
+The server needs Linux with the target architecture, podman 5 or newer, and an SSH account for you.
+
+. On the server, start the podman socket for your account and keep it available after you log out:
++
+[source,bash]
+----
+systemctl --user enable --now podman.socket
+sudo loginctl enable-linger $USER
+----
+
+. On your machine, add a connection with the name `amd64-builder`.
+Replace `<user>` and `<server>`, and replace `<uid>` with the output of `id -u` on the server:
++
+[source,bash]
+----
+podman system connection add amd64-builder --identity ~/.ssh/id_ed25519 ssh://<user>@<server>/run/user/<uid>/podman/podman.sock
+----
++
+The https://github.com/containers/podman/blob/v6.2.1/docs/tutorials/remote_client.md[podman tutorial for remote clients] explains the SSH key and the socket.
+
+. Select the connection for all commands in this terminal:
++
+Check: podman reports the architecture of the server.
++
+[source,bash]
+----
+export CONTAINER_CONNECTION=amd64-builder
+podman info --format '{{.Host.Arch}}'
+----
+// expect: contains "amd64"
++
+Without a named connection, set `CONTAINER_HOST` to the `ssh://` address instead.
+sandcast passes both variables on to podman.
+
+. Build and verify the image in the same terminal.
+Name the platform, unless it is in the manifest:
++
+Check: the last line reports `0 failed`.
++
+[source,bash]
+----
+sandcast build --platform linux/amd64 --verify --push=false
+----
+// expect: exit 0 and contains " 0 failed"
+
+. Push the image, also in the same terminal, because it exists only on the server.
+If the manifest has a `tag`, write it instead of `latest`:
++
+[source,bash]
+----
+podman login quay.io
+podman push quay.io/<user>/greeter:latest
+----
+
+. Go back to podman on your own machine:
++
+[source,bash]
+----
+unset CONTAINER_CONNECTION
+----
+
+A later `sandcast verify` for this image needs the variable again.
+
+== Build for both platforms
+
+sandcast does not create multi-platform images, which contain several architectures under one name.
+Each build creates an image for one platform, and it takes the tag from the manifest, whatever the platform is.
+The second build therefore takes over the tag of the first one.
+The same happens in the registry if you push both images with the same tag.
+
+Give each image a tag of its own directly after its build.
+If the manifest has a `tag`, write it instead of `latest` in these commands:
+
+. Build the first image and tag it:
++
+[source,bash]
+----
+sandcast build --platform linux/amd64 --verify --push=false
+podman tag quay.io/<user>/greeter:latest quay.io/<user>/greeter:1-amd64
+----
+
+. Build the second image and tag it:
++
+[source,bash]
+----
+sandcast build --platform linux/arm64 --verify --push=false
+podman tag quay.io/<user>/greeter:latest quay.io/<user>/greeter:1-arm64
+----
+
+. Push both images:
++
+[source,bash]
+----
+podman push quay.io/<user>/greeter:1-amd64
+podman push quay.io/<user>/greeter:1-arm64
+----
+
+Use the tag that fits the gateway when you create a sandbox.
+
+The directory `.sandcast/build/openshell/` also holds only the last build, including the network profiles.
+Import the profiles for one gateway before you build for the next platform.
+
+If you need one name for both architectures, podman can combine images in a manifest list, see https://docs.podman.io/en/latest/markdown/podman-manifest-create.1.html[`podman manifest create`].
+This guide has not tested that with sandcast images.
+
+[#base-image-tag]
+== Get the base image for your own platform back
+
+For every plan and every build, sandcast pulls the base image for the selected platform.
+The local tag, such as `base:latest`, then points to the image for that platform.
+In the example run, this happened even though the plan itself failed because of a missing lockfile entry.
+
+sandcast is not affected, because it pulls the right image again the next time.
+Other projects can be, because podman uses the local image with this tag https://docs.podman.io/en/latest/markdown/podman-pull.1.html[regardless of the architecture of the machine].
+
+. Pull the image for your own platform, here `linux/arm64`:
++
+[source,bash]
+----
+podman pull --platform linux/arm64 ghcr.io/nvidia/openshell-community/sandboxes/base:latest
+----
++
+If the manifest names another base image, use its name.
+
+. Look at the architecture.
++
+Check: the output is your own platform.
++
+[source,bash]
+----
+podman image inspect --format '{{.Os}}/{{.Architecture}}' ghcr.io/nvidia/openshell-community/sandboxes/base:latest
+----
+// expect: contains "linux/arm64"
+
+With a remote host, the tag changes on the server and not on your machine.
+
+== Check the architecture of the finished image
+
+Before you push an image or start a sandbox from it, look at its architecture.
+For an image on a remote host, set `CONTAINER_CONNECTION` again.
+
+Check: the output is the platform of the machines that run the sandboxes.
+
+[source,bash]
+----
+podman image inspect --format '{{.Os}}/{{.Architecture}}' quay.io/<user>/greeter:latest
+----
+// expect: contains "linux/amd64"
+
+xref:platform/gateway.adoc[Prepare the gateway and deliver images] continues with the push and the profiles.
