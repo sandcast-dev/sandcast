@@ -41,6 +41,7 @@
 // openshell:docs/how-it-works/providers/profiles.mdx:1344-1350
 // openshell:docs/how-it-works/gateways/overview.mdx:11-19
 // openshell:docs/how-it-works/sandboxes/overview.mdx:201-216
+// openshell:docs/how-it-works/sandboxes/runtimes.mdx:384,421-423
 
 sandcast splits its work into two halves.
 The capture finds out what your project needs and writes it down.
@@ -117,7 +118,7 @@ If the base image then has a different version, the component is `unresolvable`,
 Two more rules can surprise you in a plan:
 
 * A tool that the base image has only under `/sandbox` counts as missing.
-OpenShell mounts the sandbox directory at that path, which hides everything the image stores there.
+OpenShell mounts the sandbox directory at that path, and depending on the runtime this hides what the image stores there.
 * The plan can contain components that you did not ask for, such as `iproute2` and `nftables`, which OpenShell sandbox images need.
 
 `sandcast plan` is only a preview, because `sandcast build` always makes a new plan.
