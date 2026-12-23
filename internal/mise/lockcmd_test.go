@@ -169,7 +169,7 @@ func TestLockSuccess(t *testing.T) {
 	require.Len(t, fake.lockCalls, 1)
 	call := fake.lockCalls[0]
 	assert.Equal(t, []string{"lock", "--platform", "linux-arm64,linux-x64"}, call.args)
-	assert.Equal(t, "", call.seeded)
+	assert.Equal(t, "lockfile_version = 3\n", call.seeded)
 	assert.Contains(t, call.config, "go = \"1.25\"\njq = \"latest\"\n")
 	assert.NotContains(t, call.config, "locked")
 	assert.NotContains(t, call.config, "use_versions_host")
@@ -476,12 +476,41 @@ func TestLockBump(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, fake.lockCalls, 1)
 	assert.Equal(t, []string{"lock", "--platform", "linux-arm64", "--bump"}, fake.lockCalls[0].args)
+	assert.Equal(t, "lockfile_version = 3\n", fake.lockCalls[0].seeded)
+}
+
+func TestLockNewProjectWithoutUsableOutput(t *testing.T) {
+	tests := []struct {
+		name    string
+		output  string // mise.lock written by mise, "" leaves the seed untouched
+		wantErr string
+	}{
+		{name: "seed untouched", wantErr: "mise lock wrote no lockfile"},
+		{name: "no tool entry", output: lockHeader, wantErr: "mise.lock has no entry for go"},
+		{name: "newer format", output: "lockfile_version = 6\n", wantErr: "unsupported mise lockfile format version 6: sandcast reads version 3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lockPath := filepath.Join(t.TempDir(), "mise.lock")
+			fake := newFake(func(dir string, _ []string) (string, error) {
+				if tt.output == "" {
+					return "", nil
+				}
+				return "", os.WriteFile(filepath.Join(dir, "mise.lock"), []byte(tt.output), 0o600)
+			})
+			_, err := Lock(context.Background(), fake, []Tool{goTool}, []string{"linux-arm64"}, lockPath)
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.NoFileExists(t, lockPath)
+		})
+	}
 }
 
 func TestLockRejectsBadInput(t *testing.T) {
 	dir := t.TempDir()
 	badLock := filepath.Join(dir, "legacy.lock")
 	require.NoError(t, os.WriteFile(badLock, []byte("[tools.go]\nversion = \"1.25.0\"\n"), 0o644))
+	newerLock := filepath.Join(dir, "newer.lock")
+	require.NoError(t, os.WriteFile(newerLock, []byte("lockfile_version = 5\n"), 0o644))
 
 	tests := []struct {
 		name      string
@@ -494,6 +523,7 @@ func TestLockRejectsBadInput(t *testing.T) {
 		{name: "bad platform", tools: []Tool{goTool}, platforms: []string{"linux/amd64"}, lockPath: filepath.Join(dir, "a.lock"), wantErr: "unsupported mise platform"},
 		{name: "duplicate", tools: []Tool{goTool, {Key: "golang", Tool: "go"}}, platforms: bothPl, lockPath: filepath.Join(dir, "a.lock"), wantErr: `components "go" and "golang"`},
 		{name: "legacy lockfile", tools: []Tool{goTool}, platforms: bothPl, lockPath: badLock, wantErr: "unsupported mise lockfile format version 0"},
+		{name: "newer lockfile", tools: []Tool{goTool}, platforms: bothPl, lockPath: newerLock, wantErr: "delete it and run sandcast lock again"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
