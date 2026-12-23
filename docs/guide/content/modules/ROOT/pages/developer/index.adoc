@@ -13,6 +13,9 @@
 // sandcast:skills/capture/SKILL.md:9-20
 // sandcast:internal/capture/match.go:93-194
 // sandcast:internal/plan/delta.go:73-178
+// sandcast:internal/plan/plan.go:746-760,934-956
+// sandcast:components/opencode.yaml:1-12
+// sandcast:profiles/upstream/v0.1.13/claude-code.yaml:20-55
 // sandcast:internal/build/resolve.go:38-72
 // sandcast:internal/profile/adapt.go:93-113
 // sandcast:internal/fsutil/layout.go:12-23
@@ -34,11 +37,12 @@ A handful of files in your repository describe the image, so you and your CI can
 The sandbox comes from OpenShell, an open-source runtime that runs AI agents in isolated environments, the sandboxes, and limits which files, credentials, and servers they can reach.
 sandcast is a command-line program that builds the container image for it.
 It starts from an existing image, the base image, and installs the tools of your project that this image lacks.
-It also writes a _provider profile_ for each service that these tools use.
-A profile names the servers and the programs in your image that can connect to them.
+It also writes the _provider profiles_ that its definitions of these tools name.
+A profile names servers and the programs in your image that can connect to them.
+If a tool needs the network and its definition names no profile, as for OpenCode, somebody writes one.
+A profile takes effect only after it is imported into OpenShell and a _provider_, an entry created from it that can store a credential, is attached to the sandbox.
 
-You could write the image definition and the profiles by hand.
-OpenShell recognizes a program by the real path of its executable, so you would also have to look up these paths in the finished image.
+If you wrote all this by hand, you would also have to look up the real path of each program in the finished image, because OpenShell recognizes programs by it.
 sandcast does that in every build.
 
 xref:how-it-works.adoc[How sandcast works] follows a project from the first file to the finished image.
@@ -47,42 +51,43 @@ xref:network-access.adoc[OpenShell and network access] explains why a connection
 == The path to your first sandbox
 
 . *xref:developer/install.adoc[Install sandcast].*
-Afterwards the `sandcast` command works, together with the two tools it needs.
-podman builds the images, and mise, which installs development tools and selects their versions for each project, records the exact versions for your image.
+Afterwards you have the `sandcast` command and the two tools it needs.
+podman builds the images, and mise, which installs development tools and selects their versions for each project, records the exact versions.
 
 . *Build your image*, in one of two ways:
 +
-* xref:developer/capture.adoc[Capture your first project] if you use Claude Code.
+* xref:developer/capture.adoc[Capture your first project] if you use Claude Code, the coding agent that runs the sandcast skills.
 It proposes tools from your project files and your machine, asks you to confirm them, and writes the description of the image.
 * xref:developer/without-agent.adoc[Build without an agent] if you want to write this description yourself, or to see what each command does.
 
 +
-Either way you then have an image on your machine in which every tool has been checked, and the files that describe it are in your project.
+Either way you then have an image in which every tool has been checked, and the files that describe it are in your project.
 You do not need OpenShell up to this point.
 
 . *xref:developer/run-sandbox.adoc[Start a sandbox].*
+For this step you need a _gateway_, the OpenShell service that creates and manages the sandboxes, the `openshell` CLI with this gateway registered, and an Anthropic API key.
 At the end Claude Code works on your project in a sandbox, with access to the services you chose, and you know how to bring its changes back.
 
 [NOTE]
 ====
 The build without an agent was run for this guide.
-The capture and all steps with a gateway or a sandbox were checked against the source code and documentation, but not run.
+The capture and all steps with a gateway or a sandbox were checked against the source, but not run.
 See xref:reference/status.adoc[Status and known limits].
 ====
 
 == What you need from a platform engineer
 
-You need these things for the third step, but ask for them early, because the answers affect how you build the image:
+Ask for these things early, because the answers affect how you build the image:
 
-* *A gateway*, the OpenShell service that creates and manages the sandboxes.
-Ask also for the platform of the machines that run them, `linux/amd64` or `linux/arm64`, because sandcast otherwise builds for the platform of your own machine.
+* *A gateway* that you can log in to.
+Ask also for the platform of the machines that run the sandboxes, `linux/amd64` or `linux/arm64`, because sandcast otherwise builds for the platform of your own machine.
 * *A workspace* for your project, which is a separate area on the gateway.
-With the Workspace Admin role you can import the profiles and store credentials yourself.
+With the Workspace Admin role you can import the profiles and create the providers yourself.
 Without it, somebody who has the role does both for you, and you create the sandboxes.
 * *A registry* to which you can push the image and from which the gateway can pull it.
 
-If the gateway runs on your own machine, you can set this up yourself, often without a registry.
-xref:platform/gateway.adoc[Prepare the gateway and deliver images] shows how.
+This guide does not install a gateway.
+With a working one on your own machine, you can normally create the workspace yourself and often need no registry, see xref:platform/gateway.adoc[Prepare the gateway and deliver images].
 
 == Pages for later
 
@@ -92,7 +97,7 @@ xref:developer/claude-code.adoc[Claude Code and secrets] adds your MCP servers, 
 
 When you need other tools or versions::
 xref:developer/unknown-tools.adoc[Add a tool sandcast does not know] shows three ways to describe such a tool, so that later builds install it like any other.
-xref:developer/update-tools.adoc[Update tools and rebuild] gets you newer versions, which a rebuild alone does not.
+xref:developer/update-tools.adoc[Update tools and rebuild] gets you newer versions of locked tools, which a rebuild alone does not.
 
 When something fails::
 xref:developer/fix-builds.adoc[Fix a failed build] lists the messages of the build with their causes and fixes.
