@@ -14,11 +14,14 @@
 // sandcast:internal/version/version.go:9-21
 // sandcast:internal/mise/lock.go:12-14,94-108
 // sandcast:internal/cli/lock.go:32-53
-// sandcast:internal/cli/manifest.go:17-24
+// sandcast:internal/cli/manifest.go:17-24,102-116
+// sandcast:go.mod:1
 // sandcast:internal/cli/plan.go:83-94
 // sandcast:internal/cli/build.go:237-239,250-264
 // sandcast:internal/cli/components.go:139-149
 // sandcast:internal/engine/detect.go:36-65
+// sandcast:internal/engine/exec.go:182-194,247-276
+// sandcast:internal/build/sections.go:45-63
 // sandcast:internal/pipeline/build.go:65-88
 // sandcast:internal/pipeline/validate.go:15-77
 // sandcast:internal/pipeline/harness.go:30-47
@@ -27,13 +30,13 @@
 // sandcast:internal/probe/probe.go:207-250
 // sandcast:internal/probe/script.go:335-348
 // sandcast:internal/plan/user.go:17-37
-// sandcast:internal/plan/delta.go:40-52
+// sandcast:internal/plan/delta.go:40-52,95-109
 // sandcast:internal/plan/plan.go:592-606
 // sandcast:internal/plan/encode.go:94-157
 // sandcast:internal/plan/relocation.go:223
 // sandcast:internal/plan/fragments.go:28-54
 // sandcast:internal/build/build.go:204-225,289-305
-// sandcast:internal/build/promote.go:85-107
+// sandcast:internal/build/promote.go:85-107,219-242
 // sandcast:internal/build/resolve.go:41-72,144-188
 // sandcast:internal/profile/lint.go:398-452
 // sandcast:internal/redact/redact.go:45-47
@@ -43,7 +46,8 @@
 // openshell:deploy/docker/Dockerfile.gateway:18
 // openshell:tasks/scripts/release.py:295-316
 // openshell:docs/how-it-works/policies/network-rules.mdx:57-74,395-418
-// openshell:docs/how-it-works/policies/schema.mdx:163-167
+// openshell:docs/how-it-works/policies/schema.mdx:70-88,163-167,265-274
+// openshell:docs/how-it-works/providers/profiles.mdx:1216-1218
 // openshell:docs/how-it-works/sandboxes/overview.mdx:1095-1103
 // openshell:crates/openshell-gateway/src/launcher.rs:128-130
 // openshell:crates/openshell-supervisor-network/src/l7/relay.rs:1444-1458
@@ -97,7 +101,7 @@ Linux as the host and docker as the engine were not tested either.
 
 |xref:developer/install.adoc[Install sandcast]
 |Build, version checks, installation of the skills, lockfile for a newer mise
-|Installation on Linux
+|Installation on Linux, `podman machine init` and `start`, the complete command that installs mise
 
 |xref:developer/capture.adoc[Capture your first project]
 |Nothing
@@ -180,7 +184,7 @@ To search for others, see the https://github.com/sandcast-dev/sandcast/issues[is
 |===
 |Problem |What to do |Basis
 
-|`sandcast lock` fails in a new project with `unsupported mise lockfile format version 5`, because a recent mise writes a newer format ({sandcast-repo}/issues/32[sandcast#32]).
+|`sandcast lock` fails in a new project with `unsupported mise lockfile format version`, because a recent mise writes a newer format ({sandcast-repo}/issues/32[sandcast#32]).
 |xref:developer/install.adoc#newer-mise[Create a lockfile with the older format] before the first lock.
 |Run
 
@@ -207,7 +211,7 @@ The advice of `sandcast plan` to lock again does not help.
 For the skill, xref:developer/unknown-tools.adoc#let-claude-code-write-the-fragment[change the manifest first].
 |Source
 
-|`sandcast manifest validate` accepts some manifests that `plan` or `build` refuses, for example with a token in an MCP entry.
+|`sandcast manifest validate` accepts some manifests that `plan` or `build` refuses, for example with a value under 12 characters or `env:NAME` as the token in an MCP entry.
 |Run `sandcast plan` too.
 xref:reference/manifest.adoc#checks[Who checks a rule] explains which command finds what.
 |Run
@@ -229,9 +233,22 @@ sandcast prints a notice and continues.
 |xref:developer/install.adoc#check-podman[Check podman] before the first build.
 |Source
 
-|In an OpenShell image, sandcast can replace a base image user that has only a numeric ID with a new user `sandbox`.
+|If the base image of an OpenShell image runs as root and has no user `sandbox`, sandcast creates this user with uid 1000 and deletes another account that has this uid.
+The same can happen to a base image user that has only a numeric ID, but podman normally keeps such a user.
 No notice says so, but the plan shows `sandbox (created)` as the final user.
-|xref:platform/base-images.adoc#images-that-run-as-root-or-as-a-numeric-user[Add the user to `/etc/passwd`] in the base image.
+|xref:platform/base-images.adoc#images-that-run-as-root-or-as-a-numeric-user[Add your user to `/etc/passwd` and select it with `USER`] in the base image.
+|Source
+
+|A build for a second platform takes over the image tag of the first one, on your machine and, after a push, in the registry.
+|xref:platform/other-architectures.adoc#build-for-both-platforms[Give each image a tag of its own].
+|Source
+
+|If the image is not on your machine, `sandcast verify` can pull and check an older one that you pushed under the same name, without a message.
+|Build the image first, or use `sandcast build --verify --push=false`, see xref:developer/fix-builds.adoc[Fix a failed build].
+|Source
+
+|`go install` does not work for sandcast, because the module path in its code is not the path of its repository.
+|xref:developer/install.adoc#build-sandcast-from-source[Build sandcast with `make build`].
 |Source
 
 |`sandcast components refresh` fails, because the default component registry is not published.
@@ -247,7 +264,8 @@ No notice says so, but the plan shows `sandbox (created)` as the final user.
 
 |If the base image has a link such as `/usr/local/bin/pip3` that leads into `/sandbox`, a session can run the file from the sandbox directory, which can come from your project ({sandcast-repo}/issues/22[sandcast#22]).
 Tools from mise with a lockfile entry are not affected.
-The plan prints a `workspace-path` notice.
+The plan prints a `workspace-path` notice with the words `still comes first on PATH, so the mounted workspace provides it`.
+Other notices of this kind, such as those for the default base image, are not about this problem.
 |For a tool from mise, run `sandcast lock`.
 For others, use a base image with xref:platform/base-images.adoc#tools-below-sandbox[tools outside `/sandbox`].
 |Source
@@ -263,7 +281,8 @@ For the search paths, this guide knows no workaround.
 |Source
 
 |Variables that a fragment sets with `ENV`, except `PATH`, are missing in sessions of `openshell sandbox exec`.
-|xref:developer/unknown-tools.adoc#promote-a-fragment[Promote the fragment] and build again, or set the variable with `--env`.
+|xref:developer/unknown-tools.adoc#promote-a-fragment[Promote the fragment] and build again, unless the value contains `$`, which the promotion refuses.
+Or xref:reference/image.adoc#session-environment[set the variable with `--env`].
 |Source
 
 |A running sandbox keeps the tools of its image, so an update of Claude Code needs a new image too ({sandcast-repo}/issues/31[sandcast#31]).
@@ -279,16 +298,25 @@ For the search paths, this guide knows no workaround.
 
 |The gateway image and the Homebrew formula of the OpenShell release in this guide do not contain the drivers for Docker, Podman, and virtual machines.
 A local gateway cannot start sandboxes without its driver.
-|xref:platform/gateway.adoc#local-gateways-need-a-separate-driver[Local gateways need a separate driver] says where the drivers are kept.
-A gateway on Kubernetes does not need them.
+|Use a gateway on Kubernetes, which does not need them.
+For a local gateway, this guide knows no tested way to get a driver.
+The changelog of sandcast says that the repository of the drivers "publishes no driver binaries".
+xref:platform/gateway.adoc#local-gateways-need-a-separate-driver[Local gateways need a separate driver] has the background.
 |Source
 
-|`npm install` fails for packages with a scope, such as `@types/node`, with `request-target contains an encoded '/' (%2F)` ({sandcast-repo}/issues/30[sandcast#30]).
+|Packages with a scope, such as `@types/node`, cannot be downloaded from the npm registry ({sandcast-repo}/issues/30[sandcast#30]).
+This affects `npm`, `pnpm`, and `npx`, also when `npx` starts an MCP server.
+The message contains `request-target contains an encoded '/' (%2F)`.
 |<<npm-scopes,Extend the `npm` profile>>.
 |Source
 
 |If a profile exists for the whole gateway, `sandcast profiles import` reports it as existing in the workspace, and `--update` fails.
 |xref:platform/profiles.adoc#platform-copy[Import with a suffix, or import the single file].
+|Source
+
+|`sandcast profiles import --update` changes the network access of running sandboxes.
+If one of them has another image, its programs can lose their access.
+|Use xref:platform/gateway.adoc#create-a-workspace-for-each-project[one workspace for each project], and after an update xref:developer/run-sandbox.adoc#after-a-new-build[create the sandboxes again].
 |Source
 
 |`sandcast profiles import --gateway` ignores the name if `OPENSHELL_GATEWAY_ENDPOINT` is set, without a message.
@@ -336,7 +364,7 @@ endpoints:
 ----
 
 Then build the image and xref:platform/profiles.adoc#import[import the profiles], with `--update` if the gateway already has them.
-Use `npm install --no-audit`, because `read-only` blocks the request for the security audit.
+`read-only` blocks all requests that write, for example to publish a package, and also the request for the security audit, so use `npm install --no-audit`.
 These settings come from the link:{openshell-blob}/docs/how-it-works/policies/network-rules.mdx#allow-npm-installs[OpenShell documentation].
 The profile passes `sandcast profiles lint`, but it was not tested in a sandbox.
 
@@ -363,7 +391,8 @@ The profile passes `sandcast profiles lint`, but it was not tested in a sandbox.
 |Source
 
 |Tools from mise, such as `claude`, belong to the sandbox user, and only the file rules of the policy prevent their replacement.
-With a policy that makes `/opt/mise` writable, another program could take the place of `claude` and use its credential ({sandcast-repo}/issues/29[sandcast#29]).
+Without this protection, another program could take the place of `claude` and use its credential ({sandcast-repo}/issues/29[sandcast#29]).
+The protection is missing if a policy makes `/opt/mise` writable, or if OpenShell cannot apply the file rules and starts the sandbox without them (`best_effort`).
 |Keep `/opt/mise` read-only if you xref:network-access.adoc#what-replaces-the-policy-of-the-image[replace the policy of the image].
 |Source
 |===
