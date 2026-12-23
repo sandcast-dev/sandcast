@@ -1,5 +1,274 @@
 = Update tools and rebuild
-:guide-no-sources:
 
-// STUB
-This page will cover changing and bumping tool versions, pinning the base image digest, the caches, and importing changed profiles again.
+// Sources:
+// sandcast:internal/cli/lock.go:26-54,62-102,105-106
+// sandcast:internal/mise/lockcmd.go:73-78,137-147,220-299
+// sandcast:internal/mise/lock.go:12-14,94-108,262-331
+// sandcast:internal/mise/config.go:27-38,80-83
+// sandcast:internal/component/types.go:189-212
+// sandcast:internal/plan/select.go:149-174
+// sandcast:internal/plan/delta.go:131-179
+// sandcast:internal/plan/plan.go:283-289,390-411,421-424,900-935
+// sandcast:internal/plan/fragments.go:56-74,111-136
+// sandcast:internal/pipeline/validate.go:15-77
+// sandcast:internal/probe/probe.go:57-127,207-250
+// sandcast:internal/cli/plan.go:87-95,119-121
+// sandcast:internal/cli/build.go:68,132-138
+// sandcast:internal/build/build.go:153-156,237-239
+// sandcast:internal/fsutil/layout.go:203-226
+// sandcast:internal/manifest/manifest.go:119-139
+// sandcast:internal/pipeline/build.go:93-100
+// sandcast:internal/profile/adapt.go:99-105
+// sandcast:internal/cli/profiles.go:186-252
+// sandcast:components/claude-code.yaml:6-9
+// sandcast:components/go.yaml:6-9,17-22
+// sandcast:components/git.yaml:6-13
+// sandcast:components/zsh.yaml:6-13
+// sandcast:base-images.yaml:13-19
+// mise:docs/dev-tools/mise-lock.md:86-90,778-792
+// mise:src/lockfile.rs:82,454-457,1435-1450
+// mise:src/toolset/tool_request.rs:104-120
+// mise:src/toolset/tool_version.rs:936-973
+// openshell:crates/openshell-supervisor/src/lib.rs:3137-3170
+// openshell:docs/how-it-works/sandboxes/overview.mdx:1095-1103
+// openshell:docs/how-it-works/gateways/configuration.mdx:1348,2076,2201
+// url:https://github.com/sandcast-dev/sandcast/issues/32
+
+A rebuild alone does not give you newer tools.
+The lockfile, `.sandcast/mise.lock`, holds the exact version of every tool that mise installs, and the build installs these versions.
+To update, you first change what the manifest or the lockfile asks for, and then you <<rebuild>>.
+
+Run the commands on this page in the project directory.
+
+[WARNING]
+====
+Do not delete the lockfile to get newer versions.
+A new lockfile from a recent mise can have a format that sandcast cannot read, while an existing one keeps its format.
+If the file is lost, follow xref:developer/install.adoc#newer-mise[Prepare a new project for a newer mise].
+====
+
+== Get newer versions of tools without a fixed version
+
+A tool has no fixed version if its manifest entry has no `version`, or if the version is `latest` or a prefix such as `"1.28"`.
+This also applies to Claude Code when you only named it under `harnesses`.
+`sandcast lock` keeps the locked versions of these tools, and `--bump` replaces them with the newest matching ones.
+
+. Update the lockfile, and name all platforms that you build for.
++
+Check: the line names your platforms, and no line starts with `failed:`.
++
+[source,bash]
+----
+sandcast lock --bump --platform linux/arm64,linux/amd64
+----
+// expect: exit 0 and contains "tool(s) locked" and not-contains "failed:"
++
+----
+.sandcast/mise.lock written for [linux-arm64 linux-x64]: 4 tool(s) locked
+----
++
+If the line says `unchanged` instead of `written`, there was nothing newer.
+
+. The output does not say which versions changed, so look at the lockfile.
+If it is committed in git, compare it with the last commit:
++
+[source,bash]
+----
+git diff .sandcast/mise.lock
+----
+
+By default, mise leaves out releases that are less than 24 hours old, as far as it knows the release date.
+If you need such a release, write its exact version into the manifest.
+
+== Change a fixed version
+
+`--bump` does not touch a tool with an exact version in the manifest.
+
+. Change the `version` of the tool in `.sandcast/manifest.yaml`, for example to go back to an older release of starship:
++
+[source,yaml]
+----
+components:
+  - key: starship
+    version: 1.28.0
+----
++
+[cols="1,3"]
+|===
+|Value |What `sandcast lock` selects
+
+|`1.28.0`
+|This version.
+
+|`"1.28"`
+|The newest release that starts with `1.28.`, until you update it with `--bump`.
+
+|`latest`
+|The newest release, until you update it with `--bump`.
+Without `version`, the components that sandcast ships use `latest` too.
+|===
+
+. Lock the tools for all platforms.
++
+Check: the line names your platforms, and no line starts with `failed:`.
++
+[source,bash]
+----
+sandcast lock --platform linux/arm64,linux/amd64
+----
+// expect: exit 0 and contains "tool(s) locked" and not-contains "failed:"
+
+If you forget the second step, `sandcast manifest validate` still reports a valid manifest, but `sandcast plan` stops:
+
+----
+sandcast: the lockfile does not cover linux-arm64:
+  component starship (mise tool starship): mise.lock has no entry for starship matching "1.28.0" (locked: 1.28.1); run "sandcast lock --platform linux/arm64"
+----
+
+Lock all your platforms, and not only the one in this message.
+
+[WARNING]
+====
+Do not use a range such as `>=1.25`, `^1.2`, or `~1.2`.
+`sandcast manifest validate` accepts it, but mise does not support it, and `sandcast lock` fails:
+
+----
+failed: component go (mise tool go): HTTP status client error (404 Not Found) for url (https://dl.google.com/go/go%3E=1.25.linux-arm64.tar.gz)
+----
+
+`sandcast plan` then tells you to run `sandcast lock`, which fails again.
+Write a prefix such as `"1.27"` instead.
+====
+
+For Go, also compare the manifest with `go.mod`.
+sandcast does not update the manifest when `go.mod` changes, and the `go` command in the image does not download a newer Go by itself.
+
+The version of a tool that you added yourself can be in its file under `.sandcast/components/`, `.sandcast/fragments/`, or `.sandcast/recipes/`.
+Change it there, see xref:developer/unknown-tools.adoc[Add a tool sandcast does not know].
+Only a component that mise installs needs `sandcast lock` afterwards.
+
+== Lock all platforms in one command
+
+Without `--platform`, `sandcast lock` covers one platform: the one in the `platform` field of the manifest, or else the platform of your machine.
+This is a problem when a version changes, with or without `--bump`.
+The new version then has an entry for this platform only, and the output does not mention that the other one is missing:
+
+----
+$ sandcast lock
+.sandcast/mise.lock written for [linux-arm64]: 4 tool(s) locked
+----
+
+The next plan for the other platform fails, perhaps in CI or on the machine of a colleague:
+
+----
+$ sandcast plan --platform linux/amd64
+...
+sandcast: the lockfile does not cover linux-x64:
+  component starship (mise tool starship): mise.lock has no linux-x64 entry for starship; run "sandcast lock --platform linux/amd64"
+----
+
+To repair the lockfile, run `sandcast lock --platform linux/arm64,linux/amd64`.
+
+== Get a newer base image
+
+The default base image has the tag `latest`, which can point to a new image at any time.
+sandcast pulls the base image for every plan and every build, so a rebuild can start from a newer image although nothing in your project changed.
+If the pull fails, sandcast uses the copy on your machine, if there is one, and prints a notice.
+
+What you do depends on `base_image` in the manifest:
+
+* With the default image, you do not have to change anything.
+The line `digest:` in the output of `sandcast plan` shows which image you get.
+* With a versioned tag, write the new tag into the manifest.
+* With a digest, write the new digest into the manifest.
+
+If the base image must change only when you decide it, use a digest:
+
+[source,yaml]
+----
+base_image: ghcr.io/nvidia/openshell-community/sandboxes/base@sha256:<digest>
+----
+
+xref:platform/base-images.adoc#pin-the-image-to-a-digest[Pin the image to a digest] shows how to find the digest and explains the notice that sandcast prints for such an image.
+
+== Update system packages
+
+Packages such as `git` and `zsh` come from the package manager of the base image and are not in the lockfile.
+A `version` in their manifest entry does not select a version, because sandcast only compares it with the package in the base image.
+
+Look at the `ACTION` column of `sandcast plan`:
+
+* `skip` means that the package is already in the base image.
+You get a newer one with a newer base image.
+* `install` means that the build installs the version that the package manager offers.
+A rebuild on the same machine can reuse an older result, so build with `--no-cache-layers` to install the packages again.
+
+[#rebuild]
+== Rebuild
+
+. Set a new image tag in the manifest, for example `tag: "2"` below `image`, so that a gateway does not continue to use an old copy.
+
+. Make a plan.
++
+Check: the plan is written.
++
+[source,bash]
+----
+sandcast plan
+----
+// expect: exit 0 and contains "wrote .sandcast/build/openshell/plan.yaml"
+
+. Build the image and verify it.
+`--push=false` prevents a push before the checks, even if the manifest contains `push: true`.
++
+Check: the last line reports `0 failed`, and the `VERSION` column shows the new versions.
++
+[source,bash]
+----
+sandcast build --verify --push=false
+----
+// expect: exit 0 and contains " 0 failed"
+
+. Commit the manifest and the lockfile together, so that other machines build with the same tool versions:
++
+[source,bash]
+----
+git add .sandcast/manifest.yaml .sandcast/mise.lock
+git commit -m "Update sandbox tools"
+----
++
+Add the files under `.sandcast/components/`, `.sandcast/fragments/`, and `.sandcast/recipes/` if you changed them.
+`.sandcast/build/` stays out of git.
+
+If the build or a check fails, see xref:developer/fix-builds.adoc[Fix a failed build].
+
+=== When to skip a cache
+
+sandcast and podman reuse earlier results.
+An update of the lockfile or a new base image does not require one of these options:
+
+[cols="2,3,3"]
+|===
+|Cache |What it keeps |When to skip it
+
+|Probe cache of sandcast
+|What the probe found in a base image, for each digest and platform.
+|If a check gave a wrong result, for example because of a temporary problem.
+Run `sandcast plan --no-cache` and then build, because `sandcast build` does not have this option.
+
+|Layer cache of podman
+|The results of the installation steps.
+|For newer system packages, or if a fragment downloads something without a fixed version.
+Run `sandcast build --no-cache-layers`, which downloads all tools again.
+|===
+
+The message `probe cache hit: no container started` refers only to the probe.
+sandcast pulls the base image before it looks into this cache.
+
+== Use the new image in a sandbox
+
+A rebuild changes neither the image nor the policy of an existing sandbox, and the `openshell` CLI has no command to replace the image.
+To use the new tools, create a new sandbox.
+Before that, push the image with its new tag, and import the network profiles again, for the workspace `greeter` with `sandcast profiles import --workspace greeter --update`.
+The profiles contain the paths of the programs, and these paths can include the version, as in `/opt/mise/installs/claude/2.1.356/claude`.
+xref:developer/run-sandbox.adoc#after-a-new-build[After a new build] has the steps and says what `--update` means for sandboxes that are still running.

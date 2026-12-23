@@ -164,3 +164,18 @@ rules:
         message: "say which short values the scan misses"
       - pattern: '`claude-code-subscription`'
         message: "name the profile for the subscription login"
+  # Update tools and rebuild: what each update needs, all platforms, and the way back to the sandbox.
+  - glob: content/modules/ROOT/pages/developer/update-tools.adoc
+    require:
+      - pattern: '^sandcast lock --bump --platform (linux/amd64,linux/arm64|linux/arm64,linux/amd64)'
+        message: "show lock --bump with all platforms in one command"
+      - pattern: '^sandcast lock --platform (linux/amd64,linux/arm64|linux/arm64,linux/amd64)'
+        message: "lock a changed version for all platforms in one command"
+      - pattern: '^base_image: .*@sha256:'
+        message: "show a base image that is pinned to its digest"
+      - pattern: 'profiles import.*--update'
+        message: "import the changed profiles with --update"
+      - pattern: '^\|.*`>=1\.25`|`>=1\.25`'
+        message: "say that a version range does not work"
+      - pattern: '--no-cache-layers'
+        message: "name the option that skips the layer cache"
