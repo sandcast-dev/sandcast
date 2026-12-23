@@ -9,17 +9,19 @@
 // sandcast:internal/engine/detect.go:36-65
 // sandcast:internal/build/build.go:108-114,335-345
 // sandcast:internal/cli/init.go:18-121
-// sandcast:internal/profile/adapt.go:226-245
+// sandcast:internal/profile/adapt.go:93-113,141-160,226-252
 // sandcast:internal/manifest/manifest.go:479-495,624-646
 // sandcast:internal/cli/manifest.go:26-161
 // sandcast:internal/cli/baseimages.go:9-59
 // sandcast:internal/pipeline/pipeline.go:66-110
+// sandcast:internal/pipeline/validate.go:24-35
+// sandcast:internal/registry/registry.go:161-169
 // sandcast:internal/cli/components.go:15-178
 // sandcast:internal/component/remote.go:50-62,89-202
 // sandcast:internal/version/version.go:9-46
 // sandcast:CHANGELOG.md:44
 // sandcast:internal/cli/capture.go:15-104
-// sandcast:internal/capture/match.go:29-33,55-72,90-93,139-190
+// sandcast:internal/capture/match.go:29-33,55-72,90-93,139-190,321-330
 // sandcast:internal/cli/lock.go:14-108
 // sandcast:internal/mise/lockcmd.go:73-78,98-111,134-151,282-298
 // sandcast:internal/cli/probe.go:16-107
@@ -27,18 +29,18 @@
 // sandcast:internal/probe/probe.go:208-225
 // sandcast:internal/cli/plan.go:13-122
 // sandcast:internal/pipeline/pipeline.go:156-228,250-285,321-329,359-398,609-636
-// sandcast:internal/plan/types.go:31-60
+// sandcast:internal/plan/types.go:31-60,328-333
 // sandcast:internal/plan/plan.go:203-215,506-514
 // sandcast:internal/plan/encode.go:342-374
-// sandcast:internal/plan/references.go:37-49
+// sandcast:internal/plan/references.go:27-49
 // sandcast:internal/component/conflicts.go:5-14
 // sandcast:internal/cli/build.go:22-264
 // sandcast:internal/pipeline/build.go:37-114
-// sandcast:internal/build/build.go:115-307
+// sandcast:internal/build/build.go:36-39,115-307
 // sandcast:internal/cli/verify.go:20-102
 // sandcast:internal/verify/verify.go:27-40
 // sandcast:internal/cli/profiles.go:45-279
-// sandcast:internal/pipeline/profiles.go:114-168,230-362
+// sandcast:internal/pipeline/profiles.go:114-168,230-397
 // sandcast:internal/profile/index.go:22-31
 // sandcast:internal/gateway/openshell.go:26-31,103-165
 // openshell:crates/openshell-cli/src/main.rs:98-120,497-526
@@ -88,6 +90,7 @@ This page lists every command of sandcast with its flags, files, exit codes, and
 |<<sandcast-version,`version`>>, <<sandcast-completion,`completion`>>
 |===
 
+[#global-flags]
 == Global flags
 
 Every command accepts these flags.
@@ -128,6 +131,7 @@ Commands that use no container engine ignore it.
 |`1`
 |The operation failed, for example a build, a check, a push, or a call to the gateway.
 Commands that write to a build directory also end with 1 while another sandcast command holds its lock.
+Some invalid files give 1 instead of 2: a component definition with an error, except in `manifest validate`, and a malformed `base-images.yaml`.
 
 |`2`
 |The input is not valid: an unknown flag, a wrong number of arguments, a wrong value, a missing or invalid manifest, or a lockfile that does not cover the platform.
@@ -143,10 +147,12 @@ sandcast stops its child processes first; a second Ctrl-C ends it at once.
 
 The sections of the commands name exit codes only where they add to this table.
 
+[#output-streams]
 == Output to stdout and stderr
 
 Results go to stdout.
-Progress, such as `probing ...`, and errors, which start with `sandcast:`, go to stderr.
+Progress, such as `probing ...`, and errors go to stderr.
+Most errors end with a line that starts with `sandcast:`, but `plan` reports a conflict only with lines that start with `conflict:`, and failed checks, `failed:` lines of `lock`, and diagnostics come without such a line.
 These lines are less obvious:
 
 [cols="2,3,3"]
@@ -167,11 +173,11 @@ These lines are less obvious:
 
 |`plan`
 |The tables and the notices of the plan
-|Other notices, for example about emulation or a failed pull of the base image
+|Other notices, for example about emulation or a failed pull of the base image, and the `conflict:` lines
 
 |`build`
 |The report, with the notices of the plan and about emulation
-|The same notices before the build starts, and the last 25 lines of the log if the image build fails without `--verbose`
+|The same notices before the build starts; `unresolved:` and `conflict:` lines if the plan cannot be built; the last 25 lines of the log if the image build fails, but not with `--verbose` or `--json`
 
 |`profiles import`
 |The result for each profile
@@ -188,7 +194,8 @@ A terminal therefore shows these notices of `build` twice.
 == JSON output
 
 With `--json`, a command prints one JSON document to stdout instead of the text.
-Notices and progress still go to stderr.
+Progress and the notices on stderr stay there.
+The notices that `plan` otherwise prints to stdout are then only in the key `notices`.
 There are two exceptions:
 
 * `lock --json` prints the sentence `no mise tools in the manifest; nothing to lock` if there is nothing to lock.
@@ -199,15 +206,17 @@ JSON can also come with an exit code other than 0, for example from `manifest va
 
 `init`, `manifest set-shell`, `fragments write`, `promote`, `learnings add`, and `completion` ignore `--json`.
 
-In the sections below, optional keys are missing if they have no value.
+The sections below list the top-level keys.
+Optional keys are missing if they have no value.
 
+[#notes-for-scripts]
 == Notes for scripts
 
 * A mistyped subcommand, such as `sandcast manifest vaildate`, prints the help text and exits with 0.
 * A mistyped command, such as `sandcast bild`, exits with 1.
 * An unknown flag, such as `sandcast lock --bmp`, exits with 2.
 * `sandcast plan` exits with 0 if a component is unresolved, but `sandcast build` then exits with 2 unless the component is optional.
-Look at `unresolved` in the JSON output of `plan`.
+Look at `unresolved` in the JSON output of `plan`, an array of objects with `key`, `reason`, and, if it is true, `optional`.
 * `sandcast promote` waits for an answer unless you use `--yes`.
 
 xref:platform/ci.adoc[Build in CI] shows a complete workflow.
@@ -333,7 +342,7 @@ sandcast base-images list [flags]
 |Show only `openshell` or `container`.
 |===
 
-Reads:: The registry in sandcast and `~/.config/sandcast/base-images.yaml`.
+Reads:: The registry in sandcast, and `base-images.yaml` in `SANDCAST_CONFIG_DIR`, else in `$XDG_CONFIG_HOME/sandcast/`, else in `~/.config/sandcast/`.
 Writes:: Nothing.
 Exit codes:: 0 with an empty list for an unknown target, because the value is not checked.
 JSON:: Array of objects with `target`, `name`, `ref`, `default`; optional `notes`
@@ -407,6 +416,7 @@ Components of your own still come from the project, not from this directory.
 |`--host`
 |`true`
 |Look for tools on the `PATH` and for dotfiles in the home directory.
+The command runs `<tool> --version` for each tool that it finds.
 
 |`--no-host`
 |`false`
@@ -485,6 +495,7 @@ Reads:: The manifest, the component definitions, and the existing lockfile.
 It runs the mise of your machine.
 Writes:: `.sandcast/mise.lock`, if something changed.
 A tool that fails keeps its old entry.
+If the version of a tool changes, platforms that you did not name can lose their entry, without a message, so name all of them.
 Exit codes:: 1 if a tool could not be locked; the others are still written.
 JSON:: `lockfile`, `platforms`, `locked`, `failed`, `changed`; the platforms have the names of mise, `linux-x64` and `linux-arm64`
 See also:: xref:developer/update-tools.adoc[Update tools and rebuild], xref:platform/other-architectures.adoc[Build for another architecture]
@@ -564,7 +575,8 @@ sandcast plan [flags]
 
 Reads:: The manifest, the lockfile, the component definitions, fragments, and profiles, other files that the manifest names, such as dotfiles, and the base image, which it pulls.
 Writes:: `plan.yaml`, `mise/`, and for the target `openshell` also `policy.yaml`, in the output directory; the probe cache; the line `build/` in `.sandcast/.gitignore`.
-Exit codes:: 0 if a component is unresolved; 2 if two components provide the same binary or the lockfile does not cover the platform, and then no plan is written.
+Exit codes:: 0 if a component is unresolved; 2 if two components provide the same binary or the lockfile does not cover the platform; 1 if a component uses a path below the sandbox directory.
+With 1 or 2, no plan is written.
 JSON:: The keys of `plan.yaml`, among them `components`, `profiles`, `unresolved`, `conflicts`, `notices`
 See also:: xref:how-it-works.adoc[How sandcast works], xref:developer/without-agent.adoc[Build without an agent]
 
@@ -621,6 +633,7 @@ This command attaches no provider, see xref:developer/run-sandbox.adoc[Start a s
 Reads:: The same as <<sandcast-plan,`plan`>>.
 If the `openshell` CLI is installed, a build for `openshell` can also ask it for the active gateway, to warn about an image name that starts with `localhost/`.
 Writes:: The image, and in `.sandcast/build/<target>/`, among others, the files of the plan, `Containerfile`, `Containerfile.final`, `build.log`, and `profiles/`; with `--verify` also `verify.yaml`, and for the target `container` the list of allowed domains.
+If a step between the first pass and the end of the second fails, the image of the first pass stays as `<image>:sandcast-debug`.
 Exit codes:: 1 if the build, the push, or a check fails; 2 if a component is unresolved and not optional, or for the same reasons as `plan`.
 JSON:: `image`, `pushed`, `containerfile`, `build_log`, `flagged`, `resolutions`, `notices`; optional `image_ref`, `sandbox_create`, `digest`, `stage_image`, `profiles`, `allowed_domains`, `verify`, `error`
 See also:: xref:developer/fix-builds.adoc[Fix a failed build], xref:platform/ci.adoc[Build in CI], xref:reference/image.adoc[Image contents]
@@ -711,7 +724,7 @@ sandcast profiles export [flags]
 |Add the image label to the ids, for example `go-proxy-greeter`.
 |===
 
-Reads:: The manifest and the image.
+Reads:: The manifest, the image, and the platform in the last `plan.yaml`, if there is one.
 Writes:: `.sandcast/build/<target>/profiles/`, which it replaces.
 Exit codes:: 1 if the image cannot be read or contains no profiles.
 JSON:: The keys of `index.yaml`: `schema_version`, `image`, `image_label`, `scope_hint`, `profiles`
@@ -765,12 +778,13 @@ With `--scope platform`, it has no effect.
 Reads:: The manifest, `.sandcast/build/<target>/profiles/`, and the profiles on the gateway.
 It runs the `openshell` CLI.
 Writes:: The profiles on the gateway.
-If all profiles were imported, it also records their ids and the scope in the local `index.yaml`.
+After a complete import, it also replaces the local `profiles/` directory with the imported set.
+If the ids have a suffix, the file names there have it too.
 With `--dry-run`, nothing.
 Exit codes:: 1 if an id exists already and `--update` is missing, also with `--dry-run`.
 Without `--dry-run`, the profiles without a conflict are imported anyway.
 2 if there are no profiles from a build or export.
-3 if `openshell` is missing or is not a 0.1 release.
+3 if `openshell` is missing, or if the first two numbers of its version differ from those that `sandcast version` shows for `openshell`.
 JSON:: `scope`, `imported`, `updated`, `conflicts`, `dry_run`, `mapping`, `warnings`; optional `index`, `error`
 See also:: xref:platform/profiles.adoc[Manage provider profiles], xref:platform/gateway.adoc[Prepare the gateway and deliver images]
 
