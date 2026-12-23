@@ -78,8 +78,8 @@ claims:
   - id: profiles
     kind: label
     elements: [profiles]
-    text: One OpenShell provider profile per network dependency, with the binaries rewritten to the paths inside this image.
-    sources: ["sandcast:README.md:13", "sandcast:internal/profile/adapt.go:99-105"]
+    text: The OpenShell provider profiles that the component definitions name, with the binaries rewritten to the paths inside this image.
+    sources: ["sandcast:README.md:13", "sandcast:internal/plan/plan.go:934-956", "sandcast:internal/profile/adapt.go:99-105"]
   - id: image-to-gateway
     kind: connects
     elements: [a_pull, t_image]

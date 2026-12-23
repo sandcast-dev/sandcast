@@ -49,7 +49,7 @@ The build turns that record into a sandbox image and into the network profiles t
 Between the two halves are text files that you review and commit.
 As long as everything the manifest refers to is in the repository too, another machine can run the build again without an agent.
 
-image::capture-to-sandbox.svg["Flow from the project through capture, the manifest and the lockfile to sandcast build, which produces the sandbox image and the network profiles for the OpenShell gateway",role=expand]
+image::capture-to-sandbox.svg["Flow from the project through capture, the manifest and the lockfile to sandcast build, which produces the sandbox image and the network profiles for the OpenShell gateway, which starts the sandbox",role=expand]
 
 == The capture writes down what you need
 
