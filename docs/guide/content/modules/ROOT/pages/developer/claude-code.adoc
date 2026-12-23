@@ -164,7 +164,7 @@ sandcast build --verify --push=false
 // expect: exit 0 and contains " 0 failed"
 
 . Look at the network profile that the build generated for the server.
-Its name is `mcp-` and the name of the server in lower case, with a dash for all other characters except digits.
+Its name is `mcp-` and the name of the server in lower case, in which each group of characters other than letters and digits becomes one dash.
 For a server `Team Docs` it is `mcp-team-docs`, and you use this name for `--type` below.
 A server on `localhost`, or on a host that the profile `claude-code` already covers, gets no profile of its own.
 +
@@ -373,7 +373,7 @@ For a server with a URL, a value that is not a reference is refused under any na
 |Command |What it checks |Exit code
 
 |`sandcast manifest validate`
-|The manifest and the stored fragments
+|The manifest and the active stored fragments
 |2
 
 |`sandcast manifest set-shell`
@@ -389,7 +389,7 @@ For a server with a URL, a value that is not a reference is refused under any na
 |2
 
 |`sandcast plan`
-|The manifest with the stricter rules for MCP entries, and the stored fragments
+|The manifest with the stricter rules for MCP entries, and the active stored fragments
 |2
 
 |`sandcast build`
@@ -424,6 +424,7 @@ Outside MCP entries, values without a known format get through in the following 
 * a password in a command, after `--password` and a space or after `curl -u`
 
 In MCP entries, short values count too, but `sandcast manifest validate` does not see them, only `plan` and `build` do.
+For a server with a command, a value that starts like a path, contains `+${+`, or is under a name that does not look like a secret still gets through.
 
 Some content is not scanned at all:
 
