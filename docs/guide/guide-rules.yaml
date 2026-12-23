@@ -23,3 +23,15 @@ rules:
         message: "say what a rebuild does not pin"
     # Headings, because the source block and the introduction name the steps too.
     require_order: ['^== .*[Pp]robe', '^== .*[Pp]lan', '^== .*[Vv]erif']
+  # OpenShell and network access: who decides, and what replaces the policy of the image.
+  - glob: content/modules/ROOT/pages/network-access.adoc
+    require:
+      - pattern: 'image::network-access\.svg'
+        message: "embed the network-access diagram"
+      - pattern: 'provider profile'
+        message: "name the provider profile"
+      - pattern: 'OPENSHELL_SANDBOX_POLICY'
+        message: "name the variable that replaces the policy of the image"
+    forbid:
+      - pattern: 'only the agent (may|can) reach'
+        message: "child processes share the access, so it does not belong to the agent alone"
