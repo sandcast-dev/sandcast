@@ -4,14 +4,15 @@
 // openshell:docs/about/architecture.mdx:16-24,30-36,41-49,81-92,111-120
 // openshell:docs/how-it-works/gateways/overview.mdx:11-16
 // openshell:docs/how-it-works/sandboxes/overview.mdx:11
-// openshell:docs/how-it-works/workspaces.mdx:11-18,28-32,47-64
-// openshell:docs/how-it-works/providers/overview.mdx:26-32,115-125,148-149,204-206
+// openshell:docs/how-it-works/workspaces.mdx:11-18,28-32,47-68
+// openshell:docs/how-it-works/providers/overview.mdx:26-32,115-125,134-149,204-206
 // openshell:docs/how-it-works/providers/profiles.mdx:11,23-26,36,1216-1218,1344-1358
 // openshell:docs/how-it-works/policies/overview.mdx:11-14,35-42,52-88
 // openshell:docs/how-it-works/policies/manage-policies.mdx:33-67,99-103,332-337
 // openshell:docs/how-it-works/policies/default-policy.mdx:15-39,56-61
 // openshell:docs/how-it-works/policies/network-rules.mdx:18-30,56-85
-// openshell:docs/how-it-works/policies/schema.mdx:601-607
+// openshell:docs/how-it-works/policies/schema.mdx:70-88,601-607
+// openshell:docs/how-it-works/policies/advisor.mdx:20-27,53-60,150-171
 // openshell:crates/openshell-supervisor/src/lib.rs:1241-1254,3137-3193
 // openshell:crates/openshell-server/src/grpc/policy.rs:3064-3085,3627-3692
 // openshell:crates/openshell-policy/src/compose.rs:56-91
@@ -26,11 +27,14 @@
 // sandcast:internal/policy/policy.go:148-158,237-239
 // sandcast:internal/plan/plan.go:31,975-1005
 // sandcast:internal/plan/fragments.go:17
-// sandcast:internal/pipeline/profiles.go:256-262,343-351
+// sandcast:internal/plan/encode.go:20-28,338-374
+// sandcast:internal/fsutil/layout.go:122-125
+// sandcast:components/go.yaml:17-24
+// sandcast:internal/pipeline/profiles.go:256-262,325-351,401-421
 
 In an OpenShell sandbox, a program can reach a server only if a rule allows this program to use this server.
-The image that sandcast builds contains no such rule, so a new sandbox has no network access at first.
-You give it access by attaching providers, which you create from the profiles that sandcast writes.
+The image that sandcast builds contains no such rule, so without a provider, a new sandbox normally has no network access.
+You create providers from the profiles that sandcast writes, and attach them to the sandbox.
 
 == The parts and their names
 
@@ -50,29 +54,26 @@ The name does not refer to the sandbox directory, which is mounted at `/sandbox`
 
 == The profile describes access, the provider grants it
 
-A profile is a reusable description, and a provider is one stored entry made from it.
 The profile `claude-code` says that Claude Code needs an Anthropic API key and can use it at `api.anthropic.com` and two other hosts.
-The key itself is not in the profile.
-A provider made from this profile stores one actual key, and a second provider from the same profile can store a different one.
+The key itself is stored in a provider made from this profile, and a second provider can store a different key.
+Programs in the sandbox see only a placeholder, and OpenShell inserts the key into requests to approved endpoints.
 
-The key in the provider does not enter the sandbox.
-Programs there see a placeholder, and OpenShell inserts the real value only into requests to approved endpoints.
-
-Some profiles need no credential.
-Downloads from the public Go module proxy are anonymous, for example, so a provider from the profile `go-proxy` stores no secret.
-You still have to create it, because a sandbox gets its access from providers and not from profiles.
+The profile `go-proxy` needs no credential, because downloads from the public Go module proxy are anonymous.
+You still have to create a provider from it, because only providers can be attached to a sandbox.
 
 `sandcast profiles import` copies profiles to the gateway and creates no providers.
-The import alone therefore grants nothing.
-OpenShell attaches only the providers that you name.
+Importing a new profile therefore grants nothing.
+With `--update`, however, the command also replaces existing profiles, which changes the access of every provider made from them, also in running sandboxes.
 
-On a shared gateway, creating a provider requires an administrator role.
-Other members of the workspace can attach the providers that exist there.
+OpenShell attaches only the providers that you name.
+If you name a profile instead, such as `claude-code`, the CLI can create the provider from a credential on your machine, by default after a prompt.
+On a shared gateway with user roles, only administrators create providers, and other members of the workspace attach them.
+On a local gateway without such roles, you are an administrator yourself.
 xref:platform/profiles.adoc[Manage provider profiles] covers the import and the choice of the workspace, and xref:developer/run-sandbox.adoc[Start a sandbox] shows how to create and attach a provider.
 
 == The gateway puts the policy together
 
-The upper half of the diagram shows where the rules of a sandbox come from, and the lower half shows how OpenShell applies them to one request of the `go` command.
+The diagram shows where the rules of a sandbox come from and how OpenShell applies them to a request of the `go` command.
 
 image::network-access.svg["Policy file from the image and one rule from the attached go-proxy provider form the effective policy on the gateway, and the supervisor outside the sandbox uses it to allow or deny the request of the go command to proxy.golang.org",role=expand]
 
@@ -86,8 +87,11 @@ The attached providers are the second source.
 For each of them, the gateway adds one network rule with the endpoints and binaries of its profile.
 The base policy and these rules together are the _effective policy_, which applies to the sandbox.
 
-Without a provider, the effective policy has no network rule, and OpenShell denies every outbound connection.
-The only other way to get access is a network rule that someone adds to the base policy in OpenShell.
+If the effective policy has no network rule, OpenShell denies every outbound connection.
+Besides the providers, there are other sources of rules.
+You can add network rules to the base policy yourself, and a global policy from an administrator can contain some.
+OpenShell also turns blocked connections into proposals for new rules, and an agent can submit proposals too if you enable that.
+By default, each proposal waits for your review, but in automatic approval mode OpenShell approves those that pass its risk checks.
 
 Network rules can change while a sandbox runs, so you can attach or detach a provider without creating the sandbox again.
 The rules for files and processes are fixed when it starts.
@@ -96,8 +100,7 @@ The rules for files and processes are fixed when it starts.
 
 The gateway sends the effective policy to the _supervisor_, the part of OpenShell that makes the decisions.
 OpenShell creates it together with the sandbox but runs it outside, with Podman for example in a container of its own.
-The sandbox itself makes no decisions, because the untrusted agent runs there.
-It only reports which program wants to connect where, and the connection to the supervisor is its only way out.
+The sandbox, where the untrusted agent runs, only reports which program wants to connect where, and the supervisor is its only way out.
 
 Suppose that you start `go` in a sandbox with a `go-proxy` provider, and `go` needs a module.
 The rule from this provider lists the `go` binary with its path in your image, and three hosts on port 443:
@@ -113,8 +116,9 @@ If you run `curl` in your shell with the same address, the supervisor denies the
 Two rules do not complement each other either.
 With a `claude-code` provider attached as well, `go` in your shell still cannot reach `api.anthropic.com`, because no single rule contains both.
 
-A rule for a host covers everything that the host serves.
-`storage.googleapis.com`, for example, serves every public Google Cloud Storage bucket, not only Go modules.
+A rule can also restrict the requests, for example to reading from an API.
+The `go-proxy` rule has no such restriction, so it covers everything that its hosts serve.
+`storage.googleapis.com` serves every public Google Cloud Storage bucket, not only Go modules.
 
 == Programs pass their access on
 
@@ -122,16 +126,14 @@ A rule also applies to all processes that a listed binary starts, directly or th
 If Claude Code opens a shell and runs `curl` there, this `curl` can reach the endpoints of Claude Code, although the profile does not list it.
 In the same way, a program that `go` starts can reach the three hosts of the Go module proxy.
 
-Access does not pass in the other direction.
-Claude Code can run `go`, and `go` can then download modules, but Claude Code itself cannot connect to `proxy.golang.org`.
+Access does not pass in the other direction: Claude Code can run `go` to download modules, but it cannot connect to `proxy.golang.org` itself.
 
 When you decide whether to attach a provider, consider what the listed programs can start.
-For an agent that runs shell commands, that can be any tool in the image.
+For an agent that runs shell commands, that is any program it can run, including one that it writes or downloads.
 
 == What replaces the policy of the image
 
-OpenShell uses the policy file in the image only if nothing else supplies a policy.
-Four things take precedence over it:
+Four things take precedence over the policy file in the image:
 
 [cols="2,3,2"]
 |===
@@ -154,9 +156,10 @@ Four things take precedence over it:
 |Not added
 |===
 
-The policy in the image also allows sandbox processes to read `/opt/mise` and `/opt/sandcast`, where sandcast puts tools and the shell configuration.
-The default policy of OpenShell does not include these directories.
-If another policy replaces the one in the image and does not allow them either, the tools and the shell configuration there are not accessible, even though the network rules from the providers still apply.
+The policy in the image also gives sandbox processes access to the directories that sandcast uses under `/opt`.
+Examples are `/opt/mise` for tools, `/opt/sandcast` for the shell configuration, and `/opt/go` for Go modules.
+The default policy of OpenShell does not include them, so it blocks the tools and the shell configuration there, unless OpenShell cannot apply the file rules and runs the sandbox without them (`best_effort`).
+To write a policy of your own, start from `.sandcast/build/openshell/policy.yaml`, the generated file that sandcast copies into the image.
 
 With a global policy, an attached provider adds no network access at all.
 Only an administrator of the gateway can set or delete such a policy.
