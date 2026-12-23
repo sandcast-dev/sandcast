@@ -320,8 +320,8 @@ sandcast build --platform linux/amd64 --verify --push=false &&
 +
 [source,bash]
 ----
-podman push quay.io/<user>/greeter:1-amd64
-sandcast profiles import --gateway <amd64-gateway> --workspace greeter
+podman push quay.io/<user>/greeter:1-amd64 &&
+  sandcast profiles import --gateway <amd64-gateway> --workspace greeter
 ----
 +
 If the variable `OPENSHELL_GATEWAY_ENDPOINT` is set, remove it first, because it takes precedence over `--gateway`.
