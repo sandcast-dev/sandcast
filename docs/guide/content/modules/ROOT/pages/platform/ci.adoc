@@ -274,6 +274,8 @@ GitHub does not pass secrets to workflows that a forked repository triggers, so 
 The workflow does not protect the token from people who can write to your repository.
 GitHub gives them https://docs.github.com/en/actions/reference/security/secure-use[read access to all repository secrets], and a pull request from a branch in the same repository can change the workflow itself.
 If that is a risk, store the token in an https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments[environment] that allows only your default branch or requires a reviewer.
+Then delete the repository secrets, because a changed workflow could still read them.
+For private repositories, both kinds of protection depend on your GitHub plan.
 An environment applies to a whole job, so the build and push for `main` then need a job of their own.
 ====
 
