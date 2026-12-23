@@ -236,6 +236,7 @@ It starts bash, and two startup files then switch to the configured shell:
 
 If the image has no bash, OpenShell starts `/bin/sh`, and nothing switches to zsh.
 To use zsh with such a base image, add the component `bash` too.
+To use bash with your configuration, set it as `shell.program`, because the component alone installs it without one.
 
 In an image with bash, you get the following:
 
@@ -264,7 +265,7 @@ The shells do not read `.zshrc`, `.bashrc`, or `.profile` from the sandbox direc
 There are two exceptions:
 
 * bash on a base image whose bash has no system-wide `bashrc`, such as Fedora and RHEL.
-An interactive bash that OpenShell starts directly reads `.bashrc` there.
+An interactive bash that OpenShell starts directly and not as a login shell reads `.bashrc` there.
 * A zsh that sandcast does not know about, because the recipe or fragment of another component installs it.
 It reads the zsh startup files there.
 To avoid this, add `zsh` as a component.

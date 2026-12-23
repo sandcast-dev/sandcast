@@ -414,6 +414,6 @@ Otherwise, a project that you do not trust could run code as soon as you open a 
 This applies to your own files there too, so change the configuration in the manifest and build again.
 
 There are two exceptions.
-In base images whose bash has no system-wide `bashrc`, such as Fedora and RHEL, an interactive bash reads `.bashrc` from the home directory, which is the sandbox directory in a sandbox.
+In base images whose bash has no system-wide `bashrc`, such as Fedora and RHEL, an interactive bash that is not a login shell reads `.bashrc` from the home directory, which is the sandbox directory in a sandbox.
 The same is true for the startup files of a zsh that a fragment or the recipe of another component installs.
 xref:reference/image.adoc[Image contents] has the details.
