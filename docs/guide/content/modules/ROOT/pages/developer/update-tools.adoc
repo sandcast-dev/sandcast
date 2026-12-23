@@ -8,16 +8,18 @@
 // sandcast:internal/component/types.go:189-212
 // sandcast:internal/plan/select.go:149-174
 // sandcast:internal/plan/delta.go:131-179
-// sandcast:internal/plan/plan.go:283-289,390-411,421-424,900-935
+// sandcast:internal/plan/plan.go:283-289,390-411,421-424,793-811,900-935
+// sandcast:internal/verify/verify.go:90-108
+// sandcast:internal/probe/types.go:170-180
 // sandcast:internal/plan/fragments.go:56-74,111-136
 // sandcast:internal/pipeline/validate.go:15-77
 // sandcast:internal/probe/probe.go:57-127,207-250
 // sandcast:internal/cli/plan.go:87-95,119-121
-// sandcast:internal/cli/build.go:68,132-138
+// sandcast:internal/cli/build.go:68,96-98,132-138
 // sandcast:internal/build/build.go:153-156,237-239
 // sandcast:internal/fsutil/layout.go:203-226
 // sandcast:internal/manifest/manifest.go:119-139
-// sandcast:internal/pipeline/build.go:93-100
+// sandcast:internal/pipeline/build.go:73-102
 // sandcast:internal/profile/adapt.go:99-105
 // sandcast:internal/cli/profiles.go:186-252
 // sandcast:components/claude-code.yaml:6-9
@@ -36,7 +38,8 @@
 
 A rebuild alone does not give you newer tools.
 The lockfile, `.sandcast/mise.lock`, holds the exact version of every tool that mise installs, and the build installs these versions.
-To update, you first change what the manifest or the lockfile asks for, and then you <<rebuild>>.
+To update a tool, you change the manifest or the lockfile and then <<rebuild,rebuild>>.
+The default base image and the system packages are not in the lockfile, and a rebuild can change them.
 
 Run the commands on this page in the project directory.
 
@@ -150,8 +153,8 @@ Only a component that mise installs needs `sandcast lock` afterwards.
 == Lock all platforms in one command
 
 Without `--platform`, `sandcast lock` covers one platform: the one in the `platform` field of the manifest, or else the platform of your machine.
-This is a problem when a version changes, with or without `--bump`.
-The new version then has an entry for this platform only, and the output does not mention that the other one is missing:
+This is a problem when you add a tool or when a version changes, with or without `--bump`.
+The tool then has an entry for this platform only, and the output does not mention that the other one is missing:
 
 ----
 $ sandcast lock
@@ -178,7 +181,7 @@ If the pull fails, sandcast uses the copy on your machine, if there is one, and 
 What you do depends on `base_image` in the manifest:
 
 * With the default image, you do not have to change anything.
-The line `digest:` in the output of `sandcast plan` shows which image you get.
+The line `digest:` in the output of `sandcast plan` shows the image of this plan, but the build pulls again and can get a newer one.
 * With a versioned tag, write the new tag into the manifest.
 * With a digest, write the new digest into the manifest.
 
@@ -194,14 +197,16 @@ xref:platform/base-images.adoc#pin-the-image-to-a-digest[Pin the image to a dige
 == Update system packages
 
 Packages such as `git` and `zsh` come from the package manager of the base image and are not in the lockfile.
-A `version` in their manifest entry does not select a version, because sandcast only compares it with the package in the base image.
+A `version` in their manifest entry does not select a version, it is only a condition that sandcast checks.
+If the package in the base image does not match, sandcast reports it as unresolvable, and if the package in the built image does not match, `--verify` fails.
 
 Look at the `ACTION` column of `sandcast plan`:
 
 * `skip` means that the package is already in the base image.
 You get a newer one with a newer base image.
 * `install` means that the build installs the version that the package manager offers.
-A rebuild on the same machine can reuse an older result, so build with `--no-cache-layers` to install the packages again.
+A rebuild on the same machine can reuse an older result.
+To install the packages again, use `sandcast build --verify --push=false --no-cache-layers` as the build step under <<rebuild>>.
 
 [#rebuild]
 == Rebuild
@@ -228,8 +233,11 @@ Check: the last line reports `0 failed`, and the `VERSION` column shows the new 
 sandcast build --verify --push=false
 ----
 // expect: exit 0 and contains " 0 failed"
++
+This builds the image for one platform.
+Every other platform needs its own build with `--platform`, see xref:platform/other-architectures.adoc[Build for another architecture].
 
-. Commit the manifest and the lockfile together, so that other machines build with the same tool versions:
+. Commit the manifest and the lockfile together, so that other machines build with the same versions of the tools that mise installs:
 +
 [source,bash]
 ----
@@ -259,7 +267,7 @@ Run `sandcast plan --no-cache` and then build, because `sandcast build` does not
 |Layer cache of podman
 |The results of the installation steps.
 |For newer system packages, or if a fragment downloads something without a fixed version.
-Run `sandcast build --no-cache-layers`, which downloads all tools again.
+Build with `sandcast build --verify --push=false --no-cache-layers`, which downloads all tools again.
 |===
 
 The message `probe cache hit: no container started` refers only to the probe.
@@ -269,6 +277,6 @@ sandcast pulls the base image before it looks into this cache.
 
 A rebuild changes neither the image nor the policy of an existing sandbox, and the `openshell` CLI has no command to replace the image.
 To use the new tools, create a new sandbox.
-Before that, push the image with its new tag, and import the network profiles again, for the workspace `greeter` with `sandcast profiles import --workspace greeter --update`.
+Before that, push the image with its new tag, unless a local gateway uses it directly, and import the network profiles again, for the workspace `greeter` with `sandcast profiles import --workspace greeter --update`.
 The profiles contain the paths of the programs, and these paths can include the version, as in `/opt/mise/installs/claude/2.1.356/claude`.
 xref:developer/run-sandbox.adoc#after-a-new-build[After a new build] has the steps and says what `--update` means for sandboxes that are still running.
