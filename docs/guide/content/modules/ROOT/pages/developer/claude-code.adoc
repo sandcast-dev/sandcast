@@ -263,6 +263,7 @@ The base image may already contain Node.js, and the component makes sure of it.
 * Replace paths that exist only on your machine, such as `/opt/homebrew/bin/server`.
 * The build generates no network profile for the server.
 The component `node` brings the profile `npm`, which allows downloads from `registry.npmjs.org`, and you need a provider for it, without a credential.
+With the shipped profile, packages with a scope, such as `@example/server`, cannot be downloaded, see xref:reference/status.adoc#npm-scopes[Packages with a scope from npm].
 If the server contacts other hosts, write a profile for them, see xref:platform/profiles.adoc[Manage provider profiles].
 
 === Cases without a recipe
