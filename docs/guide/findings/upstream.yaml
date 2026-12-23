@@ -11,7 +11,8 @@ findings:
   evidence: 'build.Run pushes; Verify is called only afterwards, at line 83. The same
     happens with `push: true` in the manifest. Derived from the source, not run against
     a registry.'
-  status: collected
+  status: reverified
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
 - id: UF-2
   source: sandcast
   kind: bug
@@ -22,7 +23,8 @@ findings:
     true`.'
   evidence: 'The capture sets `push: true` for a registry reference (skills/capture/SKILL.md:96),
     and the build pushes before the checks (internal/pipeline/build.go:65-88).'
-  status: collected
+  status: reverified
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
 - id: UF-3
   source: sandcast
   kind: doc-drift
@@ -33,7 +35,9 @@ findings:
     wins over it.
   evidence: openshell:crates/openshell-cli/src/main.rs:98-120 prefers the endpoint
     over the name.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/05-provider-profile-import.md
 - id: UF-4
   source: sandcast
   kind: doc-drift
@@ -44,7 +48,9 @@ findings:
     OpenShell does not store.
   evidence: openshell:crates/openshell-cli/src/main.rs:516-526 uses `OPENSHELL_WORKSPACE`,
     else `default`.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/05-provider-profile-import.md
 - id: UF-5
   source: sandcast
   kind: bug
@@ -55,7 +61,9 @@ findings:
     and `--update` then fails.
   evidence: The comparison uses only the id; the scope that internal/gateway/openshell.go:65-70
     parses is not used. Derived from the source, not reproduced on a gateway.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/05-provider-profile-import.md
 - id: UF-6
   source: sandcast
   kind: bug
@@ -64,10 +72,13 @@ findings:
     quote: u.Name == ""
   summary: On the OpenShell target a numeric base image user without a passwd entry
     is replaced by `sandbox` without a notice.
-  evidence: The comment at lines 42-43 says that such a user "stays numeric", which
-    holds only for the container target; the comment at lines 17-20 mentions only
-    root.
-  status: collected
+  evidence: 'The comment at lines 42-43 says that such a user "stays numeric", which
+    holds only for the container target. The effect depends on the engine: podman
+    6.2.1 adds a passwd entry for the user, so the name is not empty there and the
+    user is kept. Derived from the source.'
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-7
   source: sandcast
   kind: bug
@@ -79,7 +90,9 @@ findings:
     several `env` entries for a URL server, and a URL that is not http(s).'
   evidence: internal/pipeline/harness.go:34-47 and internal/profile/mcp.go run these
     checks only in `plan` and `build`. Seen in trials with `manifest validate`.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-8
   source: sandcast
   kind: bug
@@ -90,7 +103,9 @@ findings:
     <value>` and `curl -u`, values with spaces, numbers, and values that start with
     a path prefix.
   evidence: Seen in trials with made-up values.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/04-credential-handling-gaps.md
 - id: UF-9
   source: sandcast
   kind: bug
@@ -100,7 +115,9 @@ findings:
   summary: The error message of the component registry prints a password from the
     registry URL in clear text.
   evidence: Seen in a trial with a local server and `user:password@` in `SANDCAST_COMPONENT_REGISTRY_URL`.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/04-credential-handling-gaps.md
 - id: UF-10
   source: sandcast
   kind: bug
@@ -112,7 +129,9 @@ findings:
     flagged.
   evidence: openshell:docs/how-it-works/policies/network-rules.mdx:57-61. Derived
     from the source.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/05-provider-profile-import.md
 - id: UF-11
   source: sandcast
   kind: bug
@@ -122,7 +141,9 @@ findings:
   summary: A credential in a dotfile is replaced by a placeholder without a notice,
     and the setting stops working.
   evidence: The list of replacements is discarded. Seen in a run.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/04-credential-handling-gaps.md
 - id: UF-12
   source: sandcast
   kind: bug
@@ -134,7 +155,9 @@ findings:
     that cannot run.
   evidence: '`RUN ["/bin/echo","hi"]` and `RUN --mount=...` were promoted with exit
     code 0 in trials; the copy is in lines 134-215.'
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-13
   source: sandcast
   kind: bug
@@ -144,7 +167,9 @@ findings:
   summary: A fragment that contains only `WORKDIR` can be promoted, although the message
     says that a `RUN` step is required, and the recipe then no longer runs as root.
   evidence: Seen in a trial.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-14
   source: sandcast
   kind: doc-drift
@@ -154,7 +179,9 @@ findings:
   summary: The help of `promote --name` promises the existing name, but the code uses
     the key.
   evidence: internal/build/promote.go:66-68.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-15
   source: sandcast
   kind: bug
@@ -163,7 +190,9 @@ findings:
     quote: no mise tools in the manifest; nothing to lock
   summary: '`sandcast lock --json` prints plain text when there is nothing to lock.'
   evidence: The message goes to stdout before the JSON branch at line 85.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-16
   source: sandcast
   kind: naming-ux
@@ -173,7 +202,8 @@ findings:
   summary: The hint to delete the lockfile leads to the next format error with a recent
     mise.
   evidence: internal/mise/lock.go:105-107 accepts only format 3; see issue 32.
-  status: collected
+  status: reverified
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
 - id: UF-17
   source: sandcast
   kind: doc-drift
@@ -184,7 +214,8 @@ findings:
     write a lockfile format that sandcast refuses.
   evidence: internal/mise/lock.go:105-107. mise 2026.11.10 already failed in a run,
     so the bound named in issue 32 is probably too high.
-  status: collected
+  status: reverified
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
 - id: UF-18
   source: sandcast
   kind: naming-ux
@@ -194,7 +225,9 @@ findings:
   summary: The hint of `skills check` does not name `--scope project` when the outdated
     copy is the one in the project.
   evidence: Following the hint updates another copy.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-19
   source: sandcast
   kind: doc-drift
@@ -204,7 +237,9 @@ findings:
   summary: The README promises the same image, but the default base image has a moving
     tag and system packages are not locked.
   evidence: base-images.yaml:13-16 and internal/plan/fragments.go:28-54.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-20
   source: sandcast
   kind: doc-drift
@@ -214,7 +249,9 @@ findings:
   summary: The reference lists `components` as required; the code does not check it.
   evidence: internal/manifest/manifest.go:301-410; a manifest without the field is
     valid.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-21
   source: sandcast
   kind: doc-drift
@@ -225,7 +262,9 @@ findings:
     for tools from mise.
   evidence: The forms with `>=`, `^` and `~` failed in trials; docs/guides/build.md:66
     recommends a range too.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-22
   source: sandcast
   kind: doc-drift
@@ -234,7 +273,9 @@ findings:
     quote: shown in the plan as base image notes
   summary: '`sandcast plan` does not print the notes of a base image.'
   evidence: internal/cli/plan.go:78-122; the notes are only in `plan.yaml`.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-23
   source: sandcast
   kind: doc-drift
@@ -243,7 +284,8 @@ findings:
     quote: facts/<digest-hex>_<os>-<arch>.json
   summary: The names of the cache directories are out of date.
   evidence: internal/probe/cache.go:22-33 writes `facts-v4` and `checks-v4`.
-  status: collected
+  status: reverified
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
 - id: UF-24
   source: sandcast
   kind: doc-drift
@@ -252,7 +294,9 @@ findings:
     quote: Not read by sandcast.
   summary: sandcast reads both variables itself, for the check of the gateway.
   evidence: internal/gateway/openshell.go:209,236.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-25
   source: sandcast
   kind: doc-drift
@@ -262,7 +306,9 @@ findings:
   summary: Rosetta is not enabled by default in recent podman releases.
   evidence: The release notes of podman 5.6.0 and containers.conf(5) give the default
     `false`.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-26
   source: sandcast
   kind: doc-drift
@@ -272,7 +318,9 @@ findings:
   summary: The recommended runner has a podman that is too old for sandcast.
   evidence: .github/workflows/ci.yml:42-43 says that sandcast needs podman 5; the
     runner has 4.9.3. The example at line 113 also pushes before the checks.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-27
   source: sandcast
   kind: doc-drift
@@ -282,7 +330,9 @@ findings:
   summary: The variable has no effect on `sandcast lock`, which uses no container
     engine.
   evidence: internal/cli/lock.go.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-28
   source: sandcast
   kind: doc-drift
@@ -292,7 +342,9 @@ findings:
   summary: The build downloads the mise release binary from GitHub and checks its
     sha256.
   evidence: internal/plan/fragments.go:74-81.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-29
   source: sandcast
   kind: doc-drift
@@ -301,7 +353,9 @@ findings:
     quote: attached to it at start
   summary: Providers can also be attached to and detached from an existing sandbox.
   evidence: openshell:docs/how-it-works/providers/profiles.mdx:1344-1358.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-30
   source: sandcast
   kind: doc-drift
@@ -310,7 +364,9 @@ findings:
     quote: installed under `/etc`
   summary: The shell configuration is installed under `/opt/sandcast`.
   evidence: internal/plan/plan.go:28-42.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-31
   source: sandcast
   kind: doc-drift
@@ -320,7 +376,9 @@ findings:
   summary: 'The skill contradicts itself: step 1 always passes `--platform` for a
     remote gateway.'
   evidence: skills/capture/SKILL.md:93-97.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-32
   source: sandcast
   kind: doc-drift
@@ -330,7 +388,9 @@ findings:
   summary: A pattern without a slash matches at any depth of the search, not only
     in the project root.
   evidence: internal/capture/match.go:231-240.
-  status: collected
+  status: handed-off
+  reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  document: brainstorm/06-small-fixes-from-the-guide.md
 - id: UF-33
   source: openshell
   kind: doc-drift
@@ -339,8 +399,12 @@ findings:
     quote: Policy enforcement itself happens inside each sandbox
   summary: The page says that policy enforcement happens inside each sandbox, but
     the supervisor outside it decides about network access.
-  evidence: 'docs/about/architecture.mdx:41-44: "it never makes policy decisions".'
-  status: collected
+  evidence: 'docs/about/architecture.mdx:42-44: "The supervisor is trusted and makes
+    the decisions. The sandbox shares the boundary with the untrusted agent, so it
+    never makes policy decisions." The proxy and OPA run in the supervisor.'
+  status: handed-off
+  reverified_commit: b6052a17635092513eced8573c75310377bdf6a6
+  document: specs/brainstorm/09-provider-and-policy-fixes.md
 - id: UF-34
   source: openshell
   kind: doc-drift
@@ -349,9 +413,14 @@ findings:
     quote: and a local gateway with one command
   summary: The installation page promises a local gateway with one command, but the
     packages of v0.1.13 contain no local compute driver.
-  evidence: tasks/scripts/release.py:295-316, docs/extensibility/drivers.mdx:26-35.
-    Not tried on a machine.
-  status: collected
+  evidence: The Homebrew formula and the macOS gateway archives of v0.1.13 and v0.1.14
+    contain only the Kubernetes driver, and neither release has a driver asset. docs/extensibility/drivers.mdx
+    says that the gateway launches the Docker, Podman and MicroVM drivers from ai-openshell/desktop,
+    which has no release. Checked by inspecting the published files, not by installing
+    them.
+  status: handed-off
+  reverified_commit: b6052a17635092513eced8573c75310377bdf6a6
+  document: specs/brainstorm/08-local-installation-without-compute-drivers.md
 - id: UF-35
   source: openshell
   kind: doc-drift
@@ -360,9 +429,14 @@ findings:
     quote: Received HTTP code 403 from proxy after CONNECT
   summary: The tutorial shows a 403 for a denied connection, but a transparent connection
     normally fails with EACCES.
-  evidence: crates/openshell-supervisor-network/src/proxy.rs:831-869 and crates/openshell-sandbox/src/network_broker.rs:1172-1174;
-    docs/observability/overview.mdx:95-99 fits the code.
-  status: collected
+  evidence: A denied transparent connection is answered with EACCES (crates/openshell-sandbox/src/network_broker.rs),
+    and OpenShell removes the proxy variables from the environment of the sandbox
+    (crates/openshell-sandbox/src/process.rs). The command in the tutorial is also
+    `curl -s`, which prints no error message at all. Derived from the source, not
+    run in a sandbox.
+  status: handed-off
+  reverified_commit: b6052a17635092513eced8573c75310377bdf6a6
+  document: specs/brainstorm/09-provider-and-policy-fixes.md
 - id: UF-36
   source: openshell
   kind: missing-doc
@@ -371,7 +445,9 @@ findings:
     quote: '| `request_authority_mismatch` |'
   summary: The table of error codes lacks `credential_placement_mismatch`.
   evidence: crates/openshell-supervisor-network/src/l7/relay.rs:715.
-  status: collected
+  status: handed-off
+  reverified_commit: b6052a17635092513eced8573c75310377bdf6a6
+  document: specs/brainstorm/09-provider-and-policy-fixes.md
 - id: UF-37
   source: openshell
   kind: bug
@@ -380,9 +456,13 @@ findings:
     quote: if provider.profile_workspace != workspace
   summary: A profile of the whole gateway can be deleted although providers in workspaces
     still use it, and these providers lose their rules.
-  evidence: Only providers created with `--global-profile` block the deletion; crates/openshell-server/src/grpc/policy.rs:3639-3650.
-    Derived from the source.
-  status: collected
+  evidence: providers_using_profile skips a provider whose profile_workspace is not
+    empty, but such a provider can resolve to the platform profile (crates/openshell-server/src/provider_profile_sources.rs:771-773).
+    The test delete_global_provider_profile_checks_providers_in_every_workspace covers
+    only a provider with an empty profile_workspace. Derived from the source.
+  status: handed-off
+  reverified_commit: b6052a17635092513eced8573c75310377bdf6a6
+  document: specs/brainstorm/09-provider-and-policy-fixes.md
 - id: UF-38
   source: openshell
   kind: naming-ux
@@ -392,4 +472,129 @@ findings:
   summary: The hint for a user who is not a member suggests the role `user`, also
     when the call needs `admin`.
   evidence: The same text is used for every call.
-  status: collected
+  status: handed-off
+  reverified_commit: b6052a17635092513eced8573c75310377bdf6a6
+  document: specs/brainstorm/09-provider-and-policy-fixes.md
+clusters:
+- id: UC-1
+  source: sandcast
+  title: 'Credentials: gaps in the scan, a silent replacement, and a password in an
+    error message'
+  rationale: All three concern how sandcast finds and hides credential values.
+  status: handed-off
+  findings:
+  - UF-8
+  - UF-9
+  - UF-11
+  document: brainstorm/04-credential-handling-gaps.md
+  run: 2026-12-23-upstream
+- id: UC-2
+  source: sandcast
+  title: 'Provider profiles: import conflicts, script tools, and misleading help texts'
+  rationale: They affect the way from the built profiles to a gateway, and whether
+    a tool gets its access.
+  status: handed-off
+  findings:
+  - UF-3
+  - UF-4
+  - UF-5
+  - UF-10
+  document: brainstorm/05-provider-profile-import.md
+  run: 2026-12-23-upstream
+- id: UC-3
+  source: sandcast
+  title: Promoting a fragment can produce a recipe that does not work
+  rationale: All of them are in sandcast promote and appear only in a later build.
+  status: handed-off
+  findings:
+  - UF-12
+  - UF-13
+  - UF-14
+  document: brainstorm/06-small-fixes-from-the-guide.md
+  run: 2026-12-23-upstream
+- id: UC-4
+  source: sandcast
+  title: 'Commands accept or report too little: manifest validate, base image user,
+    lock --json, skills check'
+  rationale: In each case the user gets no hint, or a wrong one, at the point where
+    the problem starts.
+  status: handed-off
+  findings:
+  - UF-6
+  - UF-7
+  - UF-15
+  - UF-18
+  document: brainstorm/06-small-fixes-from-the-guide.md
+  run: 2026-12-23-upstream
+- id: UC-5
+  source: sandcast
+  title: Documentation does not match the code
+  rationale: Small corrections in the README, the guides, the reference, and the capture
+    skill that fit into one change.
+  status: handed-off
+  findings:
+  - UF-19
+  - UF-20
+  - UF-21
+  - UF-22
+  - UF-24
+  - UF-25
+  - UF-26
+  - UF-27
+  - UF-28
+  - UF-29
+  - UF-30
+  - UF-31
+  - UF-32
+  document: brainstorm/06-small-fixes-from-the-guide.md
+  run: 2026-12-23-upstream
+- id: UC-6
+  source: openshell
+  title: The documented local installation contains no Docker, Podman, or MicroVM
+    driver
+  rationale: It stops a new user at the first sandbox and needs a decision about the
+    packages, not only about the text.
+  status: handed-off
+  findings:
+  - UF-34
+  document: specs/brainstorm/08-local-installation-without-compute-drivers.md
+  run: 2026-12-23-upstream
+- id: UC-7
+  source: openshell
+  title: Documentation of policy enforcement and denied connections differs from the
+    behavior
+  rationale: Three places in the documentation of the same topic, which one change
+    can correct.
+  status: handed-off
+  findings:
+  - UF-33
+  - UF-35
+  - UF-36
+  document: specs/brainstorm/09-provider-and-policy-fixes.md
+  run: 2026-12-23-upstream
+- id: UC-8
+  source: openshell
+  title: A platform provider profile can be deleted while workspace providers still
+    use it
+  rationale: A gap in the check that protects profiles in use.
+  status: handed-off
+  findings:
+  - UF-37
+  document: specs/brainstorm/09-provider-and-policy-fixes.md
+  run: 2026-12-23-upstream
+- id: UC-9
+  source: openshell
+  title: The hint for a user who is not a workspace member always suggests the role
+    user
+  rationale: A small proposal for the wording of one message.
+  status: handed-off
+  findings:
+  - UF-38
+  document: specs/brainstorm/09-provider-and-policy-fixes.md
+  run: 2026-12-23-upstream
+excluded:
+- UF-1
+- UF-2
+- UF-16
+- UF-17
+- UF-23
