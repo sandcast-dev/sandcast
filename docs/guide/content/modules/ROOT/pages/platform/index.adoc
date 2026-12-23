@@ -1,5 +1,95 @@
-= Overview
-:guide-no-sources:
+= Platform overview
 
-// STUB
-This page will describe what a platform engineer provides to the developers and in which order.
+// Sources:
+// why:use-cases@2a43920e
+// why:outcome@4b5fc80b
+// openshell:docs/about/overview.mdx:11
+// openshell:docs/how-it-works/gateways/overview.mdx:11-19
+// openshell:docs/how-it-works/workspaces.mdx:11-14,28-32,49-68
+// openshell:docs/how-it-works/providers/overview.mdx:26-32,149-150
+// openshell:docs/how-it-works/policies/network-rules.mdx:64-70
+// openshell:docs/how-it-works/sandboxes/overview.mdx:201-216
+// sandcast:README.md:3-5,13-15
+// sandcast:base-images.yaml:8-16
+// sandcast:internal/gateway/openshell.go:239-282
+// sandcast:internal/pipeline/profiles.go:264-361
+// sandcast:internal/pipeline/pipeline.go:156-169
+// sandcast:internal/build/resolve.go:38-72
+// sandcast:internal/plan/delta.go:73-178
+// sandcast:internal/profile/adapt.go:93-113
+// sandcast:internal/plan/fragments.go:111-136
+// sandcast:internal/profile/tiers.go:16-37
+// mise:docs/dev-tools/index.md:7-9
+// mise:docs/dev-tools/mise-lock.md:8-11
+
+You run an OpenShell gateway for several projects, and each project brings its own sandbox image.
+The network rules must match the paths inside each image, so rules written for one image can fail for the next.
+In this section you set up the gateway so that every project delivers its image together with the network rules that fit exactly this image.
+The files that describe an image are in the repository of the project, so your CI can build it again without an agent.
+
+*Start with xref:platform/gateway.adoc[Prepare the gateway and deliver images].*
+
+== Who does what
+
+OpenShell is an open-source runtime that runs AI agents in isolated environments, called sandboxes, and limits which files, credentials, and servers they can reach.
+Its gateway creates the sandboxes, stores the credentials, and hands each sandbox its rules.
+
+sandcast is the command-line program that your developers run in their projects.
+It builds a sandbox image with the tools of the project and writes a _provider profile_ for each service that these tools use.
+A profile names the servers and the programs that can connect to them.
+
+OpenShell recognizes a program by the real path of its executable.
+With hand-written profiles, somebody has to look up these paths in every image.
+sandcast looks them up during the build and writes them into the profiles, and `sandcast profiles import` sends the result to the gateway through the `openshell` CLI.
+
+An imported profile alone opens no connection for a new sandbox.
+Somebody also creates a provider from it, with the credential if the service needs one, and attaches it to the sandbox.
+xref:network-access.adoc[OpenShell and network access] explains these terms, and xref:how-it-works.adoc[How sandcast works] describes the build.
+
+== Decisions in order
+
+For a first sandbox you need the first two decisions and the platform from the last one.
+The others can follow later.
+
+. *Gateway and workspaces.*
+Give each project a workspace, a separate area on the gateway, because profiles of two projects can have the same name but contain different paths.
+The roles you assign there decide whether developers import profiles and create providers themselves or wait for you.
+See xref:platform/gateway.adoc[Prepare the gateway and deliver images].
+
+. *Registry.*
+A remote gateway pulls the images from a registry.
+Developers need its address before they build, because it is part of the image name.
+The same page covers the push and the access to a private registry.
+
+. *Base image.*
+Without your own base image, projects start from a public one whose tag `latest` can move.
+If you provide one, developers select it with one line, and sandcast installs what it lacks, so you do not have to maintain the tools of every project.
+See xref:platform/base-images.adoc[Provide a base image].
+
+. *Profiles.*
+A tool can be in the image and still not reach its server, because no profile covers it.
+sandcast ships profiles for common services, and you add one for each internal service that the developers need.
+You also decide when a new import replaces old profiles, which can change the access of running sandboxes.
+See xref:platform/profiles.adoc[Manage provider profiles].
+
+. *CI.*
+A job builds from the committed files alone, so developers get an image that does not depend on somebody's laptop.
+It installs the tool versions from a committed lockfile.
+The lockfile comes from mise, which installs development tools and selects their versions for each project.
+See xref:platform/ci.adoc[Build in CI].
+
+. *Architectures.*
+An image must fit the processors of the machines that run the sandboxes, but sandcast builds for the developer's own machine unless told otherwise.
+Tell the developers which platform you use, `linux/amd64` or `linux/arm64`, before they build.
+xref:platform/other-architectures.adoc[Build for another architecture] compares emulation, a remote host, and a CI runner.
+
+== When something is denied
+
+xref:platform/network-denials.adoc[Fix import errors and network denials] starts from the message or symptom and leads to the cause, for a failed import as well as for a blocked connection.
+It also lists what developers should send you if they cannot find the cause themselves.
+
+[NOTE]
+====
+The steps with a gateway, a registry, or a CI service, and the builds for another architecture, were checked against source code and documentation, but not run for this guide.
+See xref:reference/status.adoc[Status and known limits].
+====
