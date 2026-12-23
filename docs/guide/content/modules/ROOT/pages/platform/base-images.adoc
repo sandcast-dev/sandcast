@@ -123,7 +123,7 @@ You can extend it with a file of your own if you want one of these things:
 * a description that the capture skill shows to developers
 * a sandbox directory other than `/sandbox` (see `overmount_home` below)
 
-The file is in the configuration directory of sandcast, also on macOS.
+sandcast reads the file from `~/.config/sandcast` on Linux and macOS, or from `$XDG_CONFIG_HOME/sandcast` if that variable is set.
 
 . Create the file `~/.config/sandcast/base-images.yaml`:
 +
