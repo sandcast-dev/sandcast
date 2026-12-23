@@ -67,8 +67,6 @@ If only the patch release is older, the import continues with a warning, but the
 . Test the connection and the login.
 +
 Check: the `Authentication` line says `Authenticated` or `Not required`.
-With `Failed` or `Unverified`, the login does not work or could not be tested, even if `Status` says `Connected`.
-The addition `authorization denied` after `Authenticated` is normal if you are not a Platform Admin.
 +
 [source,bash]
 ----
@@ -76,6 +74,8 @@ openshell status
 ----
 // expect: matches /Authentication:\s+(Authenticated|Not required)/
 +
+With `Failed` or `Unverified`, the login does not work or could not be tested, even if `Status` says `Connected`.
+The addition `authorization denied` after `Authenticated` is normal if you are not a Platform Admin.
 Compare the `Version` line with the expected release yourself, because sandcast checks only the CLI.
 
 === Local gateways need a separate driver
@@ -292,7 +292,7 @@ podman image inspect localhost/greeter:latest
 == When the localhost warning stays silent
 
 `sandcast build` and `sandcast profiles import` warn you if the image name starts with `localhost/` and the gateway is remote.
-It relies on the registration of the gateway in the `openshell` CLI, and it stays silent in these cases:
+The warning relies on the registration of the gateway in the `openshell` CLI, and it stays silent in these cases:
 
 * You registered a gateway on a cluster with `--local` through a port-forward, as the OpenShell instructions for Kubernetes show.
 * The gateway is local but uses another container engine than the build.
