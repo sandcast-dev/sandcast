@@ -1,0 +1,11 @@
+# Input register: material that informs the guide. Only references live here; raw
+# inputs are never copied into this project. Claims from inputs reach a page only after
+# they are verified against a pinned source.
+inputs:
+  - id: website
+    kind: document
+    location: https://github.com/sandcast-dev/sandcast-dev.github.io/blob/56fba19d8e8241dca71c06360ac31cfd916c9c4f/src/pages/index.astro
+    role: landing page texts, for positioning and wording
+    sha256: "c9843415746ae62c830c554ae350ba36091e752d6a40260c37dc153f4c65927e"
+    confidential: false
+    registered: "2026-12-23"

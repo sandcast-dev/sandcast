@@ -1,0 +1,60 @@
+# Guide project configuration (cc-guide schema 1).
+# Written by /guide:create from the intake interview; edit by hand when needed and
+# run `uv run tools/guide/guidecfg.py validate` afterwards. Unknown keys are errors.
+schema: 1
+
+title: "sandcast Guide"
+
+# Output adapter. Fixed after create.
+format: "antora"
+
+# Reader roles (entry page without extension, relative to the page directory).
+personas:
+  - id: developer
+    title: Developer
+    start: developer/index
+  - id: platform
+    title: Platform engineer
+    start: platform/index
+
+# Navigation sections in reading order.
+sections:
+  - id: overview
+    title: Overview
+    voice: concepts
+  - id: developer
+    title: Developer guide
+    voice: technical
+  - id: platform
+    title: Platform guide
+    voice: technical
+  - id: reference
+    title: Reference
+    voice: reference
+
+rigor: standard
+
+# No internal part: this repository is public. Confidential terms, if any, belong in
+# confidential.local.yaml (git-ignored), never in this file.
+internal:
+  enabled: false
+  confidential_terms: []
+  confidential_patterns: []
+
+# Optional cluster connections for /guide:validate (references only).
+clusters: {}
+
+validate:
+  extra_queries: []
+
+# Scheduled drift check (.github/workflows/guide-drift.yml at the repository root).
+drift:
+  schedule: "17 6 * * 1"
+
+upstream:
+  target: github
+
+branding:
+  wordmark: sandcast
+  theme: neutral
+  footer: none

@@ -1,0 +1,11 @@
+# Pinned sources and change requests (the baseline). Written by tools/guide/fetch.py.
+captured: '2026-12-23'
+sources:
+- id: sandcast
+  repo: https://github.com/sandcast-dev/sandcast
+  ref: main
+  commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+- id: openshell
+  repo: https://github.com/ai-openshell/openshell
+  ref: v0.1.13
+  commit: 18fae6bd0f145b6dcff94069478f2f5163e4f3de

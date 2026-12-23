@@ -1,0 +1,3 @@
+# Per-page content rules, checked by `make check` (tools/guide/check.py).
+# Page tasks add the rules for their page before writing it.
+rules: []
