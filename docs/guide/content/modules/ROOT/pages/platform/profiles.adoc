@@ -9,6 +9,7 @@
 // sandcast:internal/plan/references.go:15-28
 // sandcast:internal/build/resolve.go:41-72,115-188
 // sandcast:internal/build/build.go:173-201,204-245,372-393
+// sandcast:internal/profile/mcp.go:56-93
 // sandcast:internal/profile/adapt.go:16-18,93-135,182-254
 // sandcast:internal/profile/index.go:22-52
 // sandcast:internal/profile/load.go:13-17,69-129
@@ -80,7 +81,7 @@ To change a shipped profile, copy its file to `.sandcast/profiles/` and keep the
 A build includes the profiles that its components refer to.
 For example, `go` refers to `go-proxy`, and `git` to `github` and `gitlab`.
 `sandcast components list` shows the profiles of all components, and xref:reference/components.adoc[Components, fragments and recipes] describes the components.
-For Claude Code, the build also generates a profile for each MCP server with a URL, see xref:developer/claude-code.adoc[Claude Code and secrets].
+For Claude Code, the build also generates profiles for MCP servers with a URL, unless the profile `claude-code` already covers the host or the server is on a loopback address, see xref:developer/claude-code.adoc[Claude Code and secrets].
 
 == What the build changes
 
