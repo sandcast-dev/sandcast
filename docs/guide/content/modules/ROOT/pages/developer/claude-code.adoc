@@ -147,6 +147,7 @@ A server with a URL can have only one entry under `env`.
 If the server needs no token, leave out `env`.
 
 . In the same file, set a new tag, for example `tag: "2"` below `image`, so that the gateway does not use an old copy of the image.
+If you have used this tag before, take another one, also in the commands below.
 
 . Check the entry.
 `sandcast manifest validate` misses some mistakes in MCP servers, so use `plan`:

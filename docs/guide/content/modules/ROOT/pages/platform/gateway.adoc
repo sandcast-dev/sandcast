@@ -198,6 +198,9 @@ A registry works for every gateway that can pull from it, and a remote gateway o
 The image must also match the architecture of the machines that run the sandboxes.
 sandcast builds for the architecture of your own machine unless you say otherwise, so an arm64 laptop produces an image that does not fit an amd64 cluster.
 
+You need a project with a manifest.
+To create one for a test, see xref:developer/without-agent.adoc[Build without an agent].
+
 . Set the platform and the image name in `.sandcast/manifest.yaml`, with your registry account for `<user>`.
 The tag has its own field:
 +
