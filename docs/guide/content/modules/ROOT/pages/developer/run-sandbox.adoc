@@ -151,7 +151,7 @@ If the repository in the registry is private, the gateway needs credentials for 
 
 == Import the network profiles
 
-The build wrote one network profile for each service that your tools need, with the paths of the programs in your image.
+The build wrote the network profiles that the definitions of your tools name, with the paths of the programs in your image.
 The import copies these profiles to the gateway.
 
 . Look at the list of profiles:
