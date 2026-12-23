@@ -313,7 +313,7 @@ This behavior is derived from the source code of both projects.
 There are two ways around it:
 
 * Import with `--suffix`, so that your profiles have ids of their own.
-* Import the one file with the `openshell` CLI, which accepts the same id in a workspace.
+* Import the one file, as the last build wrote it, with the `openshell` CLI, which accepts the same id in a workspace.
 This also changes the existing providers in the workspace, as described in the caution above:
 +
 [source,bash]
@@ -354,7 +354,7 @@ openshell sandbox provider attach greeter greeter-go-own --workspace greeter --w
 ----
 // expect: exit 0
 
-After a successful import, the local `index.yaml` lists the new ids as `adapted_id`.
+A successful import also replaces the local files in `.sandcast/build/openshell/profiles/`: their names contain the new ids, such as `go-proxy-greeter.yaml`, and `index.yaml` lists these ids as `adapted_id`.
 The image still contains the ids without the suffix, also in its label `io.sandcast.profiles-index`.
 The next build writes the plain ids again, so repeat `--suffix` with every import, and add `--update` to replace the profiles from the last one.
 

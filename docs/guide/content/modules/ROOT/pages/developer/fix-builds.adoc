@@ -79,7 +79,7 @@ Run `echo $?` directly after the failed command:
 
 Read the output from the end.
 The line that starts with `sandcast:` names the problem.
-Above it, a failed image build prints the last 25 lines of the build log, unless you used `--verbose`.
+Above it, a failed image build prints the last 25 lines of the build log, unless you used `--verbose` or `--json`.
 
 Some failures have no such line.
 Look for `FAIL` in the tables of the checks, `failed:` after `sandcast lock`, `conflict:` after `sandcast plan`, and `.sandcast/manifest.yaml:` after `sandcast manifest validate`.
@@ -300,7 +300,7 @@ If the message is `no container engine found: install podman (preferred) or dock
 
 === `another sandcast build is running for target openshell`
 
-Another `sandcast plan`, `build`, or `verify` for the same target and project is still running, perhaps in another terminal or in Claude Code.
+Another `sandcast plan`, `build`, `verify`, `profiles export`, or `profiles import` for the same target and project is still running, perhaps in another terminal or in Claude Code.
 Wait until it ends and repeat your command.
 
 [#pass-1]
