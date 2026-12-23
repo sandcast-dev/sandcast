@@ -121,3 +121,16 @@ rules:
     forbid:
       - pattern: 'sandbox connect.*bash -i'
         message: "sandbox connect attaches to the main process and does not start bash -i"
+  # Bring your shell and dotfiles: who cleans up, where the files land, and what another machine changes.
+  - glob: content/modules/ROOT/pages/developer/shell-and-dotfiles.adoc
+    require:
+      - pattern: 'shell\.components'
+        message: "name the field for the tools that the shell configuration uses"
+      - pattern: '^sandcast manifest set-shell'
+        message: "show the command that stores the shell configuration"
+      - pattern: '^\|`/etc/gitconfig`'
+        message: "say in the table where the git settings land"
+      - pattern: '\bskipped\b'
+        message: "say that a missing file or an unknown component is skipped"
+      - pattern: '^== .*\bCI\b'
+        message: "have a section on another machine and CI"
