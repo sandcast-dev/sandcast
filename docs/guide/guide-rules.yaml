@@ -103,3 +103,21 @@ rules:
     forbid:
       - pattern: '[Ss]ix steps'
         message: "the capture skill has seven steps"
+  # Start a sandbox: from the image to an agent that works on the project.
+  - glob: content/modules/ROOT/pages/developer/run-sandbox.adoc
+    require:
+      - pattern: 'openshell provider create --name'
+        message: "create a provider for each profile"
+      - pattern: 'openshell sandbox create .*--from'
+        message: "create the sandbox from the image"
+      - pattern: '--provider'
+        message: "attach the providers to the sandbox"
+      - pattern: 'openshell sandbox upload'
+        message: "bring the project into the sandbox"
+      - pattern: 'openshell sandbox exec'
+        message: "open a shell with sandbox exec"
+      - pattern: '--platform'
+        message: "cover the platform of the gateway"
+    forbid:
+      - pattern: 'sandbox connect.*bash -i'
+        message: "sandbox connect attaches to the main process and does not start bash -i"
