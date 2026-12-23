@@ -51,7 +51,8 @@ jobs:
           curl -fsSL --retry 3 -o "$dir/SHASUMS256.txt" "$base/SHASUMS256.txt"
           want=$(grep -E "[ /*]${asset}\$" "$dir/SHASUMS256.txt" | awk '{print $1}')
           got=$(sha256sum "$dir/$asset" | awk '{print $1}')
-          test -n "$want" && test "$want" = "$got"
+          test -n "$want"
+          test "$want" = "$got"
           install -m 0755 "$dir/$asset" "$dir/bin/mise"
           echo "$dir/bin" >> "$GITHUB_PATH"
           "$dir/bin/mise" --version
