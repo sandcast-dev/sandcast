@@ -216,7 +216,7 @@ rules:
         message: "show how to look at the Rosetta setting"
       - pattern: '^podman pull --platform '
         message: "show how to get the base image for the own architecture back"
-      - pattern: '^podman tag '
+      - pattern: '^\s*podman tag '
         message: "give the images for both platforms different tags"
       - pattern: '^podman image inspect --format .*Architecture'
         message: "check the architecture of the finished image"
@@ -268,3 +268,66 @@ rules:
       - pattern: '(ghp_|sk-ant-|github_pat_)[A-Za-z0-9]'
         message: "no token-shaped text on the page"
     require_order: ['^== Where to look', '^== .*[Ll]ock', '^== .*plan', '^== .*pass 1', '^== .*[Cc]redential', '^== .*[Cc]heck', '^== .*no action']
+  # Fix import errors and network denials: messages, the order of the checks, and the logs.
+  - glob: content/modules/ROOT/pages/platform/network-denials.adoc
+    require:
+      - pattern: 'provider profile lint failed with'
+        message: "quote the message of the lint in a build"
+      - pattern: '^openshell policy get .*--full'
+        message: "show the effective policy"
+      - pattern: '^openshell sandbox provider list '
+        message: "check which providers are attached"
+      - pattern: '^openshell logs .*--source sandbox'
+        message: "show the command that lists the denials"
+      - pattern: '`--level warn`'
+        message: "say that this filter hides the denials"
+      - pattern: '`policy_denied`'
+        message: "explain the error policy_denied"
+      - pattern: '`credential_endpoint_mismatch`'
+        message: "explain the error credential_endpoint_mismatch"
+      - pattern: 'OPENSHELL_SANDBOX_POLICY'
+        message: "name the variable that replaces the policy of the image"
+    forbid:
+      - pattern: '^openshell logs .*--level warn'
+        message: "this filter hides the denials"
+    require_order: ['^== .*lint', '^== .*import', '^openshell sandbox provider list ', '^openshell policy get .*--full', '^openshell logs ']
+  # Commands: one section per command, the exit codes, and what a script must know.
+  - glob: content/modules/ROOT/pages/reference/commands.adoc
+    require:
+      - pattern: '^=== `sandcast init`'
+        message: "have a section for sandcast init"
+      - pattern: '^=== `sandcast manifest set-shell`'
+        message: "have a section for sandcast manifest set-shell"
+      - pattern: '^=== `sandcast base-images list`'
+        message: "have a section for sandcast base-images list"
+      - pattern: '^=== `sandcast components match`'
+        message: "have a section for sandcast components match"
+      - pattern: '^=== `sandcast lock`'
+        message: "have a section for sandcast lock"
+      - pattern: '^=== `sandcast probe`'
+        message: "have a section for sandcast probe"
+      - pattern: '^=== `sandcast plan`'
+        message: "have a section for sandcast plan"
+      - pattern: '^=== `sandcast build`'
+        message: "have a section for sandcast build"
+      - pattern: '^=== `sandcast verify`'
+        message: "have a section for sandcast verify"
+      - pattern: '^=== `sandcast profiles export`'
+        message: "have a section for sandcast profiles export"
+      - pattern: '^=== `sandcast harness discover`'
+        message: "have a section for sandcast harness discover"
+      - pattern: '^=== `sandcast skills check`'
+        message: "have a section for sandcast skills check"
+      - pattern: '^=== `sandcast fragments write`'
+        message: "have a section for sandcast fragments write"
+      - pattern: '^=== `sandcast promote`'
+        message: "have a section for sandcast promote"
+      - pattern: '^=== `sandcast learnings add`'
+        message: "have a section for sandcast learnings add"
+      - pattern: '^=== `sandcast version`'
+        message: "have a section for sandcast version"
+      - pattern: '^\|`130`'
+        message: "list the exit code for an interrupted command"
+      - pattern: '^\|`--no-cache-layers`'
+        message: "list the flags of build in a table"
+    require_order: ['^== Global flags', '^== Exit codes', '^== .*JSON', '^== .*scripts', '^=== `sandcast init`', '^=== `sandcast build`', '^=== `sandcast version`']

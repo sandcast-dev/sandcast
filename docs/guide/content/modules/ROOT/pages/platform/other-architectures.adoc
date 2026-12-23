@@ -1,7 +1,7 @@
 = Build for another architecture
 
 // Sources:
-// sandcast:docs/guides/cross-arch.md:3-4,13-24,54-72
+// sandcast:docs/guides/cross-arch.md:3-4,13-24,54-79
 // sandcast:internal/pipeline/pipeline.go:156-169,339-348,361-368,606-636
 // sandcast:internal/mise/platform.go:8-22,35-39
 // sandcast:internal/cli/root.go:69
@@ -248,6 +248,7 @@ podman system connection add amd64-builder --identity ~/.ssh/id_ed25519 ssh://<s
 ----
 +
 The podman tutorials for https://github.com/containers/podman/blob/v6.2.1/docs/tutorials/mac_win_client.md[macOS and Windows] and for https://github.com/containers/podman/blob/v6.2.1/docs/tutorials/remote_client.md[Linux] explain the SSH key and the socket.
+podman cannot ask for the passphrase of a key, so use a key without one that only this server accepts.
 
 . Select the connection for all commands in this terminal:
 +
@@ -304,14 +305,15 @@ sandcast looks up the paths of the programs in each image, and such a path can c
 Import the profiles of one image before you build the next one.
 
 The steps assume a gateway for each architecture.
-If you build one of the images on a remote host, set `CONTAINER_CONNECTION` for its build, tag, and push, and unset it for the other image.
+If you build one of the images on a remote host, set `CONTAINER_CONNECTION` for all of its commands below, including a later plan or export, and unset it for the other image.
+You also need a login to the registry and the workspace on both gateways, see xref:platform/gateway.adoc[Prepare the gateway and deliver images].
 
 . Build the first image and give it a tag of its own:
 +
 [source,bash]
 ----
-sandcast build --platform linux/amd64 --verify --push=false
-podman tag quay.io/<user>/greeter:latest quay.io/<user>/greeter:1-amd64
+sandcast build --platform linux/amd64 --verify --push=false &&
+  podman tag quay.io/<user>/greeter:latest quay.io/<user>/greeter:1-amd64
 ----
 
 . Push it, and import its profiles into the gateway that uses this image:
@@ -329,15 +331,16 @@ xref:platform/profiles.adoc[Manage provider profiles] explains what to do if a p
 +
 [source,bash]
 ----
-sandcast build --platform linux/arm64 --verify --push=false
-podman tag quay.io/<user>/greeter:latest quay.io/<user>/greeter:1-arm64
-podman push quay.io/<user>/greeter:1-arm64
-sandcast profiles import --gateway <arm64-gateway> --workspace greeter
+sandcast build --platform linux/arm64 --verify --push=false &&
+  podman tag quay.io/<user>/greeter:latest quay.io/<user>/greeter:1-arm64 &&
+  podman push quay.io/<user>/greeter:1-arm64 &&
+  sandcast profiles import --gateway <arm64-gateway> --workspace greeter
 ----
 
 Use the tag that fits the gateway when you create a sandbox.
 
-If you built the second image too early, you can export the profiles from the first one, as shown in xref:platform/profiles.adoc[Manage provider profiles].
+If you built the second image too early, first import its profiles, which are the ones in the build directory.
+Then export the profiles from the first image, which replaces them, as shown in xref:platform/profiles.adoc[Manage provider profiles].
 Name that image with its own tag, as in `--image quay.io/<user>/greeter:1-amd64`.
 The export asks podman for the platform of the last plan, so run `sandcast plan --platform linux/amd64` first.
 
