@@ -632,7 +632,7 @@ Use `--verify --push=false`, and push with podman afterwards.
 This command attaches no provider, see xref:developer/run-sandbox.adoc[Start a sandbox].
 
 Reads:: The same as <<sandcast-plan,`plan`>>.
-If the `openshell` CLI is installed, a build for `openshell` can also ask it for the active gateway, to warn about an image name that starts with `localhost/`.
+If the `openshell` CLI is installed, a build for `openshell` can also ask it for its gateways and checks the selected one, to warn about an image name that starts with `localhost/`.
 Writes:: The image, and in `.sandcast/build/<target>/`, among others, the files of the plan, `Containerfile`, `Containerfile.final`, `build.log`, and `profiles/`; with `--verify` also `verify.yaml`, and for the target `container` the list of allowed domains.
 If a step between the first pass and the end of the second fails, the image of the first pass stays as `<image>:sandcast-debug`.
 Exit codes:: 1 if the build, the push, or a check fails; 2 if a component is unresolved and not optional, or for the same reasons as `plan`.
