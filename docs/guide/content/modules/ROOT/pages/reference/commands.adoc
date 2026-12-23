@@ -1,0 +1,5 @@
+= Commands
+:guide-no-sources:
+
+// STUB
+This page will list every command with its flags, defaults, exit codes and JSON output.

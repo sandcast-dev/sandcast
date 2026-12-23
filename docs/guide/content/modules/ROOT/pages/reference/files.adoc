@@ -1,0 +1,5 @@
+= Files, cache and variables
+:guide-no-sources:
+
+// STUB
+This page will describe the `.sandcast` directory, the build outputs, the cache, the configuration directory and the environment variables.

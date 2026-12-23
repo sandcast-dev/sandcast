@@ -1,0 +1,5 @@
+= Install sandcast
+:guide-no-sources:
+
+// STUB
+This page will cover the requirements, building sandcast from source, the release binaries, and installing and checking the skills.

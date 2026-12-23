@@ -1,0 +1,5 @@
+= Overview
+:guide-no-sources:
+
+// STUB
+This page will describe what a platform engineer provides to the developers and in which order.

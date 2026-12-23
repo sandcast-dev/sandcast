@@ -1,0 +1,5 @@
+= Build for another architecture
+:guide-no-sources:
+
+// STUB
+This page will cover how the platform is chosen, emulation, Rosetta, and building on a remote podman host.

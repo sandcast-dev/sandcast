@@ -1,0 +1,5 @@
+= Build in CI
+:guide-no-sources:
+
+// STUB
+This page will cover what must be committed, a complete GitHub Actions workflow, and what differs from a build on a laptop.

@@ -1,0 +1,5 @@
+= Update tools and rebuild
+:guide-no-sources:
+
+// STUB
+This page will cover changing and bumping tool versions, pinning the base image digest, the caches, and importing changed profiles again.

@@ -1,0 +1,5 @@
+= Add a tool sandcast does not know
+:guide-no-sources:
+
+// STUB
+This page will cover the choice between a component file, an install fragment and `/sandcast-build`, with one worked example each for a component and a fragment.

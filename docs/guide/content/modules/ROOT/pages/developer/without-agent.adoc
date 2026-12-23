@@ -1,0 +1,5 @@
+= Build without an agent
+:guide-no-sources:
+
+// STUB
+This page will show how to write and validate the manifest by hand, lock, plan, build and verify, and how to build a plain container image from the same manifest.

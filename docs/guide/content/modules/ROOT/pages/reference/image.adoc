@@ -1,0 +1,5 @@
+= Image contents
+:guide-no-sources:
+
+// STUB
+This page will describe the user, directories, shell start, session environment, policy and labels of a built image, and how the `openshell` and `container` targets differ.

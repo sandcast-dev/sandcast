@@ -1,0 +1,5 @@
+= Capture your first project
+:guide-no-sources:
+
+// STUB
+This page will walk through `/sandcast-capture` for the example project `greeter`, followed by lock, plan and build.

@@ -1,0 +1,5 @@
+= Bring your shell and dotfiles
+:guide-no-sources:
+
+// STUB
+This page will cover how shell configuration and dotfiles get into the image, what is removed or rewritten, and what happens on another machine.

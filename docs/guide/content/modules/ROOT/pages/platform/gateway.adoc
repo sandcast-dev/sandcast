@@ -1,0 +1,5 @@
+= Prepare the gateway and deliver images
+:guide-no-sources:
+
+// STUB
+This page will cover versions, roles, workspaces, how the CLI selects gateway and workspace, and how images reach the gateway.

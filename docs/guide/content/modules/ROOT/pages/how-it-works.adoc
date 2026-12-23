@@ -1,0 +1,5 @@
+= How sandcast works
+:guide-no-sources:
+
+// STUB
+This page will explain capture and build, the manifest and the lockfile, the probe, the plan, the two build passes and verification, and which parts of an image are reproducible.

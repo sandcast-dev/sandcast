@@ -1,0 +1,5 @@
+= Manifest
+:guide-no-sources:
+
+// STUB
+This page will list every manifest field with its type, default and rules, and the command that checks it.

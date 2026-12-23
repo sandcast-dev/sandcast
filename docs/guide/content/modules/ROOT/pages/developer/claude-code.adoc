@@ -1,0 +1,5 @@
+= Claude Code and secrets
+:guide-no-sources:
+
+// STUB
+This page will cover MCP servers, plugins and skills in the image, and how credentials stay out of it.

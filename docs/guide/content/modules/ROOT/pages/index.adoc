@@ -1,6 +1,5 @@
 = sandcast Guide
 :guide-no-sources:
 
-include::partial$baseline-note.adoc[]
-
-This page is replaced by the guide's start page during the first create run.
+// STUB
+This page will introduce the reader's situation, the use cases, the parts and how they fit together, and the status and limits of sandcast.

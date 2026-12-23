@@ -1,0 +1,5 @@
+= Fix a failed build
+:guide-no-sources:
+
+// STUB
+This page will list failures by symptom, from lock and plan to the build, the credential scan and verification, with the fix for each.

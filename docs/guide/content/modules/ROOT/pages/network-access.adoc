@@ -1,0 +1,5 @@
+= OpenShell and network access
+:guide-no-sources:
+
+// STUB
+This page will explain gateway, sandbox, provider, provider profile, policy and workspace, and how they decide which network access a sandbox has.

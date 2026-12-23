@@ -1,0 +1,5 @@
+= Provide a base image
+:guide-no-sources:
+
+// STUB
+This page will cover the shipped base images, what a base image must offer, and the user registry file.

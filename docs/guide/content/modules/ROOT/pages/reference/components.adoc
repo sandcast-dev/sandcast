@@ -1,0 +1,5 @@
+= Components, fragments and recipes
+:guide-no-sources:
+
+// STUB
+This page will describe the file formats, the tiers and their precedence, the shipped components, and the registry client.
