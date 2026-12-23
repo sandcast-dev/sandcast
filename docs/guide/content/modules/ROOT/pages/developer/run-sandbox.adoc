@@ -1,24 +1,25 @@
 = Start a sandbox
 
 // Sources:
-// openshell:crates/openshell-cli/src/main.rs:483-526,918-973,984-1010,1062-1068,1536-1552,1554-1577,1613-1620,1658-1673,1742-1764,1797-1807,1846-1903,1905-1960,3810-3853,3951-3997
+// openshell:crates/openshell-cli/src/main.rs:483-526,918-973,984-1010,1062-1068,1536-1552,1554-1577,1613-1620,1658-1673,1742-1795,1797-1807,1846-1903,1905-1960,3810-3853,3951-3997
 // openshell:crates/openshell-cli/src/run.rs:1065-1069,1183-1194,1689-1698,1826-1904,2214-2234,2570-2579,4545-4632,5821-5860,5915-5995
 // openshell:crates/openshell-cli/src/ssh.rs:1024-1062,1348-1433,1540-1570,1603-1625,1721-1776,2019-2046
 // openshell:crates/openshell-cli/src/commands/gateway.rs:64-96,172-216,230-306
 // openshell:crates/openshell-cli/src/commands/provider.rs:1104-1123,1207-1219,1330-1337,1527-1600,2976-3013
 // openshell:crates/openshell-cli/src/commands/common.rs:1055-1090
+// openshell:crates/openshell-core/src/config.rs:1002-1018
 // openshell:crates/openshell-core/src/upload.rs:173-179
 // openshell:crates/openshell-providers/src/profiles.rs:878-891
-// openshell:crates/openshell-server/src/grpc/provider.rs:712-748
+// openshell:crates/openshell-server/src/grpc/provider.rs:712-748,3126-3141,4304-4316
 // openshell:crates/openshell-server/src/grpc/sandbox.rs:622-630,3899-3915
 // openshell:crates/openshell-sandbox/src/boundary_exec.rs:142-200
 // openshell:crates/openshell-supervisor/src/lib.rs:3137-3170
 // openshell:crates/openshell-driver-kubernetes/src/config.rs:765-769
-// openshell:docs/how-it-works/gateways/configuration.mdx:2076,2201
-// openshell:docs/how-it-works/sandboxes/overview.mdx:28-39,86-93,201-216,275-291,366-373,975-1053,1099-1103,1251,1259,1275-1282
+// openshell:docs/how-it-works/gateways/configuration.mdx:1348,2076,2201
+// openshell:docs/how-it-works/sandboxes/overview.mdx:28-39,86-93,201-216,275-291,366-373,975-1053,1099-1103,1214-1222,1251,1259,1275-1282
 // openshell:docs/how-it-works/providers/overview.mdx:82-104,276-286
 // openshell:docs/how-it-works/providers/profiles.mdx:1218,1344-1358
-// openshell:docs/how-it-works/workspaces.mdx:33-68
+// openshell:docs/how-it-works/workspaces.mdx:33-68,86-94
 // openshell:docs/how-it-works/policies/manage-policies.mdx:63-67
 // sandcast:internal/cli/profiles.go:33-43,186-252,254-272
 // sandcast:internal/pipeline/profiles.go:291-361
@@ -29,6 +30,7 @@
 // sandcast:internal/pipeline/pipeline.go:156-169
 // sandcast:internal/cli/lock.go:26-56,105
 // sandcast:internal/manifest/manifest.go:37-44,119-139
+// sandcast:internal/harness/claudecode/scaffold.go:404-411
 // sandcast:internal/fsutil/layout.go:12-23,203-226
 // sandcast:internal/plan/plan.go:934-956
 // sandcast:internal/shell/hooks.go:275-321
@@ -39,6 +41,7 @@
 // sandcast:profiles/overlay/gitlab.yaml:23-36
 // sandcast:profiles/overlay/claude-code-subscription.yaml:25-46
 // sandcast:profiles/overlay/go-proxy.yaml:18-38
+// url:https://code.claude.com/docs/en/authentication
 
 Your image contains the tools, but a sandbox also needs network access and your project.
 On this page you give it both, and at the end Claude Code works on `greeter` in an OpenShell sandbox.
@@ -55,7 +58,8 @@ All commands and messages were checked against the source code and documentation
 * An image that you built and verified, from xref:developer/capture.adoc[Capture your first project] or xref:developer/without-agent.adoc[Build without an agent].
 * The `openshell` CLI, version 0.1.x, with your gateway registered and selected.
 * A workspace on the gateway, here `greeter`, in which you have the Workspace Admin role.
-Without this role, ask an administrator to import the profiles and create the providers for you.
+On a local gateway without user roles, create it yourself with `openshell workspace create --name greeter`.
+On a shared gateway where you lack the role, ask an administrator to import the profiles and create the providers for you.
 For the import, they need your project directory including `.sandcast/build`.
 * A registry that both you and the gateway can reach, unless the gateway uses the container storage of your machine.
 * An Anthropic API key.
@@ -77,7 +81,9 @@ Most of them name the workspace, because the CLI otherwise uses the workspace `d
 == Deliver the image
 
 If the gateway runs on your machine and shares the container storage of your build, skip this section.
-The image `localhost/greeter` then works without a push, and you use `localhost/greeter:latest` as the image name later on.
+Use the image name and tag from your manifest in the commands below, `localhost/greeter:latest` or `quay.io/<user>/greeter:latest`, without a push.
+Both work because OpenShell by default pulls an image only if there is no local copy.
+If the gateway tries to pull it anyway, check that `image_pull_policy` in its configuration is `if_not_present`.
 
 Every other gateway pulls the image from a registry, and the image must fit the processor of the machines that run the sandboxes.
 An image for an arm64 laptop does not fit an amd64 gateway.
@@ -187,7 +193,7 @@ imported: go-proxy (workspace scope)
 +
 A line such as `exists: go-proxy (left unchanged)` means that the workspace already has a profile with this name.
 If it comes from an earlier build of the same project, repeat the command with `--update`.
-Otherwise read xref:platform/profiles.adoc[Manage provider profiles] first, because `--update` replaces the profile for everybody in the workspace.
+Otherwise read xref:platform/profiles.adoc[Manage provider profiles] first: `--update` replaces the profile for everybody in the workspace, and it fails if the profile was imported for the whole gateway.
 
 Nothing has network access yet.
 A profile only describes the access, and a provider grants it.
@@ -230,6 +236,13 @@ The list shows the names of the credentials but not their values.
 openshell provider list --workspace greeter
 ----
 // expect: contains "greeter-claude" and contains "greeter-go"
+
+. Remove the key from your shell, so that Claude Code on your own machine does not use it:
++
+[source,bash]
+----
+unset ANTHROPIC_API_KEY
+----
 
 [IMPORTANT]
 ====
@@ -289,7 +302,7 @@ The image contains your tools and not your project, so you upload the project se
 [CAUTION]
 ====
 Before you upload, check the directory for files with secrets, such as `.env`.
-In a git repository, the upload skips the files that `.gitignore` excludes, but not other files that you have not committed.
+In a git repository, the upload includes all committed files, even if they match `.gitignore`, and new files that `.gitignore` does not exclude.
 Outside a repository, it prints a warning and copies everything.
 ====
 
@@ -353,6 +366,9 @@ claude -p 'reply with OK'
 ----
 claude
 ----
++
+If it asks whether to use the API key from the environment, approve it, because Claude Code has no other login in the sandbox.
+The key that it sees is only a placeholder.
 
 If one of the tests cannot connect, see xref:platform/network-denials.adoc[Fix import errors and network denials].
 
@@ -412,6 +428,17 @@ openshell sandbox delete greeter --workspace greeter
 ----
 // expect: matches /Deleted sandbox greeter|deletion accepted/
 
+. If the output says `deletion accepted`, the cleanup is still running.
+Repeat this command until the sandbox is gone, before you delete its providers or use its name again.
++
+Check: `greeter` is not in the list.
++
+[source,bash]
+----
+openshell sandbox list --workspace greeter --names
+----
+// expect: not-contains "greeter"
+
 . If you do not need the providers for another sandbox, delete them too.
 This also removes your key from the gateway:
 +
@@ -423,15 +450,24 @@ openshell provider delete greeter-claude greeter-go --workspace greeter
 +
 The gateway refuses this as long as a provider is attached to a sandbox.
 
+The imported profiles stay on the gateway; xref:platform/profiles.adoc[Manage provider profiles] shows how to remove them.
+
 == After a new build
 
 An existing sandbox keeps its image, and it also keeps the policy that it saved at its first start.
 To use a new image, create a new sandbox:
 
 . Set a new tag in the manifest, for example `tag: "2"` below `image`, so that the gateway does not use an old copy of the image.
-Then build, verify, and push it as described above.
 
-. Download your results and delete the old sandbox.
+. Build the image, and push it unless your local gateway uses it directly:
++
+[source,bash]
+----
+sandcast build --verify --push=false
+podman push quay.io/<user>/greeter:2
+----
+
+. Download your results, delete the old sandbox, and wait until it is gone, as described above.
 
 . Replace the profiles on the gateway, because they contain the paths of the programs in the image:
 +
