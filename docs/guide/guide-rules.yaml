@@ -243,3 +243,28 @@ rules:
     forbid:
       - pattern: 'profile import --from \.sandcast'
         message: "openshell reads index.yaml in this directory as a profile and fails"
+  # Fix a failed build: entries by message, in the order of the steps.
+  - glob: content/modules/ROOT/pages/developer/fix-builds.adoc
+    require:
+      - pattern: 'unsupported mise lockfile format version'
+        message: "quote the message of a newer mise"
+      - pattern: 'lockfile_version = 3'
+        message: "show the lockfile that avoids the format error"
+      - pattern: 'build\.log'
+        message: "name the build log"
+      - pattern: '^podman run .*sandcast-debug'
+        message: "show how to open the debug image"
+      - pattern: '^sandcast: credential-shaped values'
+        message: "quote the message of the credential scan"
+      - pattern: '^=== .*session PATH'
+        message: "have an entry for a tool that is not on the session PATH"
+      - pattern: '^=== .*the lockfile does not cover'
+        message: "have an entry for a lockfile that does not cover the platform"
+      - pattern: '^=== .*another sandcast build is running'
+        message: "have an entry for a second build"
+      - pattern: '^=== .*overmount home'
+        message: "have an entry for a path below /sandbox"
+    forbid:
+      - pattern: '(ghp_|sk-ant-|github_pat_)[A-Za-z0-9]'
+        message: "no token-shaped text on the page"
+    require_order: ['^== Where to look', '^== .*[Ll]ock', '^== .*plan', '^== .*pass 1', '^== .*[Cc]redential', '^== .*[Cc]heck', '^== .*no action']
