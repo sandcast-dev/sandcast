@@ -1,5 +1,446 @@
 = Claude Code and secrets
-:guide-no-sources:
 
-// STUB
-This page will cover MCP servers, plugins and skills in the image, and how credentials stay out of it.
+// Sources:
+// sandcast:internal/plan/select.go:44-96
+// sandcast:internal/pipeline/harness.go:14-70
+// sandcast:internal/pipeline/validate.go:15-77
+// sandcast:components/claude-code.yaml:1-14
+// sandcast:internal/harness/claudecode/scaffold.go:26-56,70-118,138-143,212-233,238-299,338-369,404-524
+// sandcast:internal/harness/claudecode/discover.go:22-49,95-163,246-250,258-290,310-331
+// sandcast:internal/harness/discovery.go:62-74,150-173,224-279,380-395
+// sandcast:internal/cli/harness.go:81-123
+// sandcast:internal/plan/plan.go:53
+// sandcast:internal/plan/relocation.go:142-172,223
+// sandcast:internal/manifest/manifest.go:83-104,119-136,270-297,497-560
+// sandcast:internal/profile/mcp.go:25-61,100-141
+// sandcast:internal/build/build.go:126-133,223-225,267-305,486-546
+// sandcast:internal/build/redactpass.go:15-83
+// sandcast:internal/build/learnings.go:56-58
+// sandcast:internal/redact/redact.go:17-47,60-77,82-265,637-742
+// sandcast:internal/cli/manifest.go:34-116,141-144
+// sandcast:internal/cli/fragments.go:71-73,205-207
+// sandcast:internal/cli/build.go:120-129
+// sandcast:internal/cli/exit.go:11-17
+// sandcast:internal/pipeline/pipeline.go:252-256,574-581
+// sandcast:skills/capture/SKILL.md:58-70
+// sandcast:components/node.yaml:1-18
+// sandcast:components/git.yaml:16-17
+// sandcast:base-images.yaml:13-24
+// sandcast:profiles/overlay/npm.yaml:11-38
+// sandcast:profiles/overlay/claude-code-subscription.yaml:7-39,43-74
+// sandcast:internal/cli/profiles.go:33-43,186-252
+// openshell:crates/openshell-cli/src/run.rs:5776-5819,5948-5968
+// openshell:crates/openshell-cli/src/commands/common.rs:1055-1089
+// openshell:docs/how-it-works/providers/overview.mdx:55-58,79-102,119-122,167-189,276-293
+// openshell:crates/openshell-cli/src/main.rs:516-526,1028-1059
+// url:https://code.claude.com/docs/en/mcp
+
+Your image contains Claude Code, but not yet the MCP servers, plugins, and skills that you use on your own machine.
+On this page you add them through the manifest and keep your credentials out of the image.
+
+You need a project with a manifest, from xref:developer/capture.adoc[Capture your first project] or xref:developer/without-agent.adoc[Build without an agent].
+
+[NOTE]
+====
+The checks of the manifest and the build were tried with made-up servers and credentials.
+The steps with `openshell` were not run against a gateway, but checked against the source code and documentation of sandcast and OpenShell.
+====
+
+== Use the entry under `harnesses`
+
+The manifest can name Claude Code in two places:
+
+`components`:: Installs the `claude` program without any configuration.
+`harnesses`:: Installs the program and also writes its configuration.
+It turns off telemetry, error reports, and automatic updates, marks the first-run setup as done, and adds the extensions that you list.
+
+Use `harnesses`:
+
+[source,yaml]
+----
+harnesses:
+  - name: claude-code
+----
+
+You do not need a second entry under `components`, except to set a `version`.
+
+The configuration is in `/opt/sandcast/claude-code` in the image, and the variable `CLAUDE_CONFIG_DIR` tells Claude Code to use it instead of `~/.claude`.
+
+== What is not carried over
+
+sandcast does not carry over these parts of your personal setup:
+
+* your login
+* permissions, hooks, and the model choice from `~/.claude/settings.json`
+* your global `~/.claude/CLAUDE.md`
+* your own commands and agents
+
+An entry under `dotfiles` does not help, because sandcast puts such files below `/etc/xdg` and not into the configuration directory of Claude Code.
+
+The files of the project itself, such as `CLAUDE.md` and `.claude/`, are not in the image either, apart from skills and plugin directories that the manifest names.
+They reach the sandbox when you upload the project, as shown in xref:developer/run-sandbox.adoc[Start a sandbox].
+In a git repository, the upload leaves out uncommitted files that `.gitignore` excludes.
+Put instructions that Claude Code needs in every sandbox into the `CLAUDE.md` of the project.
+
+[CAUTION]
+====
+The upload also copies the `.mcp.json` of the project, and sandcast does not check it for credentials.
+Replace a token in this file with a reference such as `$\{DOCS_TOKEN}` before you upload the project.
+====
+
+=== Log in with an API key
+
+This guide uses an Anthropic API key, which you store in an OpenShell provider.
+xref:developer/run-sandbox.adoc[Start a sandbox] shows the steps.
+
+sandcast also ships a profile for the login with a Claude subscription, `claude-code-subscription`, but no component refers to it, so a build does not include it.
+xref:platform/profiles.adoc[Manage provider profiles] explains how a component refers to a profile.
+According to the comments in this profile, Claude Code stores and refreshes the login token itself, and OpenShell injects no credential.
+The real token is therefore in the sandbox, where an API key from a provider would be only a placeholder.
+
+== See what you can add
+
+The capture offers your extensions for selection.
+To see the same list without an agent, run this command in the project directory:
+
+[source,bash]
+----
+sandcast harness discover claude-code
+----
+// expect: exit 0 and contains "harness claude-code"
+
+It reads your configuration without changing it.
+Tokens that it recognizes in MCP servers appear as placeholders, and notes tell you what the image cannot take over.
+
+The following sections show the entries to write by hand.
+After each change, build a new image, and create a new sandbox from it.
+
+== Add an MCP server with a URL
+
+If the server expects a token in the header `Authorization: Bearer`, the token stays on the gateway, and the image contains only the name of a variable.
+Other headers are not supported.
+
+The example adds a server `docs` to the `greeter` project and its workspace from xref:developer/run-sandbox.adoc[Start a sandbox].
+Replace the URL with that of your server.
+
+. Add the server to the manifest:
++
+[source,yaml]
+----
+harnesses:
+  - name: claude-code
+    mcp_servers:
+      - name: docs
+        url: https://mcp.example.com/mcp
+        env:
+          MCP_DOCS_TOKEN: "${SANDCAST_SECRET_1}"
+----
++
+`$\{SANDCAST_SECRET_1}` is a placeholder that stands for a secret, and you write it exactly like this.
+At runtime, Claude Code reads the token from the variable to the left of it, `MCP_DOCS_TOKEN`.
+You can choose another name for this variable, but a server with a URL can have only one entry under `env`.
+If the server needs no token, leave out `env`.
+
+. In the same file, set a new tag, for example `tag: "2"` below `image`, so that the gateway does not use an old copy of the image.
+
+. Check the entry.
+`sandcast manifest validate` misses some mistakes in MCP servers, so use `plan`:
++
+[source,bash]
+----
+sandcast plan
+----
+// expect: exit 0 and contains "wrote .sandcast/build/openshell/plan.yaml"
+
+. Build the image and verify it:
++
+[source,bash]
+----
+sandcast build --verify --push=false
+----
+// expect: exit 0 and contains " 0 failed"
+
+. Look at the network profile that the build generated for the server.
+Its name is `mcp-` and the name of the server.
++
+Check: the profile names your variable and the host of the server.
++
+[source,bash]
+----
+cat .sandcast/build/openshell/profiles/mcp-docs.yaml
+----
+// expect: contains "env_vars: [MCP_DOCS_TOKEN]" and contains "host: mcp.example.com"
+
+. If your gateway pulls images from a registry, push the image:
++
+[source,bash]
+----
+podman push quay.io/<user>/greeter:2
+----
+
+. Import the profiles.
+`--update` also replaces the profiles from your last build, which affects running sandboxes that use them:
++
+[source,bash]
+----
+sandcast profiles import --workspace greeter --update
+----
+// expect: exit 0 and contains "mcp-docs"
+
+. Put the token into a variable of your shell.
+The command waits for you to paste it and does not show it:
++
+[source,bash]
+----
+read -rs MCP_DOCS_TOKEN && export MCP_DOCS_TOKEN
+----
+
+. Create a provider with the token.
+Give only the name of the variable, because a value in the command would end up in your shell history:
++
+[source,bash]
+----
+openshell provider create --name greeter-docs --workspace greeter \
+  --type mcp-docs --credential MCP_DOCS_TOKEN
+unset MCP_DOCS_TOKEN
+----
+
+. Create the sandbox with this provider and the ones that you already have.
+If the sandbox `greeter` still exists, download your results and delete it first.
++
+[source,bash]
+----
+openshell sandbox create --name greeter --from quay.io/<user>/greeter:2 \
+  --workspace greeter \
+  --provider greeter-claude --provider greeter-go --provider greeter-docs \
+  --detach
+----
+
+. Ask Claude Code for the state of its servers.
++
+Check: `docs` is connected.
++
+[source,bash]
+----
+openshell sandbox exec --name greeter --workspace greeter -- bash -lc 'claude mcp list'
+----
+// expect: matches /docs:.*Connected/
++
+If the output warns that `MCP_DOCS_TOKEN` is missing, the provider is not attached to this sandbox.
+For a failed connection, see xref:platform/network-denials.adoc[Fix import errors and network denials].
+
+In the sandbox, `MCP_DOCS_TOKEN` contains a placeholder of OpenShell.
+OpenShell replaces it with the token when Claude Code sends a request to the host in the profile.
+
+A server that is only in the `.mcp.json` of the project gets no network profile, so add it to the manifest under the same name.
+If both files define it, Claude Code uses the entry from `.mcp.json`.
+
+== Add an MCP server with a command
+
+Claude Code starts such a server as a program in the sandbox:
+
+[source,yaml]
+----
+components:
+  - key: node
+harnesses:
+  - name: claude-code
+    mcp_servers:
+      - name: files
+        command: [npx, -y, <package>]
+----
+
+sandcast copies the command as it is and does not check whether the program exists in the image.
+
+* Add the component that contains the program, here `node` for `npx`.
+The default base image already has Node.js, but others may not.
+* Replace paths that exist only on your machine, such as `/opt/homebrew/bin/server`.
+* The build generates no network profile for the server.
+The component `node` brings the profile `npm`, which allows downloads from `registry.npmjs.org`, and you need a provider for it.
+If the server contacts other hosts, write a profile for them, see xref:platform/profiles.adoc[Manage provider profiles].
+
+=== Cases without a recipe
+
+This guide has no recipe for two kinds of servers:
+
+* a server with a command that needs a credential
+* a server with a credential inside its URL, for example in the path or after a `?`
+
+sandcast accepts a placeholder in both, but its source code and documentation do not settle how the value gets into the sandbox.
+The generated profile of a URL server declares only the credential under `env`.
+Leave such a server out of the image, and do not write its credential into the manifest.
+
+== Add plugins
+
+[source,yaml]
+----
+harnesses:
+  - name: claude-code
+    plugins:
+      - name: <plugin>@<marketplace>
+        source: <owner>/<repository>
+----
+
+`source` is the marketplace: a GitHub repository, a git URL without credentials, or a directory in the project that starts with `./`.
+The official marketplace of Anthropic is `anthropics/claude-plugins-official`.
+
+The build installs the plugin from its marketplace, and the manifest has no field for a version.
+Two builds from the same commit can therefore contain different versions of a plugin.
+
+sandcast adds the component `git`, because Claude Code clones the marketplaces.
+With this component, the build also writes the profiles `github` and `gitlab`, for which you need providers only if you use these services in the sandbox.
+
+== Add skills
+
+Copy the skill into the project and commit it, so that the image can be built on other machines:
+
+[source,yaml]
+----
+harnesses:
+  - name: claude-code
+    skills:
+      - name: release-notes
+        source: .claude/skills/release-notes
+----
+
+[CAUTION]
+====
+sandcast does not scan the skill before you commit it.
+The first scan is the build, and by then a token could already be in your git history.
+Look through the files yourself, including scripts and configuration files.
+====
+
+A `source` such as `~/.claude/skills/release-notes` works too, but only on machines that have this directory.
+Elsewhere, for example in CI, `sandcast plan` and `sandcast build` fail with exit code 2.
+
+Symbolic links cause two errors:
+
+* If `~/.claude/skills/<name>` is a link to a directory elsewhere, such as a checkout of your dotfiles, `sandcast plan` refuses it.
+Copy the skill into the project instead.
+* If the skill contains a link to a directory, or a link that leads out of the skill, `sandcast build` fails.
+Replace the link with the files.
+
+== Keep secrets out of the image
+
+Never write a credential into the manifest, the shell configuration, a fragment, a recipe, or a skill.
+You commit these files, and most of their content ends up in the image, where everybody who can pull it can read it.
+Credentials belong in OpenShell providers.
+
+=== References instead of values
+
+Some forms name a secret without containing it.
+MCP entries follow stricter rules than the rest:
+
+[cols="2,2,3,2"]
+|===
+|Form |Manifest outside MCP entries |Shell configuration and fragments |MCP entries
+
+|`$\{VAR}`
+|Accepted
+|Accepted
+|Accepted, the value is read from `VAR` at runtime
+
+|`$\{SANDCAST_SECRET_1}`
+|Accepted
+|Accepted, but it is an ordinary variable here
+|Accepted; under `env`, the value is read from the variable to which you assign it
+
+|`env:NAME`
+|Accepted
+|Accepted, but sandcast does not look up the value
+|Refused
+
+|`file:PATH`
+|Accepted
+|Accepted, but sandcast does not read the file
+|Refused
+|===
+
+`NAME` must be in capital letters, and `PATH` must start with `/` or `~/`.
+In MCP entries, the table applies to values under a name that looks like a secret, such as `MCP_DOCS_TOKEN`.
+
+=== Commands that refuse a credential
+
+[cols="3,3,1"]
+|===
+|Command |What it checks |Exit code
+
+|`sandcast manifest validate`
+|The manifest
+|2
+
+|`sandcast manifest set-shell`
+|The new shell configuration
+|2
+
+|`sandcast fragments write`
+|The new fragment
+|2
+
+|`sandcast learnings add`
+|The text of the new entry
+|2
+
+|`sandcast plan`
+|The manifest with the stricter rules for MCP entries, and the stored fragments
+|2
+
+|`sandcast build`
+|The same as `plan`
+|2
+
+|`sandcast build`
+|The files for the image, including copied skills, and later the build log and the generated profiles
+|1
+|===
+
+Other commands that load the manifest, such as `sandcast lock`, also refuse it with exit code 2 if it contains a credential.
+
+The messages name the place and not the value.
+For a token in an MCP entry, `sandcast plan` prints:
+
+----
+sandcast: scaffold harness claude-code: claude-code MCP server docs: env MCP_DOCS_TOKEN holds a literal credential; replace it with a ${SANDCAST_SECRET_N} placeholder or a ${VAR} reference and supply the value at runtime
+----
+
+=== What the checks miss
+
+sandcast recognizes the formats of common tokens, for example from Anthropic, GitHub, and AWS.
+It also reports values under names that look like a secret, such as `API_TOKEN` or `PASSWORD`, with these gaps:
+
+* Outside MCP entries, a value with fewer than 12 characters is not reported, so a short password in the shell configuration goes unnoticed.
+In MCP entries, short values count too, but `sandcast manifest validate` does not see them, only `plan` and `build` do.
+* A secret in an unknown format under a harmless name is not recognized.
+* The content of the base image and of installed plugins is not scanned.
+
+In dotfiles, sandcast replaces a recognized credential with a placeholder and does not tell you, see xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles].
+
+== If a secret got in
+
+If `sandcast build` finds a credential in the files for the image, it stops before it builds.
+If it finds one after the build, for example in the build log, it removes the new image from your machine and does not push it.
+In both cases the message names the file:
+
+----
+sandcast: credential-shaped values in build outputs (constitution IV):
+  harness/claude-code/skills/release-notes/config.sh (line 1): secret-key-value API_TOKEN=***
+----
+
+sandcast cannot take back what you have already committed or pushed.
+Treat a credential in a commit or in a pushed image as known to others:
+
+. Revoke it where it was issued, and create a new one.
+Deleting the file or the image is not enough, because old commits and copies still contain it.
+
+. Remove it from the file, or replace it with a reference from the table above.
+
+. Build the image again, and push it under a new tag.
+
+. If the credential is also in a provider, put the new value into the variable as before and update the provider, here for the server `docs`:
++
+[source,bash]
+----
+openshell provider update greeter-docs --workspace greeter --credential MCP_DOCS_TOKEN
+----
++
+Then restart Claude Code in the sandbox, because running programs keep the old reference.

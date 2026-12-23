@@ -151,3 +151,16 @@ rules:
         message: "name the file with the recorded failures and fixes"
       - pattern: 'push: false'
         message: "the build skill pushes before the checks when the manifest contains push: true"
+  # Claude Code and secrets: extensions, what stays behind, and references instead of credentials.
+  - glob: content/modules/ROOT/pages/developer/claude-code.adoc
+    require:
+      - pattern: '^harnesses:'
+        message: "show the harness entry in the manifest"
+      - pattern: '^== .*(not carried over|does not carry over)'
+        message: "say what is not carried over"
+      - pattern: '`\$\\?\{SANDCAST_SECRET_'
+        message: "show the placeholder for a secret"
+      - pattern: '12 characters'
+        message: "say which short values the scan misses"
+      - pattern: '`claude-code-subscription`'
+        message: "name the profile for the subscription login"
