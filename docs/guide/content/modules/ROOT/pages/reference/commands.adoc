@@ -131,7 +131,7 @@ Commands that use no container engine ignore it.
 |`1`
 |The operation failed, for example a build, a check, a push, or a call to the gateway.
 Commands that write to a build directory also end with 1 while another sandcast command holds its lock.
-Some invalid files give 1 instead of 2: a component definition with an error, except in `manifest validate`, and a malformed `base-images.yaml`.
+Some invalid files give 1 instead of 2, for example a component definition with an error (except in `manifest validate`), a malformed `base-images.yaml`, or an unreadable lockfile in `lock`.
 
 |`2`
 |The input is not valid: an unknown flag, a wrong number of arguments, a wrong value, a missing or invalid manifest, or a lockfile that does not cover the platform.
@@ -152,7 +152,8 @@ The sections of the commands name exit codes only where they add to this table.
 
 Results go to stdout.
 Progress, such as `probing ...`, and errors go to stderr.
-Most errors end with a line that starts with `sandcast:`, but `plan` reports a conflict only with lines that start with `conflict:`, and failed checks, `failed:` lines of `lock`, and diagnostics come without such a line.
+Most errors end with a line that starts with `sandcast:`.
+There are exceptions, for example a conflict in `plan`, which prints only lines that start with `conflict:`, failed checks, the `failed:` lines of `lock`, diagnostics, and existing ids in `profiles import`.
 These lines are less obvious:
 
 [cols="2,3,3"]
