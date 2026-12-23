@@ -17,6 +17,7 @@
 // openshell:crates/openshell-providers/src/profiles.rs:880-891
 // openshell:crates/openshell-supervisor/src/lib.rs:1241-1254,3137-3193
 // openshell:crates/openshell-server/src/grpc/policy.rs:3064-3085,3627-3692
+// openshell:crates/openshell-server/src/provider_profile_sources.rs:747-776
 // openshell:crates/openshell-policy/src/compose.rs:56-91
 // openshell:crates/openshell-policy/src/lib.rs:1226-1244
 // openshell:crates/openshell-supervisor-network/data/sandbox-policy.rego:91-99,107-115,144-172,180-185
@@ -64,8 +65,8 @@ The profile `go-proxy` needs no credential, because downloads from the public Go
 A sandbox still needs a provider made from it, because only providers can be attached.
 
 `sandcast profiles import` copies profiles to the gateway and creates no providers.
-Importing a new profile therefore grants nothing.
-With `--update`, however, the command also replaces existing profiles, which changes the access of every provider made from them, also in running sandboxes.
+Importing a new profile therefore normally grants nothing.
+An import can still change the access of existing providers, also in running sandboxes, in two cases: if `--update` replaces their profile, or if the workspace gets its own copy of a profile that they use from the whole gateway.
 
 OpenShell attaches only the providers that you name.
 If you name a profile instead, such as `claude-code`, the CLI can create the provider, by default after a prompt: from a credential on your machine, or without one if the profile requires none.
