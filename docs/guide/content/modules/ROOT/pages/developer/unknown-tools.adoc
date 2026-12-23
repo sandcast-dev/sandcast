@@ -204,8 +204,8 @@ just             missing  -          1.60.0    install
 
 `sandcast build --verify --push=false` now installs and checks `just`.
 
-For a tool from the package manager, copy the output of `sandcast components show zsh` into a new component file and replace the name in all fields, also under `match`.
-Do not redirect the output straight into `.sandcast/components/`, because the still empty file makes the command fail.
+For a tool from the package manager, first run `sandcast components show zsh`, then create the component file, paste the output, and replace the name in all fields, also under `match`.
+Do not create the file first or redirect the output into it, because an empty file in `.sandcast/components/` makes the command fail.
 `installer.package.packages` needs an entry for the package manager of your base image, which is `apt-get` in this example.
 Such a tool does not need `sandcast lock`.
 If you copy another component, check its `profiles`, because they decide which network access comes with the tool.
@@ -404,7 +404,7 @@ Another limit is possible with `/sandcast-build --max-attempts <n>`.
 It asks before it changes a fragment from an earlier session, and it reports other failures without repairing them.
 * It records failures of a component and the fixes that worked in `.sandcast/learnings.yaml`.
 Before it writes a fragment, it reads this file, so that it does not repeat a change that did not work.
-* After a successful build, it offers to promote the fragments that it wrote or repaired in this session, and to import the profiles into the OpenShell gateway.
+* After a successful build, it offers to promote the fragments that it wrote or repaired in this session, and, for the `openshell` target, to import the profiles into the gateway if the `openshell` CLI is installed.
 
 Read the fragment before you commit it, because its commands can run as root during the build.
 When the checks have passed, push the image as described in xref:developer/run-sandbox.adoc[Start a sandbox].
