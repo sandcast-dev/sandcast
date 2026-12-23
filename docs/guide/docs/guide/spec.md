@@ -1,10 +1,10 @@
 # sandcast Guide: specification
 
-Status: draft for author approval. Baseline: sandcast a6b5a4d (main), OpenShell v0.1.13, mise v2026.10.4.
+Status: approved by the author on 2026-12-23. Baseline: sandcast a6b5a4d (main), OpenShell v0.1.13, mise v2026.10.4.
 
 ## Why
 
-Slots marked `(author)` have no source that states them. The text is a proposal until the author confirms it at the approval gate.
+Slots marked `(author)` have no source that states them. The author approved their text on 2026-12-23.
 
 **Problem.** (author) You want to run a coding agent in a sandbox, so that it cannot reach everything on your machine. The generic sandbox image does not have your languages, your tools or your shell, so you either work without them or maintain a hand-written image. When you add a tool yourself, the sandbox still blocks its network access until somebody writes a matching rule for it.
 
@@ -20,8 +20,8 @@ Slots marked `(author)` have no source that states them. The text is a proposal 
 - sandcast turns a project directory into a sandbox image that contains the project's tools, and writes the network profiles for that image (`sandcast:README.md:3-5`).
 - OpenShell is an open-source runtime that executes autonomous AI agents in isolated sandboxes and lets them reach only the files, credentials and network destinations that a policy allows (`openshell:docs/about/overview.mdx:11`).
 - mise installs development tools and selects their versions for each project. Its lockfile records the exact versions (`mise:docs/dev-tools/index.md:7`, `mise:docs/dev-tools/mise-lock.md:8-11`).
-- Claude Code is the coding agent that runs the two sandcast skills in this release (`sandcast:README.md:11`). No pinned source of its own, see open question 2.
-- podman is the container engine that builds the image. docker is the fallback (`sandcast:internal/engine/detect.go:36-65`). No pinned source of its own, see open question 2.
+- Claude Code is the coding agent that runs the two sandcast skills in this release (`sandcast:README.md:11`). No pinned source of its own, see decided question 2.
+- podman is the container engine that builds the image. docker is the fallback (`sandcast:internal/engine/detect.go:36-65`). No pinned source of its own, see decided question 2.
 
 **Fit.** The capture skill runs in Claude Code and writes the manifest. The sandcast binary reads the manifest, uses mise to lock tool versions, and uses podman to inspect the base image and build the new one (`sandcast:README.md:9-15`). The `openshell` CLI imports the generated profiles into a gateway, and the gateway starts sandboxes from the image (`sandcast:internal/gateway/openshell.go:239-282`, `openshell:docs/how-it-works/gateways/overview.mdx:11-19`).
 
@@ -127,7 +127,7 @@ The guide fails if a reader follows a page and the described result does not hap
 | `capture-to-sandbox` | Project and host, capture skill, manifest and lockfile, sandcast binary with podman and mise, image and adapted profiles, gateway, sandbox | `index.adoc`, `how-it-works.adoc` |
 | `network-access` | Policy in the image plus the rules of attached providers form the effective policy. A request from a tool is matched by destination and by executable | `network-access.adoc` |
 
-The Excalidraw tools are not available in this session, see open question 3.
+Both are drawn with the Excalidraw server and exported as SVG.
 
 ## Captured visuals
 
@@ -145,11 +145,13 @@ None.
 
 The wording, the order of the sections within a page, the exact source of `greeter` (within the convention above), and which messages from the research notes are frequent enough for the two troubleshooting pages.
 
-## Open questions
+## Decided questions
 
-1. **Problem, Outcome and the use-case situations** are proposals. The author confirms or rewrites them.
+The author accepted the proposals below on 2026-12-23. Question 7 stays open until the publishing step.
+
+1. **Problem, Outcome and the use-case situations** are approved as written.
 2. **Claude Code and podman** have no pinned source. Proposal: keep the one-sentence descriptions above, which cite what sandcast uses them for, and link to the documentation of both products.
-3. **Diagrams.** Proposal: placeholder images that name the missing diagram, drawn later in a session with the Excalidraw server. Alternative: install the server and restart before the diagram tasks.
+3. **Diagrams** are drawn in this run. The Excalidraw server is available.
 4. **Credentials for MCP servers.** The code generates a profile for MCP servers with a URL, but not for servers started by a command, and it does not declare a variable that is used inside a URL. Proposal: the guide documents the header case only and lists the others as open on the status page.
 5. **Claude subscription login.** A profile `claude-code-subscription` ships, but no component refers to it. Proposal: the guide says that API keys are the documented way and that the subscription profile must be referenced from a project component.
 6. **Generic dotfiles** land in `/etc/xdg`. Whether each tool reads that directory depends on the tool. Proposal: the guide says so and tells the reader to check inside the image.
