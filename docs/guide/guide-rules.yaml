@@ -12,3 +12,14 @@ rules:
         message: "the probe cache directory has a versioned name (facts-v4), not facts/"
       - pattern: 'mise\.run installer'
         message: "the image gets mise as a pinned release binary from GitHub, not from the mise.run installer"
+  # How sandcast works: the order of the build steps and the limits of a rebuild.
+  - glob: content/modules/ROOT/pages/how-it-works.adoc
+    require:
+      - pattern: 'image::capture-to-sandbox\.svg'
+        message: "embed the capture-to-sandbox diagram"
+      - pattern: 'mise\.lock'
+        message: "name the lockfile"
+      - pattern: 'not pinned|moving tag'
+        message: "say what a rebuild does not pin"
+    # Headings, because the source block and the introduction name the steps too.
+    require_order: ['^== .*[Pp]robe', '^== .*[Pp]lan', '^== .*[Vv]erif']
