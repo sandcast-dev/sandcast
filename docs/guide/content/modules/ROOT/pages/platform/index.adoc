@@ -31,6 +31,7 @@ In this section you set up the gateway so that every project delivers its image 
 The files that describe an image are in the repository of the project, so your CI can build it again without an agent.
 
 *Start with xref:platform/gateway.adoc[Prepare the gateway and deliver images].*
+You need the `sandcast` command for the checks and examples in this section, see xref:developer/install.adoc[Install sandcast].
 
 == Who does what
 
@@ -40,7 +41,7 @@ Its gateway creates the sandboxes, stores the credentials, and hands each sandbo
 sandcast is the command-line program that your developers run in their projects.
 It builds a sandbox image with the tools of the project and writes the _provider profiles_ that its definitions of these tools name.
 A profile names servers and the programs that can connect to them.
-If a tool needs the network and its definition names no profile, as for OpenCode, somebody adds a fitting one to the definition.
+If a tool needs the network and its definition names no profile, as for the coding agent OpenCode, somebody adds a fitting one to the definition.
 
 OpenShell recognizes a program by the real path of its executable.
 With hand-written profiles, somebody has to look up these paths in every image.

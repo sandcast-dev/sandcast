@@ -32,6 +32,9 @@
 sandcast builds images on your machine with podman and uses your mise to lock the versions of your tools, so both must work before your first project.
 Check mise even if you already use it, because a recent release needs one extra step in every new project.
 
+Three things on this page were checked against the source, but not run: the installation on Linux, the setup of the podman virtual machine, and the complete command that installs mise.
+See xref:reference/status.adoc#tested[What was tested].
+
 == What you need
 
 [cols="1,2,3"]
@@ -55,7 +58,7 @@ Check mise even if you already use it, because a recent release needs one extra 
 |The skills, which are optional
 
 |`openshell` CLI
-|See xref:developer/run-sandbox.adoc[Start a sandbox]
+|See xref:platform/gateway.adoc#check-the-gateway-and-the-cli[Check the gateway and the CLI]
 |Importing the network profiles and starting a sandbox
 |===
 

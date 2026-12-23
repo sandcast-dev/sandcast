@@ -20,7 +20,7 @@
 // sandcast:internal/probe/cache.go:41-51
 // sandcast:internal/plan/delta.go:36-52,73-178
 // sandcast:internal/plan/types.go:11-17,158-163
-// sandcast:internal/plan/plan.go:305-364,900-921
+// sandcast:internal/plan/plan.go:283-289,305-364,421-424,900-935
 // sandcast:internal/plan/references.go:32-49
 // sandcast:internal/plan/select.go:38-120,149-163
 // sandcast:internal/plan/fragments.go:17,28-74
@@ -188,5 +188,6 @@ A fragment is as reproducible as the commands in it.
 These inputs only make images differ, but a missing Claude Code skill or local plugin marketplace stops both `sandcast plan` and `sandcast build`.
 This happens when the manifest names a directory under `~/.claude` that the other machine does not have.
 Copy the directory into the project, commit it, and change the path in the manifest.
+A lockfile that does not cover the platform of the build, for example on a machine with another processor, stops both commands too, see xref:developer/update-tools.adoc#lock-all-platforms-in-one-command[Lock all platforms in one command].
 
 See xref:platform/ci.adoc[Build in CI], xref:platform/base-images.adoc[Provide a base image], and xref:developer/update-tools.adoc[Update tools and rebuild].

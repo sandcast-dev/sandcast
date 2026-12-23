@@ -10,7 +10,7 @@
 // sandcast:internal/plan/delta.go:242-255
 // sandcast:internal/plan/fragments.go:28-54,84-109,168-174
 // sandcast:internal/plan/relocation.go:347-385
-// sandcast:internal/manifest/manifest.go:68-78,119-125,481-495
+// sandcast:internal/manifest/manifest.go:68-78,119-139,481-495
 // sandcast:internal/component/load.go:18-41,107-187
 // sandcast:internal/component/types.go:32-117,154-173,189-199
 // sandcast:internal/component/tiers.go:9-75
@@ -24,6 +24,8 @@
 // sandcast:internal/build/fragments.go:16-78,112-229
 // sandcast:internal/plan/encode.go:122-140
 // openshell:crates/openshell-sandbox/src/boundary_exec.rs:142-201
+// openshell:docs/how-it-works/sandboxes/overview.mdx:1095-1103
+// openshell:docs/how-it-works/providers/overview.mdx:26-32,104-117
 // sandcast:internal/build/promote.go:38-246
 // sandcast:internal/build/learnings.go:24-104
 // sandcast:internal/build/build.go:153-158,289-306
@@ -45,6 +47,8 @@ You can add the tool to your project yourself, and later builds then install it 
 
 The examples add the command runner `just` and the Dockerfile linter `hadolint` to the `greeter` project from xref:developer/without-agent.adoc[Build without an agent].
 Replace `<user>` with your registry user; the recorded output shows `example` instead.
+The commands use the tag `latest`.
+If your manifest has a `tag`, use that one instead.
 
 == Recognize an unknown tool
 
@@ -523,3 +527,9 @@ git commit -m "Add just and hadolint to the sandbox image"
 
 Leave out a directory that your project does not have.
 If you used `/sandcast-build`, add `.sandcast/learnings.yaml`, and if you wrote your own profiles, add `.sandcast/profiles`.
+
+== Use the new image in a sandbox
+
+An existing sandbox keeps its image, so your tool appears only in a new sandbox.
+xref:developer/run-sandbox.adoc#after-a-new-build[After a new build] shows the steps, from the new tag to the new sandbox.
+If the definition of your tool names a profile for which you have no provider yet, xref:developer/run-sandbox.adoc#create-the-providers[create one] after the import, and attach it when you create the sandbox.

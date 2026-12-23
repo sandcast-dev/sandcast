@@ -46,6 +46,8 @@ The entries follow the order of the steps: lock, manifest and plan, build, crede
 
 The examples use the `greeter` project from xref:developer/without-agent.adoc[Build without an agent].
 `<...>` stands for a value that differs, `<image>` is the image name from your manifest, and `...` marks text that is left out.
+Most messages come from builds that were made to fail.
+Failures of pass 2 and of a push, timeouts, and older podman releases were checked only against the source, see xref:reference/status.adoc#tested[What was tested].
 
 == Where to look first
 
@@ -492,7 +494,7 @@ xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles] lists what
 === `sandcast verify` cannot start
 
 `no plan for the openshell target; run "sandcast build --target openshell" first`:: The directory `.sandcast/build/` is missing, for example in a fresh clone, because git ignores it.
-Run `sandcast build --verify`.
+Run `sandcast build --verify --push=false`.
 
 `verify <image>: run probe container for <image>: ...`:: If the message continues with `unable to copy from source`, the image is not on your machine, for example because the last build failed, and podman could not pull it either.
 Build it first.

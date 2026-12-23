@@ -14,6 +14,9 @@
 // sandcast:internal/probe/probe.go:39-75,209-250,290-338
 // sandcast:internal/engine/exec.go:107-153
 // sandcast:internal/engine/engine.go:18-20
+// sandcast:internal/pipeline/build.go:65-88
+// sandcast:internal/cli/build.go:132-138
+// sandcast:internal/cli/root.go:172
 // sandcast:internal/plan/user.go:10-66
 // sandcast:internal/probe/script.go:235-267
 // sandcast:internal/cli/probe.go:75-86
@@ -209,7 +212,7 @@ Then set `SANDCAST_CONFIG_DIR` to its directory, not to the file:
 ----
 export SANDCAST_CONFIG_DIR="$PWD/ci/sandcast"
 sandcast base-images list
-sandcast build
+sandcast build --verify --push=false --engine podman
 ----
 
 sandcast then reads `base-images.yaml` from this directory and ignores the one in `~/.config/sandcast`.

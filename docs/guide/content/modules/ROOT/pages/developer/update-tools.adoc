@@ -43,6 +43,13 @@ The default base image and the system packages are not in the lockfile, and a re
 
 Run the commands on this page in the project directory.
 
+[NOTE]
+====
+The `sandcast lock` commands with changed versions and platforms were run for this guide.
+The rebuild with new versions and the options that skip a cache were checked against the source, but not run.
+See xref:reference/status.adoc#tested[What was tested].
+====
+
 [WARNING]
 ====
 Do not delete the lockfile to get newer versions.

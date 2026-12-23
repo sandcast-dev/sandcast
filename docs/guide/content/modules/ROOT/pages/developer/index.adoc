@@ -9,7 +9,10 @@
 // openshell:docs/how-it-works/providers/overview.mdx:26-32,149-150
 // openshell:docs/how-it-works/policies/network-rules.mdx:64-70
 // openshell:docs/how-it-works/sandboxes/overview.mdx:201-216
+// openshell:deploy/docker/Dockerfile.gateway:18
+// openshell:tasks/scripts/release.py:295-316
 // sandcast:README.md:3-5,11-15,22-25
+// sandcast:CHANGELOG.md:15
 // sandcast:skills/capture/SKILL.md:9-20
 // sandcast:internal/capture/match.go:93-194
 // sandcast:internal/plan/delta.go:73-178
@@ -39,7 +42,7 @@ sandcast is a command-line program that builds the container image for it.
 It starts from an existing image, the base image, and installs the tools of your project that this image lacks.
 It also writes the _provider profiles_ that its definitions of these tools name.
 A profile names servers and the programs in your image that can connect to them.
-If a tool needs the network and its definition names no profile, as for OpenCode, somebody adds a fitting one to the definition.
+If a tool needs the network and its definition names no profile, as for the coding agent OpenCode, somebody adds a fitting one to the definition.
 A profile has no effect by itself.
 It is first imported into OpenShell, and an entry created from it, the _provider_, is then attached to the sandbox.
 The provider can also store a credential.
@@ -90,6 +93,8 @@ Without it, somebody who has the role does both for you, and you create the sand
 * *A registry* to which you can push the image and from which the gateway can pull it.
 
 This guide does not install a gateway.
+Before you rely on a gateway on your own machine, check that it can start sandboxes.
+The gateway image and the Homebrew formula of the OpenShell release in this guide contain no driver for podman or Docker, and this guide knows no tested way to get one, see xref:platform/gateway.adoc#local-gateways-need-a-separate-driver[Local gateways need a separate driver].
 With a working one on your own machine, you can normally create the workspace yourself and often need no registry, see xref:platform/gateway.adoc[Prepare the gateway and deliver images].
 
 == Pages for later

@@ -33,6 +33,8 @@
 // openshell:crates/openshell-cli/src/run.rs:5776-5819,5948-5968
 // openshell:crates/openshell-cli/src/commands/common.rs:1055-1089
 // openshell:docs/how-it-works/providers/overview.mdx:55-58,79-102,119-122,167-189,276-293
+// openshell:docs/how-it-works/workspaces.mdx:33-68
+// openshell:docs/how-it-works/sandboxes/overview.mdx:1215-1223
 // openshell:crates/openshell-cli/src/main.rs:516-526,918-944,1028-1059,1536-1552,1613-1620,1658-1673,1857-1903
 // url:https://code.claude.com/docs/en/mcp
 
@@ -184,6 +186,7 @@ podman push quay.io/<user>/greeter:2
 ----
 
 . Import the profiles.
+The import and the provider need the Workspace Admin role.
 `--update` also replaces the profiles from your last build, which affects running sandboxes that use them:
 +
 [source,bash]
@@ -211,7 +214,7 @@ unset MCP_DOCS_TOKEN
 ----
 
 . Create the sandbox with this provider and the ones that you already have.
-If the sandbox `greeter` still exists, download your results and delete it first.
+If the sandbox `greeter` still exists, first download your results, delete it, and wait until it is gone, as described in xref:developer/run-sandbox.adoc#clean-up[Clean up].
 +
 [source,bash]
 ----

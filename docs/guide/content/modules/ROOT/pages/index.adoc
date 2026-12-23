@@ -28,6 +28,8 @@
 // openshell:docs/how-it-works/policies/network-rules.mdx:64-70
 // openshell:docs/how-it-works/providers/overview.mdx:26-32,149-150
 // openshell:docs/how-it-works/sandboxes/overview.mdx:201-216
+// openshell:deploy/docker/Dockerfile.gateway:18
+// openshell:tasks/scripts/release.py:295-316
 // mise:docs/dev-tools/index.md:7-9
 // mise:docs/dev-tools/mise-lock.md:8-11
 
@@ -123,6 +125,7 @@ The first release of sandcast is a pre-release, and this guide describes a later
 The capture works only with Claude Code.
 To start a sandbox you need an OpenShell gateway.
 This guide starts with an existing one and does not describe its installation.
+A local gateway needs a separate driver, for example for podman, and this guide knows no tested way to get one.
 The capture, the push to a registry, the steps with a gateway, the CI workflow, and builds for another architecture were only checked against source code and documentation, not run.
 xref:reference/status.adoc[Status and known limits] has the details and the known problems.
 

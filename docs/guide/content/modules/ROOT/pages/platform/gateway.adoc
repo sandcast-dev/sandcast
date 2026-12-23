@@ -23,9 +23,11 @@
 // sandcast:internal/gateway/openshell.go:33-52,103-165,177-237
 // sandcast:internal/pipeline/profiles.go:276-287,312-342,426-445
 // sandcast:internal/profile/adapt.go:99-105
+// sandcast:skills/capture/SKILL.md:91-97
 // sandcast:internal/cli/profiles.go:210-216,244-251,255-258
 // sandcast:internal/cli/build.go:89-94,132-138,176-180,250-264
 // sandcast:internal/cli/lock.go:37-43,105
+// sandcast:internal/cli/version.go:34-52
 // sandcast:internal/mise/lock.go:257-302
 // sandcast:internal/cli/root.go:172
 // sandcast:internal/pipeline/pipeline.go:156-169
@@ -52,6 +54,7 @@ All commands, roles, and messages were checked against the source code and docum
 
 OpenShell documents the installation, both link:{openshell-blob}/docs/about/installation.mdx[on a workstation] and link:{openshell-blob}/docs/kubernetes/setup.mdx[on Kubernetes].
 sandcast talks to the gateway only through the `openshell` CLI, so the machine that imports the profiles needs this CLI on its `PATH`.
+You need the `sandcast` command too, see xref:developer/install.adoc[Install sandcast].
 
 . Compare the version of the CLI with the OpenShell release that sandcast expects:
 +
@@ -215,11 +218,12 @@ Name every platform you build for, because the lockfile must cover each of them:
 sandcast lock --platform linux/arm64,linux/amd64
 ----
 
-. Build and verify the image:
+. Build and verify the image.
+`--push=false` prevents a push before the checks, even if the manifest contains `push: true` from a capture:
 +
 [source,bash]
 ----
-sandcast build --verify
+sandcast build --verify --push=false
 ----
 +
 Continue only if all checks pass.
@@ -282,7 +286,8 @@ The default image name `localhost/<name>` works only in this case.
 sandcast uses the engine from `--engine`, then the one from the manifest field `engine`, then podman if it is installed, and otherwise docker.
 The gateway uses the engine in its `compute_driver` setting, or detects one.
 
-For this way, leave the image name in the manifest at `localhost/greeter` without a `tag`, and build the image again.
+For this way, leave the image name in the manifest at `localhost/greeter` and build the image again.
+If the manifest has a `tag`, use it instead of `latest` below.
 
 Check: the engine that the gateway uses, here podman, has the image.
 

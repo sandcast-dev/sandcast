@@ -6,7 +6,7 @@
 // sandcast:tests/fixtures/reference-project/expected-manifest.yaml:13-44
 // sandcast:internal/cli/manifest.go:118-161
 // sandcast:internal/cli/lock.go:37-43
-// sandcast:internal/manifest/manifest.go:50-66,107-111,469-505
+// sandcast:internal/manifest/manifest.go:50-66,107-111,119-139,469-505
 // sandcast:internal/redact/redact.go:17-47,718-742
 // sandcast:internal/plan/select.go:72-104
 // sandcast:internal/pipeline/validate.go:49-64
@@ -15,6 +15,7 @@
 // sandcast:internal/verify/verify.go:146-203
 // sandcast:internal/build/sections.go:315-349,369-386,507-516
 // sandcast:internal/manifest/dotfiles.go:14-51,69-84,95-161
+// sandcast:internal/pipeline/build.go:65-88
 // sandcast:internal/pipeline/pipeline.go:252-256,400-503,523-547
 // sandcast:internal/plan/relocation.go:133-172,188-190,192-304
 // sandcast:internal/plan/plan.go:28-68,97-100,1070-1084
@@ -22,6 +23,7 @@
 // sandcast:internal/shell/hooks.go:5-18
 // sandcast:internal/shell/shell.go:50-72,122-133
 // sandcast:docs/guides/build.md:209,223,225
+// openshell:docs/how-it-works/sandboxes/overview.mdx:1095-1103
 
 You want your prompt, your aliases, and your git settings in the sandbox too.
 A plain copy of `~/.zshrc` often breaks there, because it loads plugins and programs that exist only on your machine.
@@ -29,6 +31,8 @@ This page shows how to get a version that works into the image, and how to add f
 
 You need a project with a manifest, from xref:developer/capture.adoc[Capture your first project] or xref:developer/without-agent.adoc[Build without an agent].
 In the commands, `greeter` is the example project and `<user>` is your registry account.
+The commands use the tag `latest`.
+If your manifest has a `tag`, use that one instead.
 
 == Who cleans up the shell configuration
 
@@ -406,6 +410,11 @@ dotfiles:
 Then commit `dotfiles` together with the manifest.
 
 See xref:platform/ci.adoc[Build in CI] for the rest of the job.
+
+== Use the new image in a sandbox
+
+An existing sandbox keeps its image, so your changes appear only in a new sandbox.
+xref:developer/run-sandbox.adoc#after-a-new-build[After a new build] shows the steps, from the new tag to the new sandbox.
 
 == What the sandbox does not read
 
