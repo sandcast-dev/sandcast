@@ -1,5 +1,276 @@
 = Install sandcast
-:guide-no-sources:
 
-// STUB
-This page will cover the requirements, building sandcast from source, the release binaries, and installing and checking the skills.
+// Sources:
+// sandcast:README.md:19-37,41
+// sandcast:go.mod:3-5
+// sandcast:Makefile:3-4,13-14
+// sandcast:internal/cli/version.go:34-52
+// sandcast:internal/version/version.go:9-21
+// sandcast:CHANGELOG.md:6-10,131-136,149
+// sandcast:.github/workflows/ci.yml:42-44,51-57,58-77
+// sandcast:internal/build/sections.go:136-139,301-313
+// sandcast:internal/engine/detect.go:36-65
+// sandcast:internal/mise/lock.go:12-14,94-108
+// sandcast:internal/mise/lockcmd.go:22-26,82-111,173-181
+// sandcast:internal/cli/lock.go:28-30,71-77,94
+// sandcast:internal/cli/init.go:47-49,65-73
+// sandcast:skills/capture/SKILL.md:19,24-35,77,364-372
+// sandcast:internal/skills/bundle.go:15-17,44-47
+// sandcast:internal/skills/check.go:48-94
+// sandcast:internal/skills/install.go:32-68
+// sandcast:internal/cli/skills.go:17-100
+// sandcast:internal/harness/claudecode/skills.go:14-35
+// sandcast:internal/cli/build.go:250-264
+// mise:src/lockfile.rs:82,454-457,1435-1450
+// mise:docs/installing-mise.md:82,127-128
+// url:https://github.com/sandcast-dev/sandcast/releases/tag/v0.1.0
+// url:https://github.com/sandcast-dev/sandcast/issues/32
+// url:https://podman.io/docs/installation
+
+You build sandcast from source, check podman and mise, and install two skills into Claude Code.
+Check mise even if you already use it, because a recent release needs one extra step in every new project.
+
+== What you need
+
+[cols="1,2,3"]
+|===
+|Tool |Version |Needed for
+
+|Git, `make`, and Go
+|Go 1.25 or newer
+|Building sandcast
+
+|podman
+|5 or newer
+|Inspecting base images, and building and verifying your image
+
+|mise
+|2026.9.16 or newer, with an extra step for recent releases
+|`sandcast lock`
+
+|Claude Code
+|
+|The skills, which are optional
+
+|`openshell` CLI
+|See xref:developer/run-sandbox.adoc[Start a sandbox]
+|Importing the network profiles and starting a sandbox
+|===
+
+You can install the `openshell` CLI later, because you can build and verify an image without it.
+
+== Build sandcast from source
+
+This guide describes sandcast at commit link:{sandcast-tree}[`{sandcast-commit-short}`], so build exactly that commit.
+
+. Clone the repository and build the binary:
++
+[source,bash,subs="attributes+"]
+----
+git clone {sandcast-repo}
+cd sandcast
+git checkout {sandcast-commit}
+make build
+----
+
+. Copy the binary to a directory on your `PATH`, for example `~/.local/bin`:
++
+[source,bash]
+----
+mkdir -p ~/.local/bin
+install -m 755 sandcast ~/.local/bin/sandcast
+----
++
+If this directory is not on your `PATH`, add this line to your `~/.zshrc` or `~/.bashrc` and open a new terminal:
++
+[source,bash]
+----
+export PATH="$HOME/.local/bin:$PATH"
+----
+
+. Print the version.
++
+Check: the `sandcast` line contains `{sandcast-commit-short}`.
++
+[source,bash]
+----
+sandcast version
+----
+// expect: contains "openshell:"
++
+The `openshell` and `mise` lines name the releases that this build is made for.
+
+Do not use the binaries of the https://github.com/sandcast-dev/sandcast/releases/tag/v0.1.0[v0.1.0 release] with this guide.
+They are made for OpenShell v0.1.3 and contain the network profiles, the profile checks, and the default policy of that older release.
+
+== Check podman
+
+The images need podman 5 or newer, because podman 4.9.3 rejects the multi-line `RUN` steps that sandcast writes.
+sandcast does not check the version, so an older podman fails only during the build.
+
+. If podman is missing or too old, install a current release as described in the https://podman.io/docs/installation[podman documentation].
+On macOS, a new installation also needs the virtual machine in which podman runs containers:
++
+[source,bash]
+----
+podman machine init
+podman machine start
+----
+
+. Print the version.
++
+Check: `Version` is 5 or newer, also in the `Server` part if there is one.
++
+[source,bash]
+----
+podman version
+----
+// expect: matches /Version: +([5-9]|[1-9][0-9])\./
+
+sandcast falls back to docker if podman is not installed, but this guide uses podman throughout.
+
+== Check mise
+
+sandcast uses the mise on your machine to write the lockfile, `.sandcast/mise.lock`.
+Compare your release with the `mise` line of `sandcast version`, which names the release that the tests of sandcast use:
+
+[source,bash]
+----
+mise --version
+sandcast version
+----
+
+[cols="2,3"]
+|===
+|Your mise |What to do
+
+|Not installed
+|Install the release from `sandcast version`, as shown below.
+
+|Older than 2026.9.16
+|Update it, because `sandcast lock` refuses it.
+Then compare again.
+
+|From 2026.9.16 up to the release in `sandcast version`
+|Nothing.
+
+|Newer than the release in `sandcast version`
+|Keep it, and <<newer-mise,prepare each new project>>.
+|===
+
+To install the release from `sandcast version`, pass it to the mise installer, which writes to `~/.local/bin/mise`:
+
+[source,bash]
+----
+curl -fsSL https://mise.run | MISE_VERSION="$(sandcast version | awk '/^mise:/ {print $2}')" sh
+----
+
+Check: mise reports the same release as `sandcast version`.
+
+[source,bash]
+----
+mise --version
+----
+// expect: exit 0
+
+If you update mise later, compare the releases again.
+
+[#newer-mise]
+=== Prepare a new project for a newer mise
+
+sandcast reads only format 3 of the lockfile.
+The mise release in `sandcast version` writes this format, but newer ones can write another.
+With mise 2026.12.6, which writes format 5, `sandcast lock` fails in a new project and creates no lockfile:
+
+----
+sandcast: mise lock output: unsupported mise lockfile format version 5: sandcast reads version 3
+----
+
+mise keeps the format of a lockfile that already exists.
+You avoid the error with a lockfile that contains nothing but the format version.
+
+Do this once per project, before the first `sandcast lock`.
+You do not need a manifest for it, so the best moment is before you start the capture or run `sandcast init`.
+The same commands help if you have already seen the error.
+
+. In the directory of your project, create the lockfile, unless there is one:
++
+[source,bash]
+----
+mkdir -p .sandcast
+test -e .sandcast/mise.lock || echo 'lockfile_version = 3' > .sandcast/mise.lock
+----
+
+. Continue with the capture or the manifest.
+When you reach `sandcast lock`, it fills in this file and reports success, with your platform and number of tools:
++
+----
+.sandcast/mise.lock written for [linux-arm64]: 4 tool(s) locked
+----
+
+[WARNING]
+====
+If sandcast cannot read an existing lockfile, its message ends with `delete it and run sandcast lock again`.
+With a newer mise, that leads back to the format error.
+After you delete the file, repeat step 1 before you run `sandcast lock`.
+====
+
+https://github.com/sandcast-dev/sandcast/issues/32[sandcast#32] tracks the problem and was open on {baseline-date}.
+
+== Install the skills
+
+The skills `/sandcast-capture` and `/sandcast-build` run in Claude Code.
+Skip this section if you want to work without an agent.
+
+. Install both skills for your user, into `~/.claude/skills`:
++
+[source,bash]
+----
+sandcast skills install
+----
+
+. Compare the installed skills with the binary.
++
+Check: the skills match.
++
+[source,bash]
+----
+sandcast skills check
+----
+// expect: contains "skills match the sandcast binary"
+
+Repeat both steps after you install another version of sandcast.
+An update replaces the directories of the two skills, including any changes you made there.
+
+To share the skills with everyone who works on a project, install them into its `.claude/skills` directory instead.
+Run this command in the project and commit the result:
+
+[source,bash]
+----
+sandcast skills install --scope project
+----
+
+[WARNING]
+====
+`sandcast skills check` looks at the project copy first.
+If that copy is outdated, the check fails even if the copy in your home directory is current.
+The message suggests `sandcast skills install --harness claude-code`, which updates only the copy in your home directory, so the check keeps failing.
+Run `sandcast skills install --scope project` in the project instead.
+====
+
+== Check that everything is ready
+
+Check: all four commands succeed, and the last one reports that the skills match.
+Without an agent, leave out the last command.
+
+[source,bash]
+----
+sandcast version && podman version && mise --version && sandcast skills check
+----
+// expect: exit 0 and contains "skills match the sandcast binary"
+
+If your mise is newer than the release in `sandcast version`, remember to <<newer-mise,prepare the project>> first.
+Then create your first image in one of two ways:
+
+* xref:developer/capture.adoc[Capture your first project] with Claude Code
+* xref:developer/without-agent.adoc[Build without an agent], with a manifest that you write yourself
