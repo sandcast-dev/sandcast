@@ -1,5 +1,509 @@
 = Add a tool sandcast does not know
-:guide-no-sources:
 
-// STUB
-This page will cover the choice between a component file, an install fragment and `/sandcast-build`, with one worked example each for a component and a fragment.
+// Sources:
+// sandcast:internal/pipeline/validate.go:24-77
+// sandcast:internal/cli/plan.go:78-122
+// sandcast:internal/cli/build.go:63-102,132-138
+// sandcast:internal/plan/references.go:32-49
+// sandcast:internal/plan/select.go:64-125,132-137
+// sandcast:internal/plan/plan.go:305-374,744-779,795-810,971-1004
+// sandcast:internal/plan/delta.go:242-255
+// sandcast:internal/plan/fragments.go:28-54,84-109,168-174
+// sandcast:internal/plan/relocation.go:347-385
+// sandcast:internal/manifest/manifest.go:68-78,119-125,481-495
+// sandcast:internal/component/load.go:18-41,107-187
+// sandcast:internal/component/types.go:32-117,154-173,189-199
+// sandcast:internal/component/tiers.go:9-75
+// sandcast:internal/component/version.go:9-20
+// sandcast:components/git.yaml:1-17
+// sandcast:internal/capture/match.go:139-194
+// sandcast:internal/mise/config.go:10-38
+// sandcast:internal/mise/lock.go:251-300
+// sandcast:internal/cli/lock.go:77-105
+// sandcast:internal/pipeline/pipeline.go:549-591
+// sandcast:internal/build/fragments.go:16-78,112-229
+// sandcast:internal/build/promote.go:38-246
+// sandcast:internal/build/learnings.go:24-104
+// sandcast:internal/build/build.go:153-158,289-306
+// sandcast:internal/build/assemble.go:41-56
+// sandcast:internal/pipeline/build.go:65-102
+// sandcast:internal/cli/fragments.go:57-185
+// sandcast:skills/build/SKILL.md:9-25,79-84,100-119,128-162,205-241,249-273,275-297
+// sandcast:internal/fsutil/layout.go:12-23,203-226
+// sandcast:README.md:106-121
+// mise:docs/cli/registry.md:12-19
+// mise:registry/just.toml:1-3
+// mise:registry/hadolint.toml:1-4
+// url:https://github.com/hadolint/hadolint/releases/tag/v2.17.0
+
+You have a tool in your manifest, and sandcast stops because it has no definition for it.
+You can add the tool to your project yourself, and later builds then install it like any other component.
+
+The examples add the command runner `just` and the Dockerfile linter `hadolint` to the `greeter` project from xref:developer/without-agent.adoc[Build without an agent].
+Replace `<user>` with your registry user; the recorded output shows `example` instead.
+
+== Recognize an unknown tool
+
+With an unknown component such as `hadolint` under `components`, the commands react differently:
+
+`sandcast manifest validate`:: refuses the manifest and exits with code 2:
++
+----
+.sandcast/manifest.yaml:12: $.components[4].key: component "hadolint" is not defined in any tier (shipped, registry, .sandcast/components, .sandcast/recipes) and has no stored fragment
+----
+
+`sandcast plan`:: reports the component below the tables but exits with code 0, so a script that looks only at the exit code does not notice it:
++
+----
+unresolved: hadolint: no component definition in any tier and no stored fragment
+----
+
+`sandcast build`:: stops before it builds anything and exits with code 2:
++
+----
+unresolved: hadolint: no component definition in any tier and no stored fragment; store a fragment with "sandcast fragments write hadolint" or run the build skill
+sandcast: the plan cannot be built (1 problem(s)); see above
+----
+
+If you can do without the tool for now, add `optional: true` to its manifest entry, and the build skips it.
+A tool that you name only under `shell.components` does not stop the build either: sandcast skips it with a notice.
+Add such a tool under `components` as well.
+
+== Choose how to add it
+
+First check whether sandcast knows the tool under another key, for example `ripgrep` for the command `rg`:
+
+[source,bash]
+----
+sandcast components list
+----
+// expect: contains "ripgrep"
+
+If the tool is not in the list, choose one of three ways:
+
+[cols="1,2,2"]
+|===
+|Way |Use it when |What a rebuild reproduces
+
+|Component file
+|mise or the package manager of the base image can install the tool.
+|With mise, the version and checksum from `.sandcast/mise.lock`.
+With the package manager, the version that it offers at build time, unless you pin one in the package name.
+
+|Fragment
+|You have to run your own installation commands.
+|What your commands fix, for example with a version in the URL and a sha256 checksum.
+
+|`/sandcast-build`
+|You want Claude Code to write the fragment and repair it.
+|The same as for your own fragment, because the skill stores one in the project.
+|===
+
+To find out whether mise has a short name for the tool, ask its registry:
+
+[source,bash]
+----
+mise registry just
+----
+// expect: contains "casey/just"
+
+If the name is unknown, the command fails.
+mise can also install tools without a short name, for example from a GitHub release with `github:owner/repo`.
+If mise records no checksum for such a tool, sandcast refuses it, and you need a fragment.
+
+== Add a component file
+
+A component file tells sandcast how to install a tool and how to check it.
+Put it into `.sandcast/components/`, one file for each tool.
+
+. Create `.sandcast/components/just.yaml`:
++
+[source,yaml]
+----
+key: just
+name: just
+description: Command runner for project tasks.
+match:
+  files: [justfile]
+  host_tools: [just]
+installer:
+  mise:
+    tool: just
+    version: 1.60.0
+    bins: [just]
+check:
+  command: just --version
+provides: [just]
+----
++
+`key`, `name`, `installer`, and `check` are required.
+`tool` is the name that mise uses, and `bins` lists the commands that the tool installs.
+sandcast runs the `check` command in the base image to see whether the tool is already there, and in the finished image to verify it.
+With `match`, `sandcast components match` and the capture propose `just` when the project has a `justfile` or the command is on your `PATH`.
+
+. Check that sandcast loads the file:
++
+[source,bash]
+----
+sandcast components list --tier project
+----
+// expect: contains ".sandcast/components/just.yaml"
++
+----
+KEY   TIER     INSTALLER  PROFILES  SOURCE
+just  project  mise       -         .sandcast/components/just.yaml
+----
+
+. Add the key under `components` in `.sandcast/manifest.yaml`:
++
+[source,yaml]
+----
+  - key: just
+----
+
+. Lock the new tool, and name every platform that you build for.
++
+Check: the lockfile has one more tool, and no line starts with `failed:`.
++
+[source,bash]
+----
+sandcast lock --platform linux/arm64,linux/amd64
+----
+// expect: contains "tool(s) locked" and not-contains "failed:"
++
+----
+.sandcast/mise.lock written for [linux-arm64 linux-x64]: 5 tool(s) locked
+----
++
+If you forget this step, `sandcast plan` and `sandcast build` stop with exit code 2:
++
+----
+sandcast: the lockfile does not cover linux-arm64:
+  component just (mise tool just): mise.lock has no entry for just; run "sandcast lock --platform linux/arm64"
+----
+
+. Look at the plan.
++
+Check: `just` has the action `install`.
++
+[source,bash]
+----
+sandcast plan
+----
+// expect: matches /just\s+missing.*install/
++
+----
+...
+COMPONENT        STATUS   INSTALLED  REQUIRED  ACTION
+...
+just             missing  -          1.60.0    install
+...
+----
+
+`sandcast build --verify` now installs and checks `just`.
+
+For a tool from the package manager, use `sandcast components show git` as a template.
+Its `installer.package.packages` has an entry for each package manager, and yours needs one for the package manager of your base image, which is `apt-get` in this example.
+Such a tool does not need `sandcast lock`.
+
+xref:reference/components.adoc[Components, fragments and recipes] describes all fields.
+
+== Write a fragment
+
+A fragment is a piece of a Containerfile that sandcast inserts into the build.
+It is used when no component definition exists for the key, or when the definition cannot be installed on your base image.
+Otherwise sandcast ignores the fragment and prints a notice.
+
+`hadolint` stands here for a tool that you download yourself.
+mise has it in its registry, so in a real project a component file is the better choice for it.
+
+=== Rules that sandcast enforces
+
+`sandcast fragments write` refuses a fragment that breaks one of these rules, and `manifest validate`, `plan`, and `build` check them again in case you edit the stored file:
+
+* The allowed instructions are `RUN`, `COPY`, `ENV`, `USER`, `WORKDIR`, `ARG`, and `LABEL`.
+`FROM` and `ADD`, for example, are refused.
+* The last `USER` instruction does not switch to root.
+* The text contains nothing that looks like a credential.
+* It has at least one instruction, and every heredoc is closed.
+
+=== Rules that you have to follow yourself
+
+sandcast does not check what the commands do, so a fragment that ignores the following points can still build:
+
+* Put an exact version into the download URL, and compare the file with a sha256 checksum before you install it.
+* Select the download by processor architecture and stop on an unknown one, so that the fragment works for both platforms or fails visibly.
+* Install programs into `/usr/local/bin` and larger directory trees into `/opt/<key>`.
+The policy in the image lets the sandbox read `/opt/<key>` for the key of the fragment, but no other directory that you create under `/opt`.
+* Install nothing into the home directory or `/sandbox`.
+In the default base image both are the same directory, and OpenShell mounts the sandbox directory over it.
+* Do not use `COPY` for project files.
+It sees only `.sandcast/build/<target>/`, which sandcast generates.
+
+=== Example: hadolint
+
+. Look up the file names and the sha256 checksums on the release page of the tool, for both architectures.
+If a release has no checksums, download the files and compute them with `sha256sum`, or `shasum -a 256` on macOS.
+
+. Write the instructions to a file `hadolint.containerfile`:
++
+[source,dockerfile]
+----
+# hadolint 2.17.0 from https://github.com/hadolint/hadolint/releases/tag/v2.17.0
+USER root
+RUN set -eux; \
+    case "$(uname -m)" in \
+      aarch64) asset=hadolint-linux-arm64; sum=10253e832d05a2a0abeae267260d2b046517b7e6249340f55672b6eb300f6ecf;; \
+      x86_64) asset=hadolint-linux-x86_64; sum=f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3;; \
+      *) echo "unsupported architecture: $(uname -m)" >&2; exit 1;; \
+    esac; \
+    curl -fsSL -o /tmp/hadolint "https://github.com/hadolint/hadolint/releases/download/v2.17.0/${asset}"; \
+    echo "${sum}  /tmp/hadolint" | sha256sum -c -; \
+    install -m 0755 /tmp/hadolint /usr/local/bin/hadolint; \
+    rm -f /tmp/hadolint
+USER sandbox
+----
++
+The last line switches back to the user that `sandcast plan` shows as `final user`.
+`curl` is available because sandcast adds it to every image that gets a tool from mise.
+Without such a tool, add `curl` and `ca-certificates` to the manifest.
+
+. Store the fragment under the key of the component:
++
+[source,bash]
+----
+sandcast fragments write hadolint --file hadolint.containerfile
+----
+// expect: contains "stored .sandcast/fragments/hadolint.containerfile"
++
+----
+stored .sandcast/fragments/hadolint.containerfile
+----
++
+sandcast adds a header line with the key, the date, and the status `active`.
+You no longer need your own `hadolint.containerfile`; to change the fragment, edit the stored file.
+
+. Add the key under `components` in the manifest:
++
+[source,yaml]
+----
+  - key: hadolint
+----
++
+If the command has another name than the key, declare it, as in this entry for the editor Helix:
++
+[source,yaml]
+----
+  - key: helix
+    bins: [hx]
+----
+
+. Validate the manifest.
++
+Check: the manifest is valid.
++
+[source,bash]
+----
+sandcast manifest validate
+----
+// expect: contains ".sandcast/manifest.yaml: valid"
+
+. Build the image and check it.
+`--push=false` keeps an unchecked image out of the registry if the manifest contains `push: true`.
++
+Check: the last line reports `0 failed`.
++
+[source,bash]
+----
+sandcast build --verify --push=false
+----
+// expect: exit 0 and contains " 0 failed"
++
+----
+...
+COMPONENT        RESULT  VERSION  OUTPUT
+...
+hadolint         ok      -        /usr/local/bin/hadolint
+...
+just             ok      1.60.0   just 1.60.0
+...
+verify quay.io/example/greeter:latest: 46 passed, 0 failed
+----
++
+For a fragment without a component definition, sandcast checks only that the command is on the `PATH`, so `hadolint` has no version here.
+
+. Run both tools in the image:
++
+[source,bash]
+----
+podman run --rm quay.io/<user>/greeter:latest bash -lc 'just --version; hadolint --version'
+----
+// expect: contains "just 1.60.0" and contains "Haskell Dockerfile Linter 2.17.0"
++
+----
+just 1.60.0
+Haskell Dockerfile Linter 2.17.0
+----
+
+If the build fails, see xref:developer/fix-builds.adoc[Fix a failed build].
+
+== Give the tool network access
+
+A tool that needs the network in the sandbox also needs a provider profile.
+This does not concern the downloads in the example above, which happen while podman builds the image.
+
+In a component file or a recipe, list the ids of the profiles, for example for a tool that talks to GitHub:
+
+[source,yaml]
+----
+profiles:
+  - github
+----
+
+A fragment for a key without a definition has no profiles.
+If such a tool needs the network, <<promote-a-fragment,promote the fragment>> and add `profiles` to the recipe.
+xref:platform/profiles.adoc[Manage provider profiles] shows how to write a profile when none of the existing ones fits.
+
+== Let Claude Code write the fragment
+
+[NOTE]
+====
+The skill was not run for this guide.
+This section describes its instructions, which an agent carries out.
+====
+
+`/sandcast-build` runs the same `sandcast build --verify` as you do and takes over the work on fragments.
+
+[WARNING]
+====
+If the manifest contains `push: true`, the skill pushes the image at the end of the build, before the components are checked.
+The capture writes this setting for an image in a registry.
+Without a login to the registry, the build fails at that point.
+Set `push: false` in the manifest first, or log in and accept that an unchecked image reaches the registry.
+====
+
+. If the manifest contains `push: true` under `targets`, change it to `push: false`.
+. Start Claude Code in the project directory and enter the name of the skill:
++
+----
+/sandcast-build
+----
+
+Beyond what the binary does, the skill follows these steps:
+
+* It looks up the release, the file names, and the checksums, and writes a fragment for each unresolved component.
+For an optional component it asks first.
+* If the build or a check fails because of a fragment, it repairs the fragment and builds again, with three builds in total.
+Another limit is possible with `/sandcast-build --max-attempts <n>`.
+It asks before it changes a fragment from an earlier session, and it reports other failures without repairing them.
+* It records each failure and each successful fix in `.sandcast/learnings.yaml`.
+Before it writes a fragment, it reads this file, so that it does not repeat a change that did not work.
+* After a successful build, it offers to promote the fragment and to import the profiles into the OpenShell gateway.
+
+Read the fragment before you commit it, because its commands can run as root during the build.
+When the checks have passed, push the image as described in xref:developer/run-sandbox.adoc[Start a sandbox].
+
+[#promote-a-fragment]
+== Promote a fragment to a recipe
+
+A recipe is a component file with an installation script, which sandcast generates from a fragment.
+The promotion is optional, because builds also use the fragment without it.
+With a recipe you can add profiles and a better check, and sandcast can skip the installation if the base image already has the tool.
+
+. Look at the recipe before you create it, and answer `n`:
++
+[source,bash]
+----
+sandcast promote hadolint
+----
+// expect: contains "promoted_from: fragments/hadolint.containerfile"
++
+----
+# Recipe promoted by sandcast from fragments/hadolint.containerfile. Review it like code; it is used by
+# every non-interactive build of this project.
+key: hadolint
+name: hadolint
+description: Promoted from a working build skill fragment.
+installer:
+  script:
+    run: |
+      set -eux; \
+...
+    as_root: true
+    bins:
+      - hadolint
+check:
+  command: command -v hadolint
+image:
+  read_only:
+    - /opt/hadolint
+promoted_from: fragments/hadolint.containerfile
+
+write .sandcast/recipes/hadolint.yaml and mark the fragment superseded? [y/N] not promoted
+----
+
+. Create the recipe:
++
+[source,bash]
+----
+sandcast promote hadolint --yes
+----
+// expect: contains "promoted hadolint to .sandcast/recipes/hadolint.yaml"
++
+----
+promoted hadolint to .sandcast/recipes/hadolint.yaml; the fragment is marked superseded
+----
+
+. Open `.sandcast/recipes/hadolint.yaml` and add what the promotion leaves out:
++
+* The comments of the fragment are missing, including the address of the release.
+Add it again as a YAML comment.
+* The check looks only for the command.
+Change it to `hadolint --version`, so that the verification shows the version.
+* There are no profiles.
+Add `profiles` if the tool needs the network.
+
+. Build again, because the recipe runs as a script and no longer as the instructions of the fragment.
++
+Check: the last line reports `0 failed`.
++
+[source,bash]
+----
+sandcast build --verify --push=false
+----
+// expect: exit 0 and contains " 0 failed"
++
+----
+...
+notice: stored fragment .sandcast/fragments/hadolint.containerfile is stale (superseded): hadolint now resolves through .sandcast/recipes/hadolint.yaml; the fragment is not used
+...
+verify quay.io/example/greeter:latest: 46 passed, 0 failed
+----
++
+This output comes from the generated recipe, before the changes of the previous step.
+
+From now on, change the recipe and not the fragment.
+The fragment stays in the project with the status `superseded`; if you delete it, the notice disappears.
+
+If the manifest entry had `bins`, the promotion removes them, because the recipe now lists the commands.
+sandcast rewrites the whole manifest for this, and all comments in it are lost.
+
+Some fragments cannot be promoted, and the command then exits with code 2 and leaves the fragment active:
+
+* fragments with `COPY`, `ARG`, or `LABEL`
+* fragments that have `RUN` instructions both as root and as the final user
+* fragments with an `ENV` value that refers to a variable, such as `PATH=/opt/tool/bin:$PATH`
+
+== Commit the files
+
+Commit the new files together with the manifest and the lockfile, so that the build works on other machines and in CI.
+After both examples and the promotion, these are:
+
+[source,bash]
+----
+git add .sandcast/manifest.yaml .sandcast/mise.lock .sandcast/components .sandcast/fragments .sandcast/recipes
+git commit -m "Add just and hadolint to the sandbox image"
+----
+
+Leave out a directory that your project does not have.
+If you used `/sandcast-build`, add `.sandcast/learnings.yaml`, and if you wrote your own profiles, add `.sandcast/profiles`.
