@@ -1,5 +1,535 @@
 = Build without an agent
-:guide-no-sources:
 
-// STUB
-This page will show how to write and validate the manifest by hand, lock, plan, build and verify, and how to build a plain container image from the same manifest.
+// Sources:
+// sandcast:README.md:80
+// sandcast:internal/cli/init.go:18-92,110-121
+// sandcast:internal/fsutil/layout.go:12-23,203-226
+// sandcast:internal/cli/capture.go:67-101
+// sandcast:internal/capture/match.go:106-137,139-194
+// sandcast:internal/capture/pins.go:197-221
+// sandcast:internal/manifest/manifest.go:30-48,123-136,158-176,270-291,623-646
+// sandcast:internal/cli/manifest.go:34-80
+// sandcast:internal/pipeline/validate.go:15-77
+// sandcast:internal/cli/lock.go:26-56,94,105
+// sandcast:internal/mise/platform.go:8-12,35-39
+// sandcast:internal/plan/select.go:44-128,149-174
+// sandcast:components/go.yaml:1-28
+// sandcast:components/starship.yaml:6-10
+// sandcast:components/fzf.yaml:6-10
+// sandcast:components/claude-code.yaml:4-14
+// sandcast:components/git.yaml:4-17
+// sandcast:components/iproute2.yaml:20
+// sandcast:components/nftables.yaml:14-19
+// sandcast:base-images.yaml:13-35
+// sandcast:internal/probe/probe.go:57-91,207-250
+// sandcast:internal/probe/types.go:115-122,156-181
+// sandcast:internal/engine/exec.go:93-105
+// sandcast:internal/pipeline/probe.go:65-85
+// sandcast:internal/pipeline/pipeline.go:156-228,250-259
+// sandcast:internal/plan/delta.go:53-178
+// sandcast:internal/cli/plan.go:44-75,79-122
+// sandcast:internal/cli/probe.go:101-107
+// sandcast:internal/plan/plan.go:103-118,592-620,717-723
+// sandcast:internal/cli/build.go:63-102,132-138,162-182,207-248
+// sandcast:internal/pipeline/build.go:37-91,133-156
+// sandcast:internal/plan/user.go:17-37
+// sandcast:internal/build/assemble.go:66-75,161-173
+// sandcast:internal/build/sections.go:507-516
+// sandcast:internal/verify/verify.go:64-70,120-149,205-238,324-328
+// sandcast:internal/cli/verify.go:104-142,151-162
+// sandcast:profiles/upstream/v0.1.13/claude-code.yaml:39-54
+// sandcast:profiles/overlay/go-proxy.yaml:32-38
+// sandcast:docs/guides/build.md:491,520
+
+You can write the manifest yourself and run each step from the shell.
+This page does that for a small Go project.
+It also explains the output, so come back here when you want to know what a plan or a build tells you.
+
+You need podman and mise, set up as described in xref:developer/install.adoc[Install sandcast].
+The skills and an OpenShell gateway are not necessary.
+
+The output comes from one recorded run on an arm64 Mac, with `example` as the registry user.
+In the commands, replace `<user>` with your own.
+Your digests and versions will differ, and `...` marks lines that are left out.
+
+== The example project
+
+`greeter` prints a quotation from a Go module.
+To follow along, create a directory `greeter` with these three files, or use a project of your own.
+
+.go.mod
+[source,text]
+----
+module example.com/greeter
+
+go 1.27.5
+
+require rsc.io/quote v1.5.2
+
+require (
+	golang.org/x/text v0.0.0-20170915032832-14c0d48ead0c // indirect
+	rsc.io/sampler v1.3.0 // indirect
+)
+----
+
+.go.sum
+[source,text]
+----
+golang.org/x/text v0.0.0-20170915032832-14c0d48ead0c h1:qgOY6WgZOaTkIIMiVjBQcw93ERBE4m30iBm00nkL0i8=
+golang.org/x/text v0.0.0-20170915032832-14c0d48ead0c/go.mod h1:NqM8EUOU14njkJ3fqMW+pc6Ldnwhi/IjpwHt7yyuwOQ=
+rsc.io/quote v1.5.2 h1:w5fcysjrx7yqtD/aO+QwRjYZOKnaM9Uh2b40tElTs3Y=
+rsc.io/quote v1.5.2/go.mod h1:LzX7hefJvL54yjefDEDHNONDjII0t9xZLPXsUe+TKr0=
+rsc.io/sampler v1.3.0 h1:7uVkIFmeBqHfdjD+gZwtXXI+RODJ2Wc4O7MPEh/QiW4=
+rsc.io/sampler v1.3.0/go.mod h1:T1hPZKmBbMNahiBKFy5HrXp6adAjACjK9JXDnKaTXpA=
+----
+
+.main.go
+[source,go]
+----
+package main
+
+import (
+	"fmt"
+
+	"rsc.io/quote"
+)
+
+func main() {
+	fmt.Println(quote.Go())
+}
+----
+
+== Write the manifest
+
+The manifest, `.sandcast/manifest.yaml`, says what goes into the image.
+`sandcast init` creates it without components, and you add the ones you need.
+
+. In the project directory, create the manifest with the name of your image:
++
+[source,bash]
+----
+sandcast init --image quay.io/<user>/greeter
+----
++
+----
+created .sandcast/manifest.yaml (base image nvidia-community-base, target openshell)
+created .sandcast/.gitignore
+----
++
+If you have no registry yet, leave out `--image`.
+The image is then called `localhost/greeter`, which is enough for this page if you use that name in the later commands too.
+
+. Ask sandcast which components fit the project:
++
+[source,bash]
+----
+sandcast components match --no-host
+----
++
+----
+COMPONENT        SOURCE   VERSION  PINNED  EVIDENCE
+ca-certificates  always   -        -       always included
+curl             always   -        -       always included
+git              always   -        -       always included
+go               project  -        1.27.5  go.mod
+iproute2         always   -        -       always included
+nftables         always   -        -       always included
+
+available: bash, bat, claude-code, codex, fzf, gh, jq, lsd, node, opencode, pnpm, python, ripgrep, rust, starship, uv, yq, zoxide, zsh
+----
++
+sandcast found `go.mod` and read the Go version from it.
+The last line lists the other components it knows.
+Without `--no-host`, the command also proposes components for tools that it finds on your `PATH`.
+It changes nothing in the manifest.
+
+. Open `.sandcast/manifest.yaml` and add what you want in the image:
++
+[source,yaml]
+----
+schema_version: 1
+name: greeter
+base_image: nvidia-community-base
+components:
+  - key: go
+    version: 1.27.5
+  - key: starship
+    version: 1.28.1
+  - key: fzf
+    version: 0.76.0
+harnesses:
+  - name: claude-code
+shell:
+  program: zsh
+  rc: |
+    HISTSIZE=1000
+    alias ll='ls -l'
+    eval "$(starship init zsh)"
+    source <(fzf --zsh)
+  components:
+    - starship
+    - fzf
+targets:
+  openshell:
+    image: quay.io/<user>/greeter
+----
++
+`harnesses` names the coding agent, here Claude Code.
+`shell` contains the zsh configuration for the image and the tools that this configuration uses.
+You can leave out the version of `go`, `starship`, and `fzf`; the first `sandcast lock` then takes the latest one.
++
+You do not have to copy the `always` entries of the previous step, because sandcast adds most of them itself.
+The exception is `git`: add `- key: git` if you want to be sure that the image has it.
+
+. Validate the manifest.
++
+Check: the manifest is valid.
++
+[source,bash]
+----
+sandcast manifest validate
+----
+// expect: contains ".sandcast/manifest.yaml: valid"
++
+This finds unknown fields and components that sandcast cannot resolve, but it looks at neither the lockfile nor the base image.
+
+xref:reference/manifest.adoc[Manifest] describes all fields, and xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles] covers the `shell` section.
+
+== Lock the versions
+
+`sandcast lock` asks mise for the exact version and the download of each tool and writes them to `.sandcast/mise.lock`.
+If your mise is newer than the release in `sandcast version`, it may write a lockfile format that sandcast cannot read.
+In that case, first prepare the project as described in xref:developer/install.adoc[Install sandcast].
+
+. Lock the tools.
++
+Check: the lockfile covers your platform, and no line starts with `failed:`.
++
+[source,bash]
+----
+sandcast lock
+----
+// expect: contains "tool(s) locked" and not-contains "failed:"
++
+----
+.sandcast/mise.lock written for [linux-arm64]: 4 tool(s) locked
+----
++
+The four tools are Go, starship, fzf, and Claude Code.
+System packages such as zsh do not appear in the lockfile.
+
+. If the image is also built on machines with another processor, lock both platforms in one command:
++
+[source,bash]
+----
+sandcast lock --platform linux/arm64,linux/amd64
+----
++
+----
+.sandcast/mise.lock written for [linux-arm64 linux-x64]: 4 tool(s) locked
+----
++
+mise calls `linux/amd64` `linux-x64`.
+
+Commit the manifest, the lockfile, and `.sandcast/.gitignore`, which keeps the generated `build/` directory out of git.
+
+== Read the plan
+
+The plan shows what the build is going to do, before you spend time on it.
+
+[source,bash]
+----
+sandcast plan
+----
+
+The first plan downloads the base image, which has 2.85 GB on disk in the recorded run.
+sandcast shows no progress during the download, so the command can stay at the `probing` line for a while.
+
+----
+probing ghcr.io/nvidia/openshell-community/sandboxes/base:latest for linux/arm64
+probed 9 component(s): [ca-certificates claude-code curl fzf go iproute2 nftables starship zsh]
+target:           openshell
+platform:         linux/arm64 (from host)
+engine:           podman (detected)
+base image:       ghcr.io/nvidia/openshell-community/sandboxes/base:latest [nvidia-community-base]
+digest:           sha256:04dd51f785ae52557ac53d4b12b3a0611a7347e5b8738e6278203465e6fb726e
+package manager:  apt-get
+final user:       sandbox
+
+COMPONENT        STATUS   INSTALLED  REQUIRED  ACTION
+ca-certificates  present  -          -         skip
+claude-code      present  2.1.156    -         shadow
+curl             present  8.5.0      -         skip
+fzf              missing  -          0.76.0    install
+go               missing  -          1.27.5    install
+iproute2         present  6.1.0      -         skip
+nftables         present  1.0.9      -         skip
+starship         missing  -          1.28.1    install
+zsh              missing  -          -         install
+
+PROFILE      TIER      SOURCE
+claude-code  upstream  profiles/upstream/v0.1.13/claude-code.yaml
+go-proxy     overlay   profiles/overlay/go-proxy.yaml
+...
+wrote .sandcast/build/openshell/plan.yaml
+----
+
+=== The component table
+
+The columns compare the base image with your manifest:
+
+`STATUS`:: Whether the base image has the component.
+Besides `present` and `missing` there is `incompatible`, for a component that is there but not in the version that the manifest asks for.
+`INSTALLED`:: The version in the base image.
+A dash next to `present` means that the check reports no version, as for `ca-certificates`.
+`REQUIRED`:: The version that the manifest asks for.
+A dash means that it asks for no particular one.
+`ACTION`:: What the build does.
+
+There are four actions, and xref:how-it-works.adoc[How sandcast works] explains how sandcast chooses between them:
+
+* `skip` uses the copy in the base image.
+* `install` adds a component that the base image does not have.
+* `shadow` installs the locked version in addition to the copy in the base image and puts it first on the `PATH`.
+* `unresolvable` means that sandcast cannot install the component, and the build stops unless the component is optional or you supply the installation step.
+
+In this plan, `claude-code` has the action `shadow`.
+The base image contains version 2.1.156, but the lockfile has a newer one, which was the latest when `sandcast lock` ran.
+The table does not show the locked version, but a notice below it does.
+
+The second table lists the network profiles that belong to the components.
+Go needs `go-proxy` to download modules, and Claude Code needs `claude-code` to reach its API.
+xref:network-access.adoc[OpenShell and network access] explains what they allow.
+
+=== The notices
+
+Below the tables, sandcast prints a notice for every decision that you may not expect.
+None of the notices in this plan needs an action.
+
+----
+notice: added claude-code implicitly: harness claude-code
+notice: added zsh implicitly: shell program
+notice: added iproute2 implicitly: required by OpenShell sandbox images
+notice: added nftables implicitly: required by OpenShell sandbox images
+notice: added curl implicitly: needed by the mise installer
+notice: added ca-certificates implicitly: needed by the mise installer
+----
+
+These six components are in the table although they are not under `components` in the manifest.
+Each notice gives the reason.
+
+----
+notice: lockfile-shadow: claude-code: base image has 2.1.156, mise.lock pins 2.1.356 for linux/arm64; installing 2.1.356
+----
+
+This is the `shadow` line of the table, with both versions.
+
+----
+notice: workspace-path: image: base image PATH directory /sandbox/.venv/bin lies under the overmount home /sandbox and is left out of the image PATH and the session PATH; ...
+notice: workspace-path: image: base image variable UV_PYTHON_INSTALL_DIR=/sandbox/.uv/python points under the overmount home /sandbox and is cleared in the image environment and unset in sessions; ...
+notice: workspace-path: image: base image variable VIRTUAL_ENV=/sandbox/.venv points under the overmount home /sandbox and is cleared in the image environment and unset in sessions; ...
+----
+
+The base image has a Python environment under `/sandbox`, where OpenShell mounts the sandbox directory.
+sandcast therefore removes the settings that point there.
+If your project needs Python, add the `python` component instead of relying on that environment.
+
+== Build and verify
+
+The build makes a new plan and does not read the one you just looked at.
+If you gave `--platform` to `sandcast plan`, repeat it here, or set `platform: linux/amd64` in the manifest so that it applies to every command.
+
+. Build the image and check it.
+In the recorded run this took about 65 seconds, with the base image already downloaded.
++
+Check: the last line reports `0 failed`.
++
+[source,bash]
+----
+sandcast build --verify
+----
+// expect: exit 0 and contains " 0 failed"
++
+After the `building` line, the command prints nothing until the build and the checks are done.
+Add `--verbose` to see the output of podman.
++
+----
+...
+building quay.io/example/greeter:latest (log: .sandcast/build/openshell/build.log)
+image:          quay.io/example/greeter:latest
+image ref:      quay.io/example/greeter:latest
+pushed:         no
+digest:         -
+containerfile:  .sandcast/build/openshell/Containerfile
+build log:      .sandcast/build/openshell/build.log
+profiles:       .sandcast/build/openshell/profiles
+sandbox create: openshell sandbox create --from quay.io/example/greeter:latest
+...
+COMPONENT        RESULT  VERSION  OUTPUT
+ca-certificates  ok      -        -
+claude-code      ok      2.1.356  2.1.356 (Claude Code)
+curl             ok      8.5.0    curl 8.5.0 (aarch64-unknown-linux-gnu) libcurl/8.5.0 Open...
+fzf              ok      0.76.0   0.76.0 (96b2a980)
+go               ok      1.27.5   go version go1.27.5 linux/arm64
+...
+session checks (cleared environment as in an OpenShell session):
+CHECK                                     CONDITION                 RESULT  OUTPUT
+...
+session.bash-login.go                     session:bash-login        ok      go version go1.27.5 linux/arm64
+...
+session.zsh.go                            session:zsh               ok      (eval):1: can't change option: zle
+...
+session.zsh.startup                       session:zsh               ok      -
+...
+note: nftables: nft does not resolve in the image environment; not checked in the session
+verify quay.io/example/greeter:latest: 38 passed, 0 failed
+----
+
+. Look at the size of the image:
++
+[source,bash]
+----
+podman images quay.io/<user>/greeter
+----
++
+----
+REPOSITORY               TAG         IMAGE ID      CREATED         SIZE
+quay.io/example/greeter  latest      9ef463212be9  21 seconds ago  3.63 GB
+----
+
+=== What the output means
+
+The build prints each notice of the plan twice, once before it starts and once in the report.
+The listing above leaves them out.
+
+The first table checks each component in the finished image.
+The session checks repeat this in login and interactive shells, with the reduced environment of an OpenShell session.
+
+The `RESULT` column decides whether a check passed.
+Two messages look like problems but are harmless:
+
+* `(eval):1: can't change option: zle` comes from zsh.
+The line `source <(fzf --zsh)` in the shell configuration sets up key bindings, and the checks run without a terminal.
+In a terminal the message does not appear.
+* The note about `nft` says that this program is not on the `PATH` of the image.
+The check of the `nftables` component also looks in `/usr/sbin` and `/sbin`, and it passed.
+
+If a check or the build fails, see xref:developer/fix-builds.adoc[Fix a failed build].
+
+== Run a tool in the image
+
+You can try the image with podman before you start a sandbox from it.
+OpenShell is not involved here, so its network policy does not apply.
+
+. Run Go in a login shell.
++
+Check: Go has the version from the manifest.
++
+[source,bash]
+----
+podman run --rm quay.io/<user>/greeter:latest bash -lc 'go version'
+----
+// expect: contains "go1.27.5"
++
+----
+go version go1.27.5 linux/arm64
+----
+
+. Run the project itself, mounted read-only.
++
+Check: the program prints its quotation.
++
+[source,bash]
+----
+podman run --rm -v "$PWD":/sandbox/greeter:ro -w /sandbox/greeter quay.io/<user>/greeter:latest bash -lc "go run ."
+----
+// expect: contains "share memory by communicating"
++
+----
+go: downloading rsc.io/quote v1.5.2
+go: downloading rsc.io/sampler v1.3.0
+go: downloading golang.org/x/text v0.0.0-20170915032832-14c0d48ead0c
+Don't communicate by sharing memory, share memory by communicating.
+----
+
+== Build a plain container image
+
+The same manifest can also describe an image that you run directly with podman, without OpenShell.
+This is the `container` target.
+
+. Add the target to the manifest, with an image name of its own:
++
+[source,yaml]
+----
+targets:
+  openshell:
+    image: quay.io/<user>/greeter
+  container:
+    image: quay.io/<user>/greeter-dev
+----
++
+You do not need to lock again, because both targets use the same locked tools.
+
+. Build and verify this target.
+Without `--target`, sandcast builds the `openshell` target.
++
+Check: the last line reports `0 failed`.
++
+[source,bash]
+----
+sandcast build --target container --verify
+----
+// expect: exit 0 and contains " 0 failed"
++
+----
+...
+notice: base image nvidia-community-base is a registry entry of the openshell target; the container target uses it as well
+...
+building quay.io/example/greeter-dev:latest (log: .sandcast/build/container/build.log)
+image:          quay.io/example/greeter-dev:latest
+...
+allowed domains: .sandcast/build/container/allowed-domains.txt
+...
+----
+
+. Run Go in the new image:
++
+[source,bash]
+----
+podman run --rm quay.io/<user>/greeter-dev:latest bash -lc 'go version'
+----
+// expect: contains "go1.27.5"
+
+Both targets share the one `base_image` of the manifest, as the notice says.
+The container image therefore also has the user `sandbox` and the home directory `/sandbox` of the OpenShell base image.
+It contains no OpenShell policy, sandcast does not add `iproute2` and `nftables`, and the verification has no session checks.
+
+The build also writes a list of the hosts in the network profiles:
+
+[source,bash]
+----
+cat .sandcast/build/container/allowed-domains.txt
+----
+// expect: contains "proxy.golang.org"
+
+----
+api.anthropic.com
+proxy.golang.org
+sentry.io
+statsig.anthropic.com
+storage.googleapis.com
+sum.golang.org
+----
+
+[IMPORTANT]
+====
+Nothing enforces this list.
+sandcast only writes the file, and a container that you start with `podman run` is not limited to these hosts.
+Use the list to configure a proxy or a firewall yourself.
+====
+
+== Next steps
+
+* xref:developer/run-sandbox.adoc[Start a sandbox] from the image and give it network access.
+* xref:developer/update-tools.adoc[Update tools and rebuild] when you need newer versions.
+* xref:developer/fix-builds.adoc[Fix a failed build] if a step on this page stops with an error.

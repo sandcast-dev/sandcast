@@ -76,3 +76,16 @@ rules:
     forbid:
       - pattern: 'go install github'
         message: "go install does not work, because the module path differs from the repository"
+  # Build without an agent: the steps in their order, and the container target.
+  - glob: content/modules/ROOT/pages/developer/without-agent.adoc
+    require:
+      - pattern: 'sandcast init'
+        message: "start with sandcast init"
+      - pattern: 'manifest validate'
+        message: "validate the manifest"
+      - pattern: '--target container'
+        message: "show the plain container image from the same manifest"
+      - pattern: 'allowed-domains\.txt'
+        message: "name the domain list of the container target"
+    # Command listings, because the text can name a later step earlier.
+    require_order: ['^sandcast init', '^sandcast lock', '^sandcast plan', '^sandcast build']
