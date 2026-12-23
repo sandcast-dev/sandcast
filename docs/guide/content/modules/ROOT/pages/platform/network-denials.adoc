@@ -18,7 +18,7 @@
 // sandcast:components/python.yaml:17-19
 // sandcast:components/uv.yaml:15-17
 // sandcast:components/rust.yaml:28-33
-// sandcast:internal/profile/adapt.go:99-105
+// sandcast:internal/profile/adapt.go:60-105
 // sandcast:internal/policy/policy.go:148-158,237-239
 // sandcast:profiles/upstream/v0.1.13/claude-code.yaml:26-55
 // sandcast:profiles/upstream/v0.1.13/github.yaml:22-61
@@ -180,7 +180,8 @@ The cause is the network policy and not a file permission.
 HTTP 403 with `"error":"policy_denied"`::
 A rule allows the connection but not this request, or the program uses an explicit HTTP proxy and the connection is denied.
 For example, the shipped `github` profile allows `git clone` but not `git push`, and it allows only reading from the GitHub API.
-See <<blocked-request>>.
+If the response has the field `method`, see <<blocked-request>>.
+Otherwise the connection itself was denied, so continue with the steps below.
 
 HTTP 403 with `"error":"credential_endpoint_mismatch"`::
 A rule allows the request, but the profile of the provider does not list this server for the credential in the request.
@@ -207,7 +208,8 @@ openshell sandbox provider list greeter --workspace greeter
 // expect: contains "greeter-go"
 +
 If the output is `No providers attached to sandbox greeter.`, continue with <<no-provider>>.
-If you get the error `sandbox not found`, or if you used the command that `sandcast build` prints, continue with <<build-command>>.
+If you get the error `sandbox not found`, first check the name and the workspace.
+If you used the command that `sandcast build` prints, continue with <<build-command>>.
 
 . Look at the effective policy, which contains the rules from the providers.
 +
@@ -392,7 +394,8 @@ File rules cannot be added to a running sandbox, so create a new one with the `o
 [#new-destination]
 == Allow a new destination
 
-If a shipped profile covers the server, you need only its provider.
+If the list in `.sandcast/build/openshell/profiles/index.yaml` already contains a profile for the server, you need only its provider.
+For another shipped profile, first refer to it from a component, build, and import, as shown in xref:platform/profiles.adoc[Manage provider profiles].
 Otherwise there are two ways:
 
 * Write a project profile if everybody who uses the image needs the server, or if it needs a credential.
