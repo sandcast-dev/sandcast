@@ -18,7 +18,8 @@
 // sandcast:internal/pipeline/profiles.go:114-168,256-362,399-421
 // sandcast:internal/gateway/openshell.go:157-165,239-282
 // sandcast:internal/cli/build.go:237-239
-// sandcast:internal/cli/components.go:91-119
+// sandcast:internal/cli/components.go:46-84,91-119
+// sandcast:internal/cli/plan.go:13-76
 // sandcast:internal/harness/claudecode/component.go:9-27
 // sandcast:profiles/overlay/claude-code-subscription.yaml:11-46
 // sandcast:profiles/upstream/v0.1.13/SOURCE.md
@@ -188,8 +189,8 @@ Check: the profile contains the path of `curl` in your image.
 +
 [source,bash]
 ----
-sandcast build --verify --push=false
-cat .sandcast/build/openshell/profiles/tickets.yaml
+sandcast build --verify --push=false &&
+  cat .sandcast/build/openshell/profiles/tickets.yaml
 ----
 // expect: contains " 0 failed" and contains "- /usr/bin/curl"
 
