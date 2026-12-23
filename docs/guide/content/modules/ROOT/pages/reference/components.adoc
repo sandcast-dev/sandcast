@@ -21,6 +21,7 @@
 // sandcast:internal/pipeline/validate.go:31-75
 // sandcast:internal/plan/select.go:38-137
 // sandcast:internal/plan/delta.go:67-179,240-255
+// sandcast:internal/verify/verify.go:340-369
 // sandcast:internal/plan/plan.go:275-409,744-838,971-1004
 // sandcast:internal/plan/fragments.go:28-174
 // sandcast:internal/plan/references.go:11-35
