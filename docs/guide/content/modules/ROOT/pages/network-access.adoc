@@ -46,16 +46,43 @@ It creates and manages the sandboxes, and it stores their policies and the provi
 Sandbox:: The isolated environment in which your agent and your tools run.
 Policy:: The rules for a sandbox: which files its processes can use, which user they run as, and which servers each program can reach.
 OpenShell denies everything that the policy does not allow.
-Provider profile:: The description of one kind of access.
-It lists endpoints (a host and a port), the binaries that can reach them, and the credentials that the service asks for.
-Provider:: A named entry on the gateway that you create from a profile and attach to sandboxes.
-If the profile asks for a credential, the provider stores its value.
+Provider profile, or _profile_ for short:: The type of a provider, described in a YAML file.
+It lists endpoints (a host and a port), the binaries that can reach them, and the credentials that the service asks for, but not their values.
+This guide also says _network profile_ for the same thing.
+Provider:: An instance of a profile, which you create on the gateway under a name of its own.
+It stores the values of the credentials, if the profile asks for any, and you attach it to the sandboxes that need the access.
 Workspace:: A separate area on the gateway with its own members.
 Sandboxes, providers and profiles belong to a workspace, and members of other workspaces do not see them.
 Profiles have one exception: a gateway administrator can import them for all workspaces.
 The name does not refer to the sandbox directory, which is mounted at `/sandbox`.
 
 == The profile describes access, the provider grants it
+
+A profile and its providers are related like a class and its instances:
+
+[cols="1,2,2"]
+|===
+| |Profile |Provider
+
+|Example
+|`go-proxy`
+|`greeter-go`, created with `--type go-proxy`
+
+|Contains
+|Endpoints, binaries, and the names of the credentials
+|The values of the credentials, and the name of its profile
+
+|Comes from
+|The build writes it, and `sandcast profiles import` copies it to the gateway
+|You create it with `openshell provider create`
+
+|Effect
+|None without a provider
+|Gives access to each sandbox that you attach it to
+|===
+
+You can create several providers from one profile, for example one for each API key.
+They stay connected to the profile: if you replace it, the access of all providers made from it changes.
 
 The profile `claude-code` says that Claude Code needs an Anthropic API key and can use it at `api.anthropic.com` and two other hosts.
 The key itself is stored in a provider made from this profile, and a second provider can store a different key.
