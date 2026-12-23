@@ -297,7 +297,7 @@ There are four actions, and xref:how-it-works.adoc[How sandcast works] explains 
 In this plan, `claude-code` has the action `shadow`, because the lockfile has a newer version than the base image.
 The table does not show the locked version, but a notice below it does.
 
-The second table lists the network profiles that belong to the components.
+The second table lists the provider profiles that belong to the components.
 xref:network-access.adoc[OpenShell and network access] explains what these two allow.
 
 === The notices
@@ -508,7 +508,7 @@ As the first notice says, both targets share the one `base_image` of the manifes
 For the `container` target, sandcast adds no OpenShell policy, no `iproute2`, and no `nftables`, but this base image already contains all three.
 sandcast also keeps the Python environment under `/sandbox/.venv` on the `PATH`, and the verification has no session checks.
 
-The build also writes a list of the hosts in the network profiles:
+The build also writes a list of the hosts in the provider profiles:
 
 [source,bash]
 ----

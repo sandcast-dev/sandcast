@@ -341,7 +341,7 @@ xref:developer/claude-code.adoc[Claude Code and secrets] shows how to use these 
 |Yes
 |None
 |Must not be empty (validate), and occurs once in the list (plan).
-For a server with `url`, it needs at least one letter or digit if the build generates a network profile, and no two generated profiles may get the same id (build).
+For a server with `url`, it needs at least one letter or digit if the build generates a provider profile, and no two generated profiles may get the same id (build).
 The names `Team Docs` and `team-docs` both lead to the id `mcp-team-docs`.
 
 |`command`
@@ -517,7 +517,7 @@ The options `--push` and `--push=false` win over this field.
 |No
 |`allowed-domains.txt`
 |Only for `container` (validate).
-The name of the file in `.sandcast/build/container/` to which the build writes the hosts from the network profiles.
+The name of the file in `.sandcast/build/container/` to which the build writes the hosts from the provider profiles.
 A file name without a directory and without a dot at the start (validate).
 Names that sandcast uses there itself, such as `plan.yaml`, are refused in any capitalization (validate).
 |===

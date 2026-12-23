@@ -59,7 +59,7 @@ See xref:reference/status.adoc#tested[What was tested].
 
 |`openshell` CLI
 |See xref:platform/gateway.adoc#check-the-gateway-and-the-cli[Check the gateway and the CLI]
-|Importing the network profiles and starting a sandbox
+|Importing the provider profiles and starting a sandbox
 |===
 
 You can install the `openshell` CLI later, because you can build and verify an image without it.
@@ -68,7 +68,7 @@ You can install the `openshell` CLI later, because you can build and verify an i
 
 This guide describes sandcast at commit link:{sandcast-tree}[`{sandcast-commit-short}`], so build exactly that commit.
 Do not use the binaries of the https://github.com/sandcast-dev/sandcast/releases/tag/v0.1.0[v0.1.0 release] instead.
-They are made for OpenShell v0.1.3 and contain the network profiles, the profile checks, and the default policy of that older release.
+They are made for OpenShell v0.1.3 and contain the provider profiles, the profile checks, and the default policy of that older release.
 
 . Print the version of Go.
 +

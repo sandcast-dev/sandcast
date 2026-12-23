@@ -61,7 +61,7 @@ All commands and messages were checked against the source code and documentation
 xref:platform/gateway.adoc#check-the-gateway-and-the-cli[Check the gateway and the CLI] shows how to compare the versions.
 * A workspace on the gateway, here `greeter`, in which you have the Workspace Admin role.
 On a local gateway without user roles, create it yourself with `openshell workspace create --name greeter`.
-On a shared gateway where you lack the role, a Workspace Admin does the steps under <<import-the-network-profiles>> and <<create-the-providers>> for you.
+On a shared gateway where you lack the role, a Workspace Admin does the steps under <<import-the-provider-profiles>> and <<create-the-providers>> for you.
 You deliver the image before that, and afterwards continue with <<create-the-sandbox>>.
 Settle these points with the administrator:
 ** The names of the providers, because you need them to create the sandbox.
@@ -156,9 +156,9 @@ podman push quay.io/<user>/greeter:latest
 
 If the repository in the registry is private, the gateway needs credentials for it, see xref:platform/gateway.adoc[Prepare the gateway and deliver images].
 
-== Import the network profiles
+== Import the provider profiles
 
-The build wrote the network profiles that the definitions of your tools name, with the paths of the programs in your image.
+The build wrote the provider profiles that the definitions of your tools name, with the paths of the programs in your image.
 The import copies these profiles to the gateway.
 
 . Look at the list of profiles:

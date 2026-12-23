@@ -45,17 +45,17 @@
 
 sandcast splits its work into two halves.
 The capture finds out what your project needs and writes it down.
-The build turns that record into a sandbox image and into the network profiles that belong to it.
+The build turns that record into a sandbox image and into the _provider profiles_ that belong to it, the files that tell OpenShell which servers the programs in the image can reach.
 Between the two halves are text files that you review and commit.
 As long as everything the manifest refers to is in the repository too, another machine can run the build again without an agent.
 
-image::capture-to-sandbox.svg["Flow from the project through capture, the manifest and the lockfile to sandcast build, which produces the sandbox image and the network profiles for the OpenShell gateway, which starts the sandbox",role=expand]
+image::capture-to-sandbox.svg["Flow from the project through capture, the manifest and the lockfile to sandcast build, which produces the sandbox image and the provider profiles for the OpenShell gateway, which starts the sandbox",role=expand]
 
 == The capture writes down what you need
 
 The capture is the `/sandcast-capture` skill, which runs in Claude Code.
 The `sandcast` binary supplies the facts: it matches your project files and the tools on your `PATH` against its components.
-A _component_ describes one tool or package, with a command that checks for it, a way to install it, and the network profiles it needs.
+A _component_ describes one tool or package, with a command that checks for it, a way to install it, and the provider profiles it needs.
 Claude Code shows you each proposal with the evidence for it, and you decide what goes into the image.
 It also proposes a copy of your zsh or bash configuration, without the parts that would break in a Linux sandbox.
 
@@ -136,9 +136,9 @@ See xref:developer/unknown-tools.adoc[Add a tool sandcast does not know].
 == The build needs two passes
 
 The first pass builds an image with everything the plan asks for.
-The network profiles are still missing at that point, because they depend on the content of this image.
+The provider profiles are still missing at that point, because they depend on the content of this image.
 
-A _provider profile_ tells OpenShell which endpoints a sandbox can reach and which binaries can reach them.
+A provider profile lists the endpoints of a service and the binaries that can reach them.
 OpenShell identifies a binary by the real path of its executable, with symbolic links resolved.
 That path differs from image to image: a tool from the base image can be in `/usr/bin`, while the same tool installed by mise is in a versioned directory under `/opt/mise`.
 sandcast therefore looks up the real paths in the image from the first pass and writes them into the profiles.

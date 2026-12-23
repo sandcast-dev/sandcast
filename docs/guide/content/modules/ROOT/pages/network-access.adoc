@@ -48,7 +48,6 @@ Policy:: The rules for a sandbox: which files its processes can use, which user 
 OpenShell denies everything that the policy does not allow.
 Provider profile, or _profile_ for short:: The type of a provider, described in a YAML file.
 It lists endpoints (a host and a port), the binaries that can reach them, and the credentials that the service asks for, but not their values.
-This guide also says _network profile_ for the same thing.
 Provider:: An instance of a profile, which you create on the gateway under a name of its own.
 It stores the values of the credentials, if the profile asks for any, and you attach it to the sandboxes that need the access.
 Workspace:: A separate area on the gateway with its own members.

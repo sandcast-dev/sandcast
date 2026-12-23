@@ -166,7 +166,7 @@ sandcast build --verify --push=false
 ----
 // expect: exit 0 and contains " 0 failed"
 
-. Look at the network profile that the build generated for the server.
+. Look at the provider profile that the build generated for the server.
 Its name is `mcp-` and the name of the server in lower case, in which each group of characters other than letters and digits becomes one dash.
 For a server `Team Docs` it is `mcp-team-docs`, and you use this name for `--type` below.
 A server on `localhost`, or on a host that the profile `claude-code` already covers, gets no profile of its own.
@@ -241,7 +241,7 @@ For a failed connection, see xref:platform/network-denials.adoc[Fix import error
 In the sandbox, `MCP_DOCS_TOKEN` contains a placeholder of OpenShell.
 OpenShell replaces it with the token when Claude Code sends a request to the host in the profile.
 
-A server that is only in the `.mcp.json` of the project gets no network profile, so add it to the manifest under the same name.
+A server that is only in the `.mcp.json` of the project gets no provider profile, so add it to the manifest under the same name.
 If both files define it, Claude Code uses the entry from `.mcp.json`.
 Use the same variable in both, here `MCP_DOCS_TOKEN`, because the provider supplies only this one.
 
@@ -265,7 +265,7 @@ sandcast copies the command as it is and does not check whether the program exis
 * Add the component that contains the program, here `node` for `npx`.
 The base image may already contain Node.js, and the component makes sure of it.
 * Replace paths that exist only on your machine, such as `/opt/homebrew/bin/server`.
-* The build generates no network profile for the server.
+* The build generates no provider profile for the server.
 The component `node` brings the profile `npm`, which allows downloads from `registry.npmjs.org`, and you need a provider for it, without a credential.
 With the shipped profile, packages with a scope, such as `@example/server`, cannot be downloaded, see xref:reference/status.adoc#npm-scopes[Packages with a scope from npm].
 If the server contacts other hosts, write a profile for them, see xref:platform/profiles.adoc[Manage provider profiles].

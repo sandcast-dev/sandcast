@@ -300,7 +300,7 @@ Each build creates an image for one platform, and it takes the tag from the mani
 The second build therefore takes over the tag of the first one.
 The same happens in the registry if you push both images with the same tag.
 
-The directory `.sandcast/build/openshell/` also holds only the last build, including the network profiles.
+The directory `.sandcast/build/openshell/` also holds only the last build, including the provider profiles.
 sandcast looks up the paths of the programs in each image, and such a path can contain the architecture, as for `uv`.
 Import the profiles of one image before you build the next one.
 

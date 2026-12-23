@@ -285,6 +285,6 @@ sandcast pulls the base image before it looks into this cache.
 
 A rebuild changes neither the image nor the policy of an existing sandbox, and the `openshell` CLI has no command to replace the image.
 To use the new tools, create a new sandbox.
-Before that, push the image with its new tag, unless a local gateway uses it directly, and import the network profiles again, for the workspace `greeter` with `sandcast profiles import --workspace greeter --update`.
+Before that, push the image with its new tag, unless a local gateway uses it directly, and import the provider profiles again, for the workspace `greeter` with `sandcast profiles import --workspace greeter --update`.
 The profiles contain the paths of the programs, and these paths can include the version, as in `/opt/mise/installs/claude/2.1.356/claude`.
 xref:developer/run-sandbox.adoc#after-a-new-build[After a new build] has the steps and says what `--update` means for sandboxes that are still running.

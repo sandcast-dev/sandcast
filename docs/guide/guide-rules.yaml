@@ -12,6 +12,8 @@ rules:
         message: "the probe cache directory has a versioned name (facts-v4), not facts/"
       - pattern: 'mise\.run installer'
         message: "the image gets mise as a pinned release binary from GitHub, not from the mise.run installer"
+      - pattern: '[Nn]etwork profile'
+        message: "OpenShell calls it a provider profile; it also covers credentials"
   # How sandcast works: the order of the build steps and the limits of a rebuild.
   - glob: content/modules/ROOT/pages/how-it-works.adoc
     require:

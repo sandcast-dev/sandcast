@@ -284,7 +284,7 @@ An environment applies to a whole job, so the build and push for `main` then nee
 `sandcast build` has no option for the tag.
 It uses the `tag` field of the manifest, or `latest` without one, and the manifest cannot contain the id of its own commit.
 The job therefore gives the finished image a second name with `podman tag`, and it pushes only that one.
-The second name does not change the image, so the network profiles in it still fit.
+The second name does not change the image, so the provider profiles in it still fit.
 Their index file continues to name the original tag, which has no effect on the import of an image from a registry.
 
 If you run the job again for the same commit, it can produce a different image and push it under the same tag.
@@ -315,7 +315,7 @@ xref:developer/fix-builds.adoc[Fix a failed build] helps with the messages.
 
 == Import the profiles of the pushed image
 
-The image is in the registry now, but the gateway does not know its network profiles yet.
+The image is in the registry now, but the gateway does not know its provider profiles yet.
 They contain the paths of the programs in this image, so import them from the same tag that the sandboxes will use.
 
 The workflow leaves this step to a person with the Workspace Admin role, because the import needs a login to the gateway.

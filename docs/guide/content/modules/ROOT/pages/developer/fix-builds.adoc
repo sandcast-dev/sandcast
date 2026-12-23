@@ -123,7 +123,7 @@ If the output contains `stage image kept as <image>:sandcast-debug`, you can loo
 podman run --rm -it --entrypoint /bin/sh quay.io/<user>/greeter:sandcast-debug
 ----
 
-It contains the tools, but not yet the network profiles.
+It contains the tools, but not yet the provider profiles.
 The next successful build removes it.
 
 == Lock the tools
@@ -398,7 +398,7 @@ Run `podman version`, and install release 5 or newer as described in xref:develo
 
 === `image build failed (pass 2)` and `push <image>: ...`
 
-Pass 2 adds the network profiles to the result of pass 1.
+Pass 2 adds the provider profiles to the result of pass 1.
 If it fails, read the part of `build.log` after `+### sandcast pass 2+` and use the <<debug-image,debug image>>.
 
 A message that starts with `push` means that the image is complete on your machine, but podman could not upload it.
