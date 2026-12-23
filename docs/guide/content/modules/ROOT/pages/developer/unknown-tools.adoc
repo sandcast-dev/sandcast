@@ -504,7 +504,11 @@ Some fragments cannot be promoted, and the command then exits with code 2 and le
 
 * fragments with `COPY`, `ARG`, or `LABEL`
 * fragments that have `RUN` instructions both as root and as the final user
-* fragments with an `ENV` value that refers to a variable, such as `PATH=/opt/tool/bin:$PATH`
+* fragments with an `ENV` value that refers to a variable, such as `PATH=/opt/tool/bin:$PATH`, or that continues on a second line
+
+sandcast copies the text after `RUN` as it is.
+Rewrite a `RUN` in JSON form or with an option such as `--mount` before you promote the fragment, because the recipe would contain a command that does not work.
+xref:reference/components.adoc[Components, fragments and recipes] has all rules.
 
 == Commit the files
 
