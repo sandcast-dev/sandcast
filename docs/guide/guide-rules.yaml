@@ -467,3 +467,23 @@ rules:
       - pattern: '/pull/\d'
         message: "pull requests are out of scope for this guide"
     require_order: ['^== What this guide describes', '^== What was tested', '^== Known problems', '^=== Locking', '^=== Building and pushing', '^=== .*sandbox', '^=== Profiles and gateway', '^=== Credentials', '^=== Reproducibility']
+  # Start page: the Why card, one entry line per persona, the diagram, status after value, the baseline note.
+  - glob: content/modules/ROOT/pages/index.adoc
+    require:
+      - pattern: 'why:problem@'
+        message: "cite the Problem slot of the Why card"
+      - pattern: 'why:outcome@'
+        message: "cite the Outcome slot of the Why card"
+      - pattern: 'why:use-cases@'
+        message: "cite the Use cases slot of the Why card"
+      - pattern: 'xref:developer/index\.adoc'
+        message: "link to the entry page of the developer"
+      - pattern: 'xref:platform/index\.adoc'
+        message: "link to the entry page of the platform engineer"
+      - pattern: 'image::capture-to-sandbox\.svg'
+        message: "embed the capture-to-sandbox diagram"
+      - pattern: 'xref:reference/status\.adoc'
+        message: "link to the status page"
+      - pattern: 'include::(ROOT:)?partial\$baseline-note\.adoc\[\]'
+        message: "end with the baseline note"
+    require_order: ['^\*Start here if you are a developer', '^\*Start here if you are a platform engineer', '^image::capture-to-sandbox\.svg', '^== Status and limits', '^== Where to go next', '^include::(ROOT:)?partial\$baseline-note\.adoc\[\]']
