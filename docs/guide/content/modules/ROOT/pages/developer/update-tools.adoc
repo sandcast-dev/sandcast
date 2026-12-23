@@ -197,7 +197,8 @@ xref:platform/base-images.adoc#pin-the-image-to-a-digest[Pin the image to a dige
 == Update system packages
 
 Packages such as `git` and `zsh` come from the package manager of the base image and are not in the lockfile.
-A `version` in their manifest entry does not select a version, it is only a condition that sandcast checks.
+A `version` in their manifest entry does not select a version.
+It is only a condition that sandcast checks.
 If the package in the base image does not match, sandcast reports it as unresolvable, and if the package in the built image does not match, `--verify` fails.
 
 Look at the `ACTION` column of `sandcast plan`:
