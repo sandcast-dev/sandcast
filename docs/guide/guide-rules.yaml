@@ -151,8 +151,8 @@ rules:
         message: "check the downloads of a fragment against a sha256"
       - pattern: 'learnings\.yaml'
         message: "name the file with the recorded failures and fixes"
-      - pattern: 'push: false'
-        message: "the build skill pushes before the checks when the manifest contains push: true"
+      - pattern: 'push: true'
+        message: "the build skill pushes after the checks, which needs a registry login"
   # Claude Code and secrets: extensions, what stays behind, and references instead of credentials.
   - glob: content/modules/ROOT/pages/developer/claude-code.adoc
     require:

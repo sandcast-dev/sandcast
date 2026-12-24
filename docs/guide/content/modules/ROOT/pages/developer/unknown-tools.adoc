@@ -3,15 +3,15 @@
 // Sources:
 // sandcast:internal/pipeline/validate.go:24-77
 // sandcast:internal/cli/plan.go:78-122
-// sandcast:internal/cli/build.go:64-103,132-138
+// sandcast:internal/cli/build.go:64-103,133-139
 // sandcast:internal/plan/references.go:32-49
 // sandcast:internal/plan/select.go:64-125,132-137
-// sandcast:internal/plan/plan.go:305-374,846-881,897-912,1069-1102
-// sandcast:internal/plan/delta.go:242-255
-// sandcast:internal/plan/fragments.go:28-54,84-109,247-253
+// sandcast:internal/plan/plan.go:327-452,846-881,897-912,1069-1102
+// sandcast:internal/plan/delta.go:180-191
+// sandcast:internal/plan/fragments.go:28-75,106-173,247-253
 // sandcast:internal/plan/relocation.go:348-386
 // sandcast:internal/manifest/manifest.go:68-78,116-136,478-492
-// sandcast:internal/component/load.go:18-41,107-187
+// sandcast:internal/component/load.go:20-40,98-178
 // sandcast:internal/component/types.go:32-117,154-173,203-213
 // sandcast:internal/component/tiers.go:11-77
 // sandcast:internal/component/version.go:9-20
@@ -19,20 +19,23 @@
 // sandcast:internal/capture/match.go:141-196
 // sandcast:internal/mise/config.go:10-38
 // sandcast:internal/mise/lock.go:251-300
-// sandcast:internal/cli/lock.go:77-105
+// sandcast:internal/cli/lock.go:82-109
 // sandcast:internal/pipeline/pipeline.go:546-588
 // sandcast:internal/build/fragments.go:16-78,112-229
-// sandcast:internal/plan/encode.go:122-140
+// sandcast:internal/plan/encode.go:124-140,169-203
 // openshell:crates/openshell-sandbox/src/boundary_exec.rs:142-201
 // openshell:docs/how-it-works/sandboxes/overview.mdx:1095-1103
 // openshell:docs/how-it-works/providers/overview.mdx:26-32,104-117
 // sandcast:internal/build/promote.go:38-246
 // sandcast:internal/build/learnings.go:24-104
-// sandcast:internal/build/build.go:153-158,289-306
+// sandcast:internal/build/stage.go:16-31
+// sandcast:internal/build/adapt.go:16-34
+// sandcast:internal/build/links.go:22-91,195-335
+// sandcast:internal/build/push.go:23-64
 // sandcast:internal/build/assemble.go:44-59
-// sandcast:internal/pipeline/build.go:65-102
+// sandcast:internal/pipeline/build.go:71-121
 // sandcast:internal/cli/fragments.go:57-185
-// sandcast:skills/build/SKILL.md:9-25,83-88,104-123,132-166,205-241,253-277,279-301
+// sandcast:skills/build/SKILL.md:9-25,83-88,104-123,132-166,209-245,253-277,279-301
 // sandcast:skills/capture/SKILL.md:93-97
 // sandcast:internal/fsutil/layout.go:12-23,203-226
 // sandcast:README.md:106-121
@@ -188,6 +191,7 @@ If you forget this step, `sandcast plan` and `sandcast build` stop with exit cod
 ----
 sandcast: the lockfile does not cover linux-arm64:
   component just (mise tool just): mise.lock has no entry for just; run "sandcast lock --platform linux/arm64"
+the platform linux/arm64 was taken from the engine host, because neither --platform nor the manifest names one; run "sandcast lock --platform linux/arm64" to add it to the lockfile
 ----
 
 . Look at the plan.
@@ -239,7 +243,7 @@ mise has it in its registry, so in a real project a component file is the better
 
 === Rules that you have to follow yourself
 
-sandcast does not check what the commands do, so a fragment that ignores the following points can still build:
+sandcast does not check what the commands do, so a fragment that ignores most of the following points can still build:
 
 * Put an exact version into the download URL, and compare the file with a sha256 checksum before you install it.
 * Select the download by processor architecture and stop on an unknown one, so that the fragment works for both platforms or fails visibly.
@@ -247,12 +251,21 @@ sandcast does not check what the commands do, so a fragment that ignores the fol
 The policy in the image lets the sandbox read `/opt/<key>` for the key of the fragment, but no other directory that you create under `/opt`.
 * Install nothing into the home directory or `/sandbox`.
 In the default base image both are the same directory, and OpenShell mounts the sandbox directory over it.
+* Add no directory below `/sandbox`, no relative path, and no empty entry to `PATH` or to another search path, such as `PYTHONPATH`.
+Otherwise the files of a project can decide which program or module runs.
+* If the base image has the tool only below `/sandbox`, or if the shell finds it through a link that leads there, install its package again even if it is current, for example with `apt-get install --reinstall`.
+The build removes such a link, so the command can be missing otherwise.
 * Do not rely on `ENV` for settings that the tool needs at runtime.
 Commands that you start with `openshell sandbox exec` do not see these variables, and the verification does not notice it.
 After a promotion and a new build they are there, but the promotion refuses a value that contains `$`.
 xref:reference/image.adoc[Image contents] describes the environment of a session.
 * Do not use `COPY` for project files.
 It sees only `.sandcast/build/<target>/`, which sandcast generates.
+
+After the installation, the build of an OpenShell image checks where the commands come from.
+It fails if the command of a tool is a link into `/sandbox`, or if `PATH` contains one of the entries named above.
+It does not check other search paths.
+xref:platform/base-images.adoc#tools-below-sandbox[Provide a base image] explains how sandcast treats tools below `/sandbox`.
 
 === Example: hadolint
 
@@ -324,7 +337,7 @@ sandcast manifest validate
 // expect: contains ".sandcast/manifest.yaml: valid"
 
 . Build the image and check it.
-`--push=false` keeps an unchecked image out of the registry if the manifest contains `push: true`.
+`--push=false` keeps the image on your machine, even if the manifest contains `push: true`.
 +
 Check: the last line reports `0 failed`.
 +
@@ -345,7 +358,7 @@ just             ok      1.60.0   just 1.60.0
 verify quay.io/example/greeter:latest: 46 passed, 0 failed
 ----
 +
-For a fragment without a component definition, sandcast checks only that the command is on the `PATH`, so `hadolint` has no version here.
+For a fragment without a component definition, the verification checks only that the command is on the `PATH`, so `hadolint` has no version here.
 
 . Run both tools in the image:
 +
@@ -389,16 +402,10 @@ This section describes its instructions, which an agent carries out.
 
 `/sandcast-build` runs the same `sandcast build --verify` as you do and takes over the work on fragments.
 
-[WARNING]
-====
-If the manifest contains `push: true`, the skill pushes the image at the end of the build, before the components are checked.
-The capture writes this setting if you choose a remote gateway.
-Without a login to the registry, the build fails at that point.
-Set `push: false` in the manifest first, or log in and accept that an unchecked image reaches the registry.
-====
-
 . If you have not installed the skills yet, run `sandcast skills install`, as described in xref:developer/install.adoc[Install sandcast].
-. If the manifest contains `push: true` under `targets`, change it to `push: false`.
+. If the manifest contains `push: true` under `targets`, log in to the registry, for example with `podman login quay.io`.
+The capture writes this setting if you choose a remote gateway.
+The skill then also pushes the image after all checks have passed, and without a login the build fails at that point.
 . Start Claude Code in the project directory and enter the name of the skill:
 +
 ----
@@ -417,7 +424,7 @@ Before it writes a fragment, it reads this file, so that it does not repeat a ch
 * After a successful build, it offers to promote the fragments that it wrote or repaired in this session, and, for the `openshell` target, to import the profiles into the gateway if the `openshell` CLI is installed.
 
 Read the fragment before you commit it, because its commands can run as root during the build.
-When the checks have passed, push the image as described in xref:developer/run-sandbox.adoc[Start a sandbox].
+If the skill has not pushed the image and your gateway needs it in a registry, push it as described in xref:developer/run-sandbox.adoc#push-the-image[Push the image].
 
 [#promote-a-fragment]
 == Promote a fragment to a recipe
