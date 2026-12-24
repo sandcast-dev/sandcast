@@ -2,24 +2,31 @@
 
 // Sources:
 // sandcast:internal/build/sections.go:16-35,37-75,77-134,239-352,354-409,420-443,482-592
-// sandcast:internal/build/assemble.go:15-82,99-136,154-191
-// sandcast:internal/build/build.go:31-37,226-246,372-383
+// sandcast:internal/build/assemble.go:15-85,101-128,154-191
+// sandcast:internal/build/links.go:20-81
+// sandcast:internal/build/build.go:31-37
+// sandcast:internal/build/final.go:15-38
+// sandcast:internal/build/adapt.go:94-115
 // sandcast:internal/build/fragments.go:27-49
 // sandcast:internal/build/promote.go:85-107
 // sandcast:internal/plan/user.go:10-66
-// sandcast:internal/plan/plan.go:27-122,441-465,536-575,592-696,825-866,812-868,1072-1148
-// sandcast:internal/plan/encode.go:21-52,66-157,165-210,257-330
+// sandcast:internal/plan/plan.go:27-122,355-440,526-557,640-780,800-844,914-971,1072-1148
+// sandcast:internal/plan/encode.go:21-52,67-152,168-221,257-330
+// sandcast:internal/plan/uv.go:11-78
+// sandcast:internal/plan/searchpath.go:20-87
+// sandcast:internal/plan/links.go:12-19
 // sandcast:internal/plan/relocation.go:31-104,134-173
-// sandcast:internal/plan/fragments.go:16-27,64-86,212-239
+// sandcast:internal/plan/fragments.go:16-27,77-104,217-245
 // sandcast:internal/plan/types.go:22-29
 // sandcast:internal/plan/select.go:38-42,105-109
-// sandcast:internal/probe/script.go:335-348
+// sandcast:internal/probe/script.go:332-342,383-387
+// sandcast:internal/probe/searchpath.go:3-73
 // sandcast:internal/shell/shell.go:46-120,122-164,196-220
 // sandcast:internal/shell/hooks.go:5-18,52-84,91-173,208-331
 // sandcast:internal/policy/policy.go:18-49,124-178,277-288
 // sandcast:internal/profile/adapt.go:98-117,208-228
 // sandcast:internal/pipeline/profiles.go:115-132,255-261
-// sandcast:internal/pipeline/build.go:37-64,137-177
+// sandcast:internal/pipeline/build.go:37-48,137-177
 // sandcast:internal/verify/verify.go:121-150,206-239,297-302
 // sandcast:internal/manifest/manifest.go:33-34,116-141
 // sandcast:internal/harness/claudecode/scaffold.go:26-37,69-116,194-207
@@ -27,7 +34,7 @@
 // sandcast:components/go.yaml:13-24
 // sandcast:components/rust.yaml:13-25
 // sandcast:policy/default-v0.1.13.yaml:17-34
-// sandcast:docs/guides/build.md:227,250
+// sandcast:docs/guides/build.md:87,227,248-250
 // openshell:crates/openshell-sandbox/src/boundary_exec.rs:142-221
 // openshell:crates/openshell-sandbox/src/process.rs:113-151,185-262,285-341
 // openshell:crates/openshell-sandbox/src/child_env.rs:167-183
@@ -105,6 +112,11 @@ A base image can use another path, see xref:platform/base-images.adoc[Provide a 
 |Final user
 |Yes
 
+|`/opt/sandcast/uv/python`
+|The Python interpreters that uv installs in a session, see <<cleared-variables>>.
+|Final user
+|Yes
+
 |`/opt/sandcast/claude-code-marketplaces`
 |Plugin marketplaces that sandcast copied from a directory on your machine.
 |root
@@ -170,6 +182,10 @@ Its sections have fixed names and this order, and a section without content is l
 
 |`00-header`
 |The base image, with its digest.
+
+|`05-links`
+|Removes links in the base image through which a component would come from the sandbox directory, only for `openshell`.
+See xref:platform/base-images.adoc#tools-below-sandbox[Tools below /sandbox].
 
 |`10-system-packages`
 |Packages from the package manager of the base image.
@@ -316,7 +332,7 @@ The script puts `/opt/mise/shims` first, adds missing directories from the base 
 |`MISE_*`
 |Restored by the script.
 
-|Variables of components, Claude Code, and the shell configuration; in the example `GOPATH`, `GOTOOLCHAIN`, `CLAUDE_CONFIG_DIR`, and `ZDOTDIR`
+|Variables of components, Claude Code, and the shell configuration, and `UV_PYTHON_INSTALL_DIR`; in the example also `GOPATH`, `GOTOOLCHAIN`, `CLAUDE_CONFIG_DIR`, and `ZDOTDIR`
 |Restored by the script.
 
 |Path lists of the base image that sandcast shortened, see <<cleared-variables>>
@@ -349,14 +365,24 @@ Some variables of a base image point below the sandbox directory, where the file
 sandcast removes such paths, and `sandcast plan` prints a notice for each change:
 
 * A variable that contains no other path is empty in the image, and the session script unsets it.
-In the example, these are `VIRTUAL_ENV` and `UV_PYTHON_INSTALL_DIR`.
+In the example, this is `VIRTUAL_ENV`.
 * A list of paths keeps its other entries.
 * `HOME` does not change.
-* `PATH` also loses relative entries, and so do `LD_LIBRARY_PATH`, `NODE_PATH`, `PERL5LIB`, `PYTHONPATH`, and `RUBYLIB`.
+* `PATH` also loses empty and relative entries.
+So do the search paths `CLASSPATH`, `GEM_PATH`, `GUILE_LOAD_PATH`, `GUILE_LOAD_COMPILED_PATH`, `LD_LIBRARY_PATH`, `LUA_PATH`, `LUA_CPATH`, `NODE_PATH`, `PERL5LIB`, `PERLLIB`, `PYTHONPATH`, and `RUBYLIB`, and the Lua variables with a version, such as `LUA_PATH_5_4`.
+An entry that stands for the default path of the program stays, such as `;;` in `LUA_PATH`.
 * `BASH_ENV`, `ENV`, and `ZDOTDIR` are cleared unless they contain a plain absolute path outside the sandbox directory.
+* `UV_PYTHON_INSTALL_DIR`, the directory for the Python interpreters that uv installs, is replaced and not cleared.
+sandcast sets it to `/opt/sandcast/uv/python` in every image for `openshell`, unless a component or the base image names another directory outside the sandbox directory.
 
 A variable that sandcast or a component sets itself keeps this new value.
 A main process that is not a shell, such as `claude`, does not run the script and sees an empty value where a shell sees none.
+
+A Python interpreter that you install with uv in a session is outside the sandbox directory, so a new sandbox does not have it.
+Add the component `python` to have one in the image.
+
+Some programs look into the project themselves, whatever the image sets.
+uv, for example, uses the `.venv` directory of a project.
 
 [#policy]
 == Policy
@@ -386,6 +412,7 @@ filesystem_policy:
     - /dev/null
     - /opt/go
     - /opt/sandcast/claude-code
+    - /opt/sandcast/uv
     - /tmp
 landlock:
   compatibility: best_effort
@@ -396,7 +423,7 @@ network_policies: {}
 ----
 
 `include_workdir`:: Makes the sandbox directory writable.
-`read_only`, `read_write`:: The default paths of OpenShell, and the directories below `/opt` that your components use.
+`read_only`, `read_write`:: The default paths of OpenShell, and the directories below `/opt` that sandcast and your components use.
 Other paths are not accessible, except for those that OpenShell adds itself.
 `compatibility`:: With `best_effort`, the sandbox also starts if OpenShell cannot apply the rules for files, and then runs without them.
 A kernel without Landlock ABI v3 prevents the start in any case.
@@ -418,7 +445,7 @@ Labels of the base image, such as `org.opencontainers.image.title`, stay.
 
 |`io.sandcast.version`
 |The sandcast version that built the image
-|`v0.1.0-2-ga6b5a4d`
+|`v0.1.0-5-g7da2eb1`
 
 |`io.sandcast.manifest-name`
 |`name` from the manifest
@@ -466,13 +493,17 @@ They differ in these points:
 |Added if the base image lacks them
 |Not added automatically
 
-|Tools of the base image below `/sandbox`
-|Not used, and installed in another place
-|Used
+|Components that the base image has only below `/sandbox`, or that the shell finds through a link that leads there
+|Installed in another place, and the link is removed
+|Treated like any other tool of the base image
 
 |Variables that point below `/sandbox`
-|Cleared
+|Cleared or replaced, see <<cleared-variables>>
 |Kept
+
+|`UV_PYTHON_INSTALL_DIR` and `/opt/sandcast/uv/python`
+|Set and created by sandcast
+|Not set and not created
 
 |Login shell in `/etc/passwd`
 |The configured shell
@@ -483,7 +514,7 @@ They differ in these points:
 |Reads the files in the home directory of the image and not your shell configuration
 
 |`/etc/profile.d/sandcast-env.sh`
-|Present if there are variables or paths to restore
+|Always present
 |Present if the image has tools from mise
 
 |`/etc/openshell/policy.yaml`
