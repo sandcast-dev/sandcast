@@ -2,6 +2,7 @@ package capture
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/rhuss/sandcast/internal/component"
+	"github.com/rhuss/sandcast/internal/proc"
 )
 
 // Proposal sources.
@@ -321,10 +323,12 @@ func (g gitignore) match(rel string, isDir bool) bool {
 func hostVersion(ctx context.Context, bin string) string {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
-	if err != nil && len(out) == 0 {
+	var out bytes.Buffer
+	cmd := proc.Command(ctx, proc.GraceShort, bin, "--version")
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := proc.Run(cmd); err != nil && out.Len() == 0 {
 		return ""
 	}
-	first, _, _ := strings.Cut(string(out), "\n")
+	first, _, _ := strings.Cut(out.String(), "\n")
 	return strings.TrimSpace(first)
 }

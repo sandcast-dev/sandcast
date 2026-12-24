@@ -114,7 +114,7 @@ func TestCheckVersion(t *testing.T) {
 }
 
 func TestMCPServerRules(t *testing.T) {
-	m := Skeleton("demo", "x", TargetOpenShell)
+	m := Skeleton("demo", "x", TargetOpenShell, SkeletonOptions{})
 	m.Harnesses = []HarnessRef{{Name: "claude-code", MCPServers: []MCPServer{
 		{Name: "a"},
 		{Name: "b", Command: []string{"x"}, URL: "https://x"},
@@ -132,7 +132,7 @@ func TestMCPServerRules(t *testing.T) {
 
 func TestAllowedDomainsFileMustBePlainName(t *testing.T) {
 	for _, name := range []string{"allowed-domains.txt", "domains.list", "a..b", "build.log.txt"} {
-		m := Skeleton("demo", "x", TargetContainer)
+		m := Skeleton("demo", "x", TargetContainer, SkeletonOptions{})
 		m.Targets.Container.AllowedDomainsFile = name
 		assert.Empty(t, m.Validate(), name)
 	}
@@ -140,7 +140,7 @@ func TestAllowedDomainsFileMustBePlainName(t *testing.T) {
 		"../../../.git/config", "../x", "sub/x", "/etc/passwd", `..\x`, `sub\x`,
 		".", "..", "x\x00y", "x\ny", " ", "x/",
 	} {
-		m := Skeleton("demo", "x", TargetContainer)
+		m := Skeleton("demo", "x", TargetContainer, SkeletonOptions{})
 		m.Targets.Container.AllowedDomainsFile = name
 		diags := m.Validate()
 		if assert.Len(t, diags, 1, "%q", name) {
@@ -159,7 +159,7 @@ func TestAllowedDomainsFileRefusesBuildDirectoryNames(t *testing.T) {
 		"Containerfile.final", "profiles", "mise", "shell", "harness",
 		"BUILD.LOG", "containerfile",
 	} {
-		m := Skeleton("demo", "x", TargetContainer)
+		m := Skeleton("demo", "x", TargetContainer, SkeletonOptions{})
 		m.Targets.Container.AllowedDomainsFile = name
 		diags := m.Validate()
 		if assert.Len(t, diags, 1, "%q", name) {
@@ -169,7 +169,7 @@ func TestAllowedDomainsFileRefusesBuildDirectoryNames(t *testing.T) {
 		assert.Error(t, CheckAllowedDomainsFile(name), name)
 	}
 	for _, name := range []string{".domains", "..domains", ".plan.yaml.tmp-1", ".gitignore"} {
-		m := Skeleton("demo", "x", TargetContainer)
+		m := Skeleton("demo", "x", TargetContainer, SkeletonOptions{})
 		m.Targets.Container.AllowedDomainsFile = name
 		diags := m.Validate()
 		if assert.Len(t, diags, 1, "%q", name) {
@@ -193,7 +193,7 @@ func TestSaveRoundTrip(t *testing.T) {
 }
 
 func TestSaveRefusesInvalid(t *testing.T) {
-	m := Skeleton("Bad Name", "x", TargetOpenShell)
+	m := Skeleton("Bad Name", "x", TargetOpenShell, SkeletonOptions{})
 	path := filepath.Join(t.TempDir(), "manifest.yaml")
 	require.Error(t, Save(path, m))
 	_, err := os.Stat(path)
@@ -201,7 +201,7 @@ func TestSaveRefusesInvalid(t *testing.T) {
 }
 
 func TestSkeleton(t *testing.T) {
-	m := Skeleton("demo", "nvidia-community-base", TargetContainer)
+	m := Skeleton("demo", "nvidia-community-base", TargetContainer, SkeletonOptions{})
 	assert.Empty(t, m.Validate())
 	assert.Equal(t, "localhost/demo", m.Targets.Container.Image)
 	assert.Nil(t, m.Targets.OpenShell)
@@ -209,7 +209,7 @@ func TestSkeleton(t *testing.T) {
 }
 
 func TestSaveRefusesSecrets(t *testing.T) {
-	m := Skeleton("demo", "x", TargetOpenShell)
+	m := Skeleton("demo", "x", TargetOpenShell, SkeletonOptions{})
 	token := "ghp_" + strings.Repeat("Q", 36)
 	m.Harnesses = []HarnessRef{{Name: "claude-code", MCPServers: []MCPServer{{Name: "gh", URL: "https://x.example.com/mcp", Env: map[string]string{"GITHUB_TOKEN": token}}}}}
 	path := filepath.Join(t.TempDir(), "manifest.yaml")
@@ -254,7 +254,7 @@ func TestValidateRedactsCredentialShapedValues(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			m := Skeleton("demo", "base", TargetOpenShell)
+			m := Skeleton("demo", "base", TargetOpenShell, SkeletonOptions{})
 			tc.setup(m)
 			diags := m.Validate()
 			byPath := map[string]Diagnostic{}
@@ -285,7 +285,7 @@ func TestCheckAllowedDomainsFileRedactsCredential(t *testing.T) {
 // message and nothing is written. R3-2.
 func TestSaveDoesNotEchoCredentialValue(t *testing.T) {
 	token := "ghp_" + strings.Repeat("Z", 36)
-	m := Skeleton("demo", "base", TargetOpenShell)
+	m := Skeleton("demo", "base", TargetOpenShell, SkeletonOptions{})
 	m.Name = token
 	path := filepath.Join(t.TempDir(), "manifest.yaml")
 	err := Save(path, m)
@@ -352,13 +352,13 @@ func TestSkeletonOptions(t *testing.T) {
 	assert.Equal(t, "linux/amd64", m.Platform)
 	assert.Equal(t, &Target{Image: "quay.io/rhuss/demo", Tag: "v1", Push: true}, m.Targets.OpenShell)
 	assert.Empty(t, m.Validate())
-	d := Skeleton("demo", "base", TargetContainer)
+	d := Skeleton("demo", "base", TargetContainer, SkeletonOptions{})
 	assert.Equal(t, &Target{Image: "localhost/demo"}, d.Targets.Container)
 	assert.Empty(t, d.Platform)
 }
 
 func TestComponentBins(t *testing.T) {
-	m := Skeleton("demo", "base", TargetOpenShell)
+	m := Skeleton("demo", "base", TargetOpenShell, SkeletonOptions{})
 	m.Components = []ComponentRef{{Key: "helix", Optional: true, Bins: []string{"hx"}}}
 	assert.Empty(t, m.Validate())
 	data, err := Marshal(m)
@@ -397,7 +397,7 @@ func TestTargetImageReference(t *testing.T) {
 		{"quay.io/x/demo", "-v1", "invalid tag"},
 	} {
 		t.Run(tc.image+":"+tc.tag, func(t *testing.T) {
-			m := Skeleton("demo", "base", TargetOpenShell)
+			m := Skeleton("demo", "base", TargetOpenShell, SkeletonOptions{})
 			m.Targets.OpenShell.Image, m.Targets.OpenShell.Tag = tc.image, tc.tag
 			m.Targets.Container = &Target{Image: tc.image, Tag: tc.tag}
 			var got []Diagnostic

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/rhuss/sandcast/internal/engine"
+	"github.com/rhuss/sandcast/internal/engine/enginetest"
 )
 
 func TestScriptBoundsEachCheck(t *testing.T) {
@@ -341,7 +342,7 @@ func checkLine(t *testing.T, c rawCheck) string {
 }
 
 func TestRunChecksReportsTimedOutCheck(t *testing.T) {
-	f := &engine.Fake{RunFunc: func(spec engine.RunSpec) ([]byte, []byte, error) {
+	f := &enginetest.Fake{RunFunc: func(spec engine.RunSpec) ([]byte, []byte, error) {
 		return []byte(checkLine(t, rawCheck{Key: "go", Exit: 0, Out: "go version go1.25.1"}) +
 			checkLine(t, rawCheck{Key: "node", Exit: 124, Out: "downloading", Timeout: true})), nil, nil
 	}}
@@ -357,7 +358,7 @@ func TestRunChecksReportsTimedOutCheck(t *testing.T) {
 
 func TestProbeDoesNotCacheTimedOutCheck(t *testing.T) {
 	timedOut := true
-	f := &engine.Fake{
+	f := &enginetest.Fake{
 		Digests: map[string]string{testRef: testDigest},
 		RunFunc: func(spec engine.RunSpec) ([]byte, []byte, error) {
 			var b strings.Builder
@@ -392,7 +393,7 @@ func TestProbeDoesNotCacheTimedOutCheck(t *testing.T) {
 // until its context ends, like a container whose next check hangs in an
 // image that has neither timeout(1) nor the tools for the script's watchdog.
 type hangingEngine struct {
-	*engine.Fake
+	*enginetest.Fake
 	t    *testing.T
 	done []string
 }
@@ -420,7 +421,7 @@ func shortDeadline(t *testing.T) {
 
 func TestRunChecksDeadlineMarksTheRunningCheck(t *testing.T) {
 	shortDeadline(t)
-	eng := &hangingEngine{Fake: &engine.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) { return nil, nil, nil }}, t: t, done: []string{"a"}}
+	eng := &hangingEngine{Fake: &enginetest.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) { return nil, nil, nil }}, t: t, done: []string{"a"}}
 	reqs := []Request{req("a", ""), req("b", ""), req("c", "")}
 	got, err := RunChecks(context.Background(), eng, "localhost/demo:latest", "", reqs)
 	require.NoError(t, err, "a deadline still reports every check")
@@ -435,7 +436,7 @@ func TestRunChecksDeadlineMarksTheRunningCheck(t *testing.T) {
 
 func TestRunChecksDeadlineBeforeAnyCheck(t *testing.T) {
 	shortDeadline(t)
-	eng := &hangingEngine{Fake: &engine.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) { return nil, nil, nil }}, t: t}
+	eng := &hangingEngine{Fake: &enginetest.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) { return nil, nil, nil }}, t: t}
 	got, err := RunChecks(context.Background(), eng, "localhost/demo:latest", "", []Request{req("a", ""), req("b", "")})
 	require.NoError(t, err)
 	assert.Equal(t, StatusTimeout, got["a"].Status)
@@ -444,7 +445,7 @@ func TestRunChecksDeadlineBeforeAnyCheck(t *testing.T) {
 }
 
 func TestProbeNoticesTimedOutCheck(t *testing.T) {
-	f := &engine.Fake{
+	f := &enginetest.Fake{
 		Digests: map[string]string{testRef: testDigest},
 		RunFunc: func(spec engine.RunSpec) ([]byte, []byte, error) {
 			var b strings.Builder
@@ -471,7 +472,7 @@ func TestProbeNoticesTimedOutCheck(t *testing.T) {
 
 func TestProbeDeadlineFailsWithTimeout(t *testing.T) {
 	shortDeadline(t)
-	eng := &hangingEngine{Fake: &engine.Fake{
+	eng := &hangingEngine{Fake: &enginetest.Fake{
 		Digests: map[string]string{testRef: testDigest},
 		RunFunc: func(engine.RunSpec) ([]byte, []byte, error) { return nil, nil, nil },
 	}, t: t, done: []string{"a"}}

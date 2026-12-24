@@ -19,6 +19,7 @@ import (
 	"github.com/rhuss/sandcast/internal/fsutil"
 	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/mise"
+	"github.com/rhuss/sandcast/internal/safetext"
 )
 
 // App holds the I/O streams and the external dependencies of every command.
@@ -38,7 +39,8 @@ type App struct {
 	MiseRunner mise.Runner
 	// Gateway runs the openshell CLI.
 	Gateway GatewayRunner
-	// HostPlatform returns the default target platform (linux/<arch>).
+	// HostPlatform returns the platform of the sandcast binary
+	// (linux/<arch>), the default when no engine reports its architecture.
 	HostPlatform func() string
 	// Getenv reads environment variables.
 	Getenv func(string) string
@@ -142,7 +144,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	if err != nil {
 		var se silentErr
 		if !errors.As(err, &se) {
-			_, _ = fmt.Fprintf(a.Stderr, "sandcast: %v\n", err)
+			a.logf("sandcast: %v", err)
 		}
 	}
 	return CodeOf(err)
@@ -210,9 +212,11 @@ func args(v cobra.PositionalArgs) cobra.PositionalArgs {
 	}
 }
 
-// logf prints a diagnostic line to stderr.
+// logf prints a diagnostic to stderr. Diagnostics quote base images, build
+// output and engine errors, so control characters are escaped; tabs and line
+// ends stay.
 func (a *App) logf(format string, args ...any) {
-	_, _ = fmt.Fprintf(a.Stderr, format+"\n", args...)
+	_, _ = fmt.Fprintln(a.Stderr, safetext.EscapeLines(fmt.Sprintf(format, args...)))
 }
 
 // debugf prints only with --verbose.

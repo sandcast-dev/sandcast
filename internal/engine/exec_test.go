@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -179,36 +179,6 @@ func TestRunArgs(t *testing.T) {
 	}, runArgs(spec, false))
 }
 
-// blockingEngine runs until its context ends, like a container whose check
-// hangs.
-type blockingEngine struct{ *Fake }
-
-func (e *blockingEngine) Run(ctx context.Context, spec RunSpec) ([]byte, []byte, error) {
-	<-ctx.Done()
-	return []byte("partial\n"), nil, fmt.Errorf("signal: terminated")
-}
-
-func TestRunWithinStopsAHangingContainer(t *testing.T) {
-	eng := &blockingEngine{Fake: &Fake{}}
-	stdout, _, err := RunWithin(context.Background(), eng, RunSpec{Image: "img"}, 20*time.Millisecond)
-	require.ErrorIs(t, err, ErrRunTimeout)
-	assert.Contains(t, err.Error(), "20ms")
-	assert.Equal(t, "partial\n", string(stdout), "the output up to the deadline is kept")
-
-	// A cancelled parent is an interrupt, not a timeout.
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	_, _, err = RunWithin(ctx, eng, RunSpec{Image: "img"}, time.Hour)
-	require.Error(t, err)
-	assert.NotErrorIs(t, err, ErrRunTimeout)
-
-	// A run that finishes in time is passed through.
-	f := &Fake{RunFunc: func(RunSpec) ([]byte, []byte, error) { return []byte("ok"), nil, nil }}
-	stdout, _, err = RunWithin(context.Background(), f, RunSpec{Image: "img"}, time.Hour)
-	require.NoError(t, err)
-	assert.Equal(t, "ok", string(stdout))
-}
-
 func TestBuildArgs(t *testing.T) {
 	got := buildArgs(BuildSpec{
 		ContextDir: "/ctx", Containerfile: "/ctx/Containerfile", Tags: []string{"a:1", "a:stage"},
@@ -264,26 +234,6 @@ func TestExecTracesCommandLines(t *testing.T) {
 	require.Len(t, traced, 2)
 	assert.Equal(t, "+ podman pull --platform linux/arm64 img", traced[0])
 	assert.True(t, strings.HasPrefix(traced[1], "+ podman build "), traced[1])
-}
-
-func TestFakeRecordsCalls(t *testing.T) {
-	f := &Fake{Digests: map[string]string{"img": "sha256:x"}}
-	ctx := context.Background()
-	require.NoError(t, f.Pull(ctx, "img", "linux/arm64"))
-	d, err := f.Digest(ctx, "img")
-	require.NoError(t, err)
-	assert.Equal(t, "sha256:x", d)
-	_, err = f.Digest(ctx, "other")
-	assert.ErrorIs(t, err, ErrNoDigest)
-	require.NoError(t, f.Build(ctx, BuildSpec{Tags: []string{"out:1"}, Labels: map[string]string{"k": "v"}}))
-	ok, err := f.ImageExists(ctx, "out:1")
-	require.NoError(t, err)
-	assert.True(t, ok)
-	labels, err := f.Labels(ctx, "out:1")
-	require.NoError(t, err)
-	assert.Equal(t, "v", labels["k"])
-	assert.Equal(t, 1, f.CountOp("pull"))
-	assert.Equal(t, 1, f.CountOp("build"))
 }
 
 func TestWithStderr(t *testing.T) {
@@ -355,7 +305,7 @@ func TestExecPush(t *testing.T) {
 		{name: "docker push output", kind: Docker, ref: "docker.io/rhuss/demo:latest", cmd: &digestCmd{output: "latest: digest: " + dig + " size: 1234\n"}, want: dig, wantArgs: []string{"push", "docker.io/rhuss/demo:latest"}},
 		{name: "docker repo digests fallback", kind: Docker, ref: "rhuss/demo:latest", cmd: &digestCmd{output: "pushed\n", inspect: `["quay.io/x/demo@` + other + `","rhuss/demo@` + dig + `"]`}, want: dig},
 		{name: "docker no digest", kind: Docker, ref: "rhuss/demo", cmd: &digestCmd{output: "pushed\n", inspect: `[]`}, want: ""},
-		{name: "push fails", kind: Podman, ref: "quay.io/x/y", cmd: &digestCmd{fail: true, output: "Error: unauthorized: access denied\n"}, wantErr: "unauthorized"},
+		{name: "push fails", kind: Podman, ref: "quay.io/x/y", cmd: &digestCmd{fail: true, output: "Error: unauthorized: access denied\n"}, wantErr: "podman push: exit status 125"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -364,7 +314,8 @@ func TestExecPush(t *testing.T) {
 			got, err := e.Push(context.Background(), tt.ref, &log)
 			if tt.wantErr != "" {
 				require.Error(t, err)
-				assert.Contains(t, err.Error(), tt.wantErr)
+				assert.EqualError(t, err, tt.wantErr, "the output, which may hold a credential, stays out of the error")
+				assert.Equal(t, tt.cmd.output, log.String())
 				return
 			}
 			require.NoError(t, err)
@@ -375,17 +326,6 @@ func TestExecPush(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestFakePush(t *testing.T) {
-	f := &Fake{PushDigests: map[string]string{"a": "sha256:x"}, PushErr: map[string]error{"b": errors.New("denied")}}
-	var log strings.Builder
-	d, err := f.Push(context.Background(), "a", &log)
-	require.NoError(t, err)
-	assert.Equal(t, "sha256:x", d)
-	assert.Contains(t, log.String(), "Pushing a")
-	_, err = f.Push(context.Background(), "b", nil)
-	assert.EqualError(t, err, "denied")
 }
 
 func TestExecHostArch(t *testing.T) {
@@ -411,9 +351,39 @@ func TestExecHostArch(t *testing.T) {
 	assert.Error(t, err)
 	_, err = (&Exec{Bin: Podman, Kind: Podman, Cmd: &recordCmd{err: errors.New("cannot connect")}}).HostArch(context.Background())
 	assert.Error(t, err)
-	_, err = (&Fake{}).HostArch(context.Background())
-	assert.Error(t, err, "a fake without an architecture fails like an engine that cannot report it")
-	got, err := (&Fake{HostArchitecture: "amd64"}).HostArch(context.Background())
-	require.NoError(t, err)
-	assert.Equal(t, "amd64", got)
+}
+
+// ackWriter creates the file ack as soon as it has seen the first line.
+type ackWriter struct {
+	ack string
+	b   strings.Builder
+}
+
+func (w *ackWriter) Write(p []byte) (int, error) {
+	w.b.Write(p)
+	if strings.Contains(w.b.String(), "Copying blob 1\n") {
+		_ = os.WriteFile(w.ack, nil, 0o600)
+	}
+	return len(p), nil
+}
+
+// TestExecPushStreams pushes with a real process that waits until its first
+// line has arrived: the output must not be held back until the end, and
+// stderr counts (spec 004 FR-004).
+func TestExecPushStreams(t *testing.T) {
+	for _, kind := range []string{Podman, Docker} {
+		dir := t.TempDir()
+		ack, bin := filepath.Join(dir, "ack"), filepath.Join(dir, "engine")
+		require.NoError(t, os.WriteFile(bin, []byte(`#!/bin/sh
+[ "$1" = push ] || exit 0
+echo 'Copying blob 1' >&2
+i=0
+while [ ! -e '`+ack+`' ]; do i=$((i+1)); [ $i -lt 200 ] || exit 9; sleep 0.05; done
+echo done
+`), 0o755))
+		w := &ackWriter{ack: ack}
+		_, err := (&Exec{Bin: bin, Kind: kind}).Push(context.Background(), "quay.io/x/y:1", w)
+		assert.NoError(t, err, kind)
+		assert.Equal(t, "Copying blob 1\ndone\n", w.b.String(), kind)
+	}
 }

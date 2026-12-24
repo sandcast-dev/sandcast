@@ -16,6 +16,7 @@ import (
 	"github.com/rhuss/sandcast/internal/engine"
 	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/plan"
+	"github.com/rhuss/sandcast/internal/safetext"
 	"github.com/rhuss/sandcast/internal/shell"
 )
 
@@ -72,7 +73,8 @@ func ResolveScript(p *plan.Plan) string {
 }
 
 // ParseResolutions reads the JSON lines of the resolution script, sorted by
-// component and binary.
+// component and binary. The paths go into network profiles and comments, so
+// one with control characters is an error.
 func ParseResolutions(out []byte) ([]Resolution, error) {
 	var res []Resolution
 	sc := bufio.NewScanner(bytes.NewReader(out))
@@ -85,6 +87,9 @@ func ParseResolutions(out []byte) ([]Resolution, error) {
 		var r Resolution
 		if err := json.Unmarshal([]byte(line), &r); err != nil {
 			return nil, fmt.Errorf("parse resolution line %q: %w", line, err)
+		}
+		if safetext.Escape(r.Path) != r.Path {
+			return nil, fmt.Errorf("component %s: the image resolves %s to a path with control characters: %q", r.Component, r.Bin, r.Path)
 		}
 		res = append(res, r)
 	}

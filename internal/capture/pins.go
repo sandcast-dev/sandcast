@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -183,7 +184,7 @@ func readPins(root string, files []string) (toolPins, []string) {
 				note(f, "invalid TOML: %v", err)
 				continue
 			}
-			for _, tool := range sortedMapKeys(m.Tools) {
+			for _, tool := range slices.Sorted(maps.Keys(m.Tools)) {
 				for _, v := range miseToolVersions(m.Tools[tool]) {
 					add(tool, v, f)
 				}
@@ -330,13 +331,4 @@ func unquote(s string) string {
 		return u
 	}
 	return s
-}
-
-func sortedMapKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

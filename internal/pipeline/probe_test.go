@@ -23,7 +23,7 @@ func TestProbedDeltaReportsTheBaseImageAsIs(t *testing.T) {
 			Facts: probe.Facts{PackageManager: "apt-get", User: probe.User{Name: "sandbox", UID: 998, GID: 998, Home: "/sandbox"}},
 			Checks: map[string]probe.CheckResult{"python": {
 				ComponentKey: "python", Status: probe.StatusPresent, Version: "3.14.3",
-				Path: "/sandbox/.venv/bin/python3", Paths: []string{"/sandbox/.venv/bin/python3"},
+				Path: "/sandbox/.venv/bin/python3", Bins: []probe.BinHits{{Name: "python", Paths: []string{"/sandbox/.venv/bin/python3"}}},
 			}},
 		},
 	}

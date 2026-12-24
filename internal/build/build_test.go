@@ -15,6 +15,7 @@ import (
 
 	"github.com/rhuss/sandcast"
 	"github.com/rhuss/sandcast/internal/engine"
+	"github.com/rhuss/sandcast/internal/engine/enginetest"
 	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/plan"
 	"github.com/rhuss/sandcast/internal/profile"
@@ -38,12 +39,12 @@ func testOptions(t *testing.T, eng engine.Engine) Options {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "policy.yaml"), []byte("version: 1\n"), 0o644))
 	return Options{
 		Dir: dir, Plan: testPlan(t), Engine: eng, Image: "localhost/demo", ManifestName: "demo",
-		Profiles: testProfiles(t),
+		Profiles: testProfiles(t), Log: openTestLog(t, dir, nil),
 	}
 }
 
-func fakeEngine() *engine.Fake {
-	return &engine.Fake{
+func fakeEngine() *enginetest.Fake {
+	return &enginetest.Fake{
 		RunFunc: func(spec engine.RunSpec) ([]byte, []byte, error) {
 			return []byte(resolveOutput), nil, nil
 		},
@@ -57,7 +58,7 @@ func TestRunSuccess(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "localhost/demo:latest", res.Image)
 
-	builds := []engine.Call{}
+	builds := []enginetest.Call{}
 	for _, c := range eng.Calls() {
 		if c.Op == "build" {
 			builds = append(builds, c)
@@ -163,12 +164,12 @@ func TestRunDebugTagFailureReportsStage(t *testing.T) {
 	assert.Contains(t, eng.ImageNames(), res.StageImage)
 }
 
-type tagFailEngine struct{ *engine.Fake }
+type tagFailEngine struct{ *enginetest.Fake }
 
 func (e *tagFailEngine) Tag(context.Context, string, string) error { return errors.New("tag failed") }
 
 func TestRunFlagsUnresolvedProfile(t *testing.T) {
-	eng := &engine.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) {
+	eng := &enginetest.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) {
 		return []byte(`{"component":"go","bin":"go","path":"/opt/mise/installs/go/1.25.1/bin/go","method":"mise-which"}` + "\n"), nil, nil
 	}}
 	o := testOptions(t, eng)
@@ -178,64 +179,18 @@ func TestRunFlagsUnresolvedProfile(t *testing.T) {
 	assert.Equal(t, "github", res.Flagged[0].UpstreamID)
 }
 
-func TestRunKeepStageAndPush(t *testing.T) {
+func TestRunKeepStage(t *testing.T) {
 	eng := fakeEngine()
 	o := testOptions(t, eng)
 	o.KeepStage = true
-	o.Push = true
 	o.Tag = "v1"
 	res, err := Run(context.Background(), o)
 	require.NoError(t, err)
 	assert.Equal(t, "localhost/demo:sandcast-stage", res.StageImage, "the kept stage gets the documented name")
 	assert.Equal(t, []string{"localhost/demo:sandcast-stage", "localhost/demo:v1"}, eng.ImageNames(), "only the per-invocation tag is removed")
-	assert.Equal(t, 1, eng.CountOp("push"))
+	assert.Zero(t, eng.CountOp("push"), "the caller pushes, after verify")
 	assert.Equal(t, "localhost/demo:v1", res.Image)
-	assert.True(t, res.Pushed)
-}
-
-// TestRunPushResult covers FR-011 and the spec edge case "A push fails":
-// the push and its output land in build.log, the result records whether the
-// image was pushed and the registry digest.
-func TestRunPushResult(t *testing.T) {
-	digest := "sha256:" + strings.Repeat("ab", 32)
-	t.Run("push on", func(t *testing.T) {
-		eng := fakeEngine()
-		eng.PushDigests = map[string]string{"localhost/demo:latest": digest}
-		o := testOptions(t, eng)
-		o.Push = true
-		res, err := Run(context.Background(), o)
-		require.NoError(t, err)
-		assert.True(t, res.Pushed)
-		assert.Equal(t, digest, res.Digest)
-		log, err := os.ReadFile(res.BuildLog)
-		require.NoError(t, err)
-		assert.Contains(t, string(log), "### sandcast push: localhost/demo:latest\nPushing localhost/demo:latest\n")
-	})
-	t.Run("push off", func(t *testing.T) {
-		eng := fakeEngine()
-		res, err := Run(context.Background(), testOptions(t, eng))
-		require.NoError(t, err)
-		assert.False(t, res.Pushed)
-		assert.Empty(t, res.Digest)
-		assert.Zero(t, eng.CountOp("push"))
-		log, err := os.ReadFile(res.BuildLog)
-		require.NoError(t, err)
-		assert.NotContains(t, string(log), "sandcast push")
-	})
-	t.Run("push fails", func(t *testing.T) {
-		eng := fakeEngine()
-		eng.PushErr = map[string]error{"localhost/demo:latest": errors.New("unauthorized: authentication required")}
-		o := testOptions(t, eng)
-		o.Push = true
-		res, err := Run(context.Background(), o)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "push localhost/demo:latest: unauthorized")
-		require.NotNil(t, res)
-		assert.False(t, res.Pushed)
-		log, err := os.ReadFile(res.BuildLog)
-		require.NoError(t, err)
-		assert.Contains(t, string(log), "### sandcast push: localhost/demo:latest")
-	})
+	assert.False(t, res.Pushed)
 }
 
 func TestRunStageTagIsPerInvocation(t *testing.T) {
@@ -293,37 +248,6 @@ func TestRunLeavesTheLockToTheCaller(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// A committed symlink at build.log must not make the build truncate the
-// link target and stream the engine log into it.
-func TestRunRefusesSymlinkedBuildLog(t *testing.T) {
-	eng := fakeEngine()
-	eng.BuildFunc = func(spec engine.BuildSpec) error {
-		_, _ = io.WriteString(spec.Log, "attacker-controlled output\n")
-		return nil
-	}
-	o := testOptions(t, eng)
-	victim := filepath.Join(t.TempDir(), "bashrc")
-	require.NoError(t, os.WriteFile(victim, []byte("keep\n"), 0o644))
-	require.NoError(t, os.Symlink(victim, filepath.Join(o.Dir, BuildLogName)))
-
-	_, err := Run(context.Background(), o)
-	require.Error(t, err)
-	assert.ErrorContains(t, err, BuildLogName+" is a symlink")
-	data, rerr := os.ReadFile(victim)
-	require.NoError(t, rerr)
-	assert.Equal(t, "keep\n", string(data), "the link target is neither truncated nor written")
-	assert.Zero(t, eng.CountOp("build"), "nothing is built")
-
-	// A dangling link must not create its target either.
-	missing := filepath.Join(t.TempDir(), "created")
-	require.NoError(t, os.Remove(filepath.Join(o.Dir, BuildLogName)))
-	require.NoError(t, os.Symlink(missing, filepath.Join(o.Dir, BuildLogName)))
-	_, err = Run(context.Background(), o)
-	require.ErrorContains(t, err, BuildLogName+" is a symlink")
-	_, serr := os.Lstat(missing)
-	assert.ErrorIs(t, serr, os.ErrNotExist)
-}
-
 // A dangling symlink at .lock must not make LockDir create a file at the
 // link target.
 func TestLockDirRefusesSymlink(t *testing.T) {
@@ -371,7 +295,7 @@ func TestRunFlagsProfileWithWritableBinary(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(o.Dir, "profiles", "go-proxy.yaml"))
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "# Flagged:      binaries under paths the sandbox can write")
-	var final engine.Call
+	var final enginetest.Call
 	for _, c := range eng.Calls() {
 		if c.Op == "build" {
 			final = c
@@ -410,7 +334,7 @@ func TestRunUntagsImageWhenOutputsLeakASecret(t *testing.T) {
 }
 
 func TestRunHarnessFilesAndMCPProfiles(t *testing.T) {
-	eng := &engine.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) {
+	eng := &enginetest.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) {
 		return []byte(resolveOutput + `{"component":"claude-code","bin":"claude","path":"/opt/mise/installs/claude/2.1.0/claude","method":"mise-which"}` + "\n"), nil, nil
 	}}
 	o := testOptions(t, eng)
@@ -573,7 +497,7 @@ func TestRunReportsImageItCouldNotRemove(t *testing.T) {
 	assert.ErrorContains(t, err, "remove it before pushing")
 }
 
-type rmiFailEngine struct{ *engine.Fake }
+type rmiFailEngine struct{ *enginetest.Fake }
 
 func (e *rmiFailEngine) RemoveImage(ctx context.Context, ref string) error {
 	if strings.HasSuffix(ref, ":latest") {
@@ -598,7 +522,7 @@ func TestRunReportsKeptStageItCouldNotRemove(t *testing.T) {
 	assert.Equal(t, "localhost/demo:sandcast-stage", res.StageImage, "the stage that is still there is reported")
 }
 
-type stageRmiFailEngine struct{ *engine.Fake }
+type stageRmiFailEngine struct{ *enginetest.Fake }
 
 func (e *stageRmiFailEngine) RemoveImage(ctx context.Context, ref string) error {
 	if strings.HasSuffix(ref, ":sandcast-stage") {

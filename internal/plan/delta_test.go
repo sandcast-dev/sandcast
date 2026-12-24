@@ -130,7 +130,7 @@ func TestDeltaForEveryBinary(t *testing.T) {
 	bins := func(b ...probe.BinHits) probe.CheckResult {
 		c := probe.CheckResult{Status: probe.StatusPresent, Version: "3.14.5", Bins: b}
 		if len(b) > 0 && len(b[0].Paths) > 0 {
-			c.Path, c.Paths = b[0].Paths[0], b[0].Paths
+			c.Path = b[0].Paths[0]
 		}
 		return c
 	}
@@ -301,7 +301,7 @@ func TestDeltaForEveryBinary(t *testing.T) {
 func TestDeltaForLockAndWorkspace(t *testing.T) {
 	ws := "/sandbox"
 	check := func(status probe.Status, version string, paths ...string) probe.CheckResult {
-		c := probe.CheckResult{Status: status, Version: version, Paths: paths}
+		c := probe.CheckResult{Status: status, Version: version, Bins: []probe.BinHits{{Name: "tool", Paths: paths}}}
 		if len(paths) > 0 {
 			c.Path = paths[0]
 		}
@@ -325,8 +325,8 @@ func TestDeltaForLockAndWorkspace(t *testing.T) {
 			wantAction: ActionInstall, wantStatus: "missing", wantIgnore: []string{"/sandbox/.uv/python/bin/python3"}},
 		{name: "incompatible only under workspace installs", comp: miseComp("python"), check: check(probe.StatusIncompatible, "3.10.0", "/sandbox/.venv/bin/python3"), locked: "3.14.5", workspace: ws,
 			wantAction: ActionInstall, wantStatus: "missing", wantIgnore: []string{"/sandbox/.venv/bin/python3"}},
-		{name: "only the resolved path recorded, under the workspace", comp: miseComp("python"), check: probe.CheckResult{Status: probe.StatusPresent, Version: "3.14.3", Path: "/sandbox/.uv/python/bin/python3"}, locked: "3.14.5", workspace: ws,
-			wantAction: ActionInstall, wantStatus: "missing", wantIgnore: []string{"/sandbox/.uv/python/bin/python3"}},
+		{name: "a shell builtin has a path and no hits", comp: miseComp("echo"), check: probe.CheckResult{Status: probe.StatusPresent, Version: "3.14.5", Path: "echo", Bins: []probe.BinHits{{Name: "echo"}}}, locked: "3.14.5", workspace: ws,
+			wantAction: ActionSkip, wantStatus: "present"},
 		{name: "first hit under workspace shadows with unknown version", comp: miseComp("python"), check: check(probe.StatusPresent, "3.14.5", "/sandbox/.venv/bin/python3", "/usr/bin/python3"), locked: "3.14.5", workspace: ws,
 			wantAction: ActionShadow, wantStatus: "present", wantIgnore: []string{"/sandbox/.venv/bin/python3"}, wantKinds: []string{NoticeWorkspacePath, NoticeUnknownVersion}},
 		{name: "outside and equal skips", comp: miseComp("gh"), check: check(probe.StatusPresent, "2.102.0", "/usr/bin/gh"), locked: "2.102.0", workspace: ws, wantAction: ActionSkip, wantStatus: "present"},

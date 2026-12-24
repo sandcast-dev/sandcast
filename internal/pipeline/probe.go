@@ -24,9 +24,12 @@ type Probed struct {
 	// Target is empty when there is no manifest.
 	Target   string
 	Platform plan.Selected
-	Base     plan.BaseImage
-	Set      *component.Set
-	Wanted   []plan.Wanted
+	// PlatformOrigin is where a default platform came from (OriginEngineHost
+	// or OriginBinary), "" for a chosen one. It never enters the plan.
+	PlatformOrigin string
+	Base           plan.BaseImage
+	Set            *component.Set
+	Wanted         []plan.Wanted
 	// Notices are the base image, tier, selection and override notices.
 	Notices []string
 	Result  *probe.Result
@@ -45,11 +48,17 @@ func ProbeBase(ctx context.Context, env Env, opts ProbeOptions) (*Probed, error)
 	if m != nil {
 		manifestPlatform = m.Platform
 	}
-	platform, err := SelectPlatform(opts.PlatformFlag, manifestPlatform, env.HostPlatform)
+	platform, origin, err := SelectPlatform(opts.PlatformFlag, manifestPlatform, func() (Default, error) {
+		d, err := DefaultPlatform(ctx, env.Engine, env.HostPlatform)
+		if d.Message != "" {
+			env.logf("%s", d.Message)
+		}
+		return d, err
+	})
 	if err != nil {
 		return nil, err
 	}
-	out := &Probed{Platform: platform, Base: plan.BaseImage{Reference: opts.Reference, Notes: []string{}}}
+	out := &Probed{Platform: platform, PlatformOrigin: origin, Base: plan.BaseImage{Reference: opts.Reference, Notes: []string{}}}
 	if m != nil {
 		if err := out.selectComponents(env, opts); err != nil {
 			return nil, err
@@ -62,7 +71,7 @@ func ProbeBase(ctx context.Context, env Env, opts ProbeOptions) (*Probed, error)
 			reqs = append(reqs, probe.RequestFor(w.Def, w.Ref.Version))
 		}
 	}
-	env.logf("probing %s for %s", out.Base.Reference, platform.Value)
+	env.logf("probing %s for %s (pulling the image if needed)", out.Base.Reference, platform.Value)
 	result, err := probe.Probe(ctx, env.Engine, out.Base.Reference, platform.Value, reqs,
 		probe.Options{NoCache: opts.NoCache, Cache: &probe.Cache{Dir: env.CacheDir}})
 	if err != nil {

@@ -29,6 +29,7 @@ import (
 	"github.com/rhuss/sandcast/internal/profile"
 	"github.com/rhuss/sandcast/internal/redact"
 	"github.com/rhuss/sandcast/internal/registry"
+	"github.com/rhuss/sandcast/internal/safetext"
 	"github.com/rhuss/sandcast/internal/version"
 )
 
@@ -44,10 +45,12 @@ func usage(format string, args ...any) error {
 
 // Env is the per-invocation environment of the pipeline.
 type Env struct {
-	Layout       fsutil.Layout
-	Manifest     *manifest.Manifest
-	Engine       engine.Engine
-	EngineSel    engine.Selection
+	Layout    fsutil.Layout
+	Manifest  *manifest.Manifest
+	Engine    engine.Engine
+	EngineSel engine.Selection
+	// HostPlatform is the platform of the sandcast binary, the default when
+	// the engine does not report the architecture of its host.
 	HostPlatform string
 	CacheDir     string
 	// Home is the host home directory; harness adapters resolve "~/"
@@ -153,21 +156,6 @@ func dirFS(dir string) fs.FS {
 	return nil
 }
 
-// SelectPlatform applies the precedence flag, manifest, host (FR-026a).
-func SelectPlatform(flag, manifestValue, host string) (plan.Selected, error) {
-	sel := plan.Selected{Value: host, Source: "host"}
-	switch {
-	case flag != "":
-		sel = plan.Selected{Value: flag, Source: "flag"}
-	case manifestValue != "":
-		sel = plan.Selected{Value: manifestValue, Source: "manifest"}
-	}
-	if _, err := mise.Platform(sel.Value); err != nil {
-		return sel, usage("platform %q (%s) is not supported: use linux/amd64 or linux/arm64", sel.Value, sel.Source)
-	}
-	return sel, nil
-}
-
 // ResolveBase resolves the manifest's base image for target. A name that is
 // a registry entry of another target is used as is with a notice, so one
 // manifest builds both targets from the same base image.
@@ -245,6 +233,8 @@ type Planned struct {
 	// and are known to fail under user-mode emulation. It is not part of the
 	// plan file; RuntimeNotices compares it with the engine host (FR-016).
 	EmulationUnsafe []string
+	// PlatformOrigin is Probed.PlatformOrigin. It never enters the plan file.
+	PlatformOrigin string
 }
 
 // Plan gathers the inputs and builds the plan. It does not write anything
@@ -253,6 +243,9 @@ func Plan(ctx context.Context, env Env, opts PlanOptions) (*Planned, error) {
 	m := env.Manifest
 	if err := manifest.CheckSecrets(m, env.Layout.RelToRoot(env.Layout.ManifestPath())); err != nil {
 		return nil, &UsageError{Err: err}
+	}
+	if target, err := TargetOf(m, opts.Target); err == nil {
+		env.logf("planning %s for the %s target", m.Name, target)
 	}
 	probed, err := ProbeBase(ctx, env, ProbeOptions{Target: opts.Target, PlatformFlag: opts.PlatformFlag, NoCache: opts.NoCache})
 	if err != nil {
@@ -322,6 +315,9 @@ func Plan(ctx context.Context, env Env, opts PlanOptions) (*Planned, error) {
 		var le *plan.LockError
 		var re *plan.ReferenceError
 		var be *plan.BinsError
+		if errors.As(err, &le) {
+			le.Platform, le.PlatformOrigin = platform.Value, probed.PlatformOrigin
+		}
 		if errors.As(err, &le) || errors.As(err, &re) || errors.As(err, &be) {
 			return nil, &UsageError{Err: err}
 		}
@@ -333,7 +329,7 @@ func Plan(ctx context.Context, env Env, opts PlanOptions) (*Planned, error) {
 	}
 	for _, ov := range profOverrides {
 		if referenced[ov.ID] {
-			p.Notices = append(p.Notices, fmt.Sprintf("profile %s: %s overrides %s", ov.ID, ov.Winner, ov.Loser))
+			p.Notices = append(p.Notices, safetext.Escape(fmt.Sprintf("profile %s: %s overrides %s", ov.ID, ov.Winner, ov.Loser)))
 		}
 	}
 	var unsafe []string
@@ -348,6 +344,7 @@ func Plan(ctx context.Context, env Env, opts PlanOptions) (*Planned, error) {
 	slices.Sort(unsafe)
 	return &Planned{
 		EmulationUnsafe: unsafe,
+		PlatformOrigin:  probed.PlatformOrigin,
 		Plan:            p,
 		Dir:             env.Layout.BuildDir(target),
 		LockData:        lockData,
@@ -611,9 +608,14 @@ const CrossArchGuide = "docs/guides/cross-arch.md"
 // an emulation notice for every emulation-unsafe planned component when the
 // build platform's architecture differs from the architecture of the
 // machine the engine runs on (the remote host of a remote connection). An
-// engine that cannot report its architecture yields no notice.
+// engine that does not report its architecture in time yields no notice.
 func RuntimeNotices(ctx context.Context, env Env, planned *Planned) []string {
 	if planned == nil || planned.Plan == nil || len(planned.EmulationUnsafe) == 0 || env.Engine == nil {
+		return nil
+	}
+	if planned.PlatformOrigin != "" {
+		// The platform is the one of the engine host, or the engine did not
+		// answer when it was asked.
 		return nil
 	}
 	platform := planned.Plan.Platform.Value
@@ -622,7 +624,7 @@ func RuntimeNotices(ctx context.Context, env Env, planned *Planned) []string {
 		return nil
 	}
 	want, _, _ = strings.Cut(want, "/")
-	host, err := env.Engine.HostArch(ctx)
+	host, err := hostArch(ctx, env.Engine)
 	if err != nil || host == "" || host == want {
 		return nil
 	}

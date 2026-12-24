@@ -44,7 +44,7 @@ func TestBuildRefusesReservedAllowedDomainsName(t *testing.T) {
 	for _, name := range []string{build.LockFileName, build.BuildLogName} {
 		root := t.TempDir()
 		dir := filepath.Join(root, ".sandcast", "build", "container")
-		m := manifest.Skeleton("demo", "x", manifest.TargetContainer)
+		m := manifest.Skeleton("demo", "x", manifest.TargetContainer, manifest.SkeletonOptions{})
 		m.Targets.Container.AllowedDomainsFile = name
 		_, err := Build(context.Background(), Env{Layout: fsutil.Layout{Root: root}, Manifest: m},
 			&Planned{Plan: &plan.Plan{Target: manifest.TargetContainer}, Dir: dir}, BuildOptions{})
@@ -63,7 +63,7 @@ func TestBuildRefusesAllowedDomainsOutsideBuildDir(t *testing.T) {
 	victim := filepath.Join(root, "victim")
 	require.NoError(t, os.WriteFile(victim, []byte("keep\n"), 0o644))
 
-	m := manifest.Skeleton("demo", "x", manifest.TargetContainer)
+	m := manifest.Skeleton("demo", "x", manifest.TargetContainer, manifest.SkeletonOptions{})
 	m.Targets.Container.AllowedDomainsFile = "../../../victim"
 	_, err := Build(context.Background(), Env{Manifest: m},
 		&Planned{Plan: &plan.Plan{Target: manifest.TargetContainer}, Dir: dir}, BuildOptions{})

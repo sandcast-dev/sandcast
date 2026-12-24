@@ -5,17 +5,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
-	"syscall"
-	"time"
 
 	"github.com/rhuss/sandcast/internal/fsutil"
+	"github.com/rhuss/sandcast/internal/proc"
 	"github.com/rhuss/sandcast/internal/version"
 )
 
@@ -32,14 +32,12 @@ type Runner interface {
 	Run(ctx context.Context, dir string, env []string, name string, args ...string) (stdout, stderr []byte, err error)
 }
 
-// ExecRunner runs commands with os/exec.
+// ExecRunner runs commands on the host (internal/proc).
 type ExecRunner struct{}
 
 // Run implements Runner.
 func (ExecRunner) Run(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, []byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 15 * time.Second
+	cmd := proc.Command(ctx, proc.Grace, name, args...)
 	cmd.Dir = dir
 	if env != nil {
 		cmd.Env = env
@@ -47,7 +45,7 @@ func (ExecRunner) Run(ctx context.Context, dir string, env []string, name string
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err := proc.Run(cmd)
 	return stdout.Bytes(), stderr.Bytes(), err
 }
 
@@ -408,12 +406,7 @@ func mergeLock(produced, previous []byte, revert map[string]bool) []byte {
 		}
 		done[b.tool] = true
 	}
-	missing := make([]string, 0, len(revert))
-	for tool := range revert {
-		missing = append(missing, tool)
-	}
-	sort.Strings(missing)
-	for _, tool := range missing {
+	for _, tool := range slices.Sorted(maps.Keys(revert)) {
 		if done[tool] || prev[tool] == "" {
 			continue
 		}

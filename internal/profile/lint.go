@@ -2,7 +2,8 @@ package profile
 
 import (
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -544,7 +545,7 @@ func (l *linter) mcpSelector(loc, method, path string, query, params map[string]
 	if path != "" || len(query) > 0 {
 		l.add(loc, "mcp L7 rules must use method/tool, not path/query")
 	}
-	for _, key := range sortedKeys(params) {
+	for _, key := range slices.Sorted(maps.Keys(params)) {
 		if key != "name" {
 			l.add(loc+".params."+key, "MCP tool argument matching is not supported yet")
 		}
@@ -611,7 +612,7 @@ func (l *linter) policyRules(index int, ep *Endpoint) {
 				l.add(field, fmt.Sprintf("deny_rules[%d].operation_type must be query, mutation, or subscription", j))
 			}
 		}
-		for _, key := range sortedKeys(ep.GraphqlPersistedQueries) {
+		for _, key := range slices.Sorted(maps.Keys(ep.GraphqlPersistedQueries)) {
 			if !isGraphqlOperationType(ep.GraphqlPersistedQueries[key].OperationType) {
 				l.add(field, fmt.Sprintf("graphql_persisted_queries[%s].operation_type must be query, mutation, or subscription", key))
 			}
@@ -1041,14 +1042,4 @@ func mapString(m yaml.MapSlice, key string) (string, bool) {
 		return s, ok
 	}
 	return "", true
-}
-
-// sortedKeys returns the keys of a string-keyed map in sorted order.
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

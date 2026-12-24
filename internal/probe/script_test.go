@@ -279,15 +279,15 @@ func TestScriptRecordsAllPaths(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, checks, 2)
 			assert.Equal(t, filepath.Join(first, "sandcast-tool"), checks[0].Path)
-			assert.Equal(t, []string{filepath.Join(first, "sandcast-tool"), filepath.Join(second, "sandcast-tool")}, checks[0].Paths)
-			assert.Nil(t, checks[1].Paths)
+			assert.Equal(t, []string{filepath.Join(first, "sandcast-tool"), filepath.Join(second, "sandcast-tool")}, checks[0].Bins[0].Paths)
+			assert.Nil(t, checks[1].Bins[0].Paths)
 		})
 	}
 }
 
 // TestScriptRecordsEveryBinary checks that each requested binary gets its own
 // hits with their resolved targets, that a symlink into another directory
-// resolves to its target, and that path and paths stay those of the first
+// resolves to its target, and that path stays the one of the first
 // binary (T060).
 func TestScriptRecordsEveryBinary(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -310,7 +310,6 @@ func TestScriptRecordsEveryBinary(t *testing.T) {
 			require.Len(t, checks, 1)
 			c := checks[0]
 			assert.Equal(t, filepath.Join(bin, "sandcast-main"), c.Path)
-			assert.Equal(t, []string{filepath.Join(bin, "sandcast-main")}, c.Paths)
 			require.Len(t, c.Bins, 3)
 			assert.Equal(t, "sandcast-main", c.Bins[0].Name)
 			assert.Equal(t, []string{filepath.Join(bin, "sandcast-main")}, c.Bins[0].Paths)

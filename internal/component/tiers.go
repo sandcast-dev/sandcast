@@ -3,6 +3,8 @@ package component
 import (
 	"fmt"
 	"io/fs"
+	"maps"
+	"slices"
 	"sort"
 )
 
@@ -82,12 +84,7 @@ func (s *Set) Get(key string) (*Component, bool) {
 
 // Keys returns every key in sorted order.
 func (s *Set) Keys() []string {
-	keys := make([]string, 0, len(s.byKey))
-	for k := range s.byKey {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
+	return slices.Sorted(maps.Keys(s.byKey))
 }
 
 // All returns every winning definition sorted by key.

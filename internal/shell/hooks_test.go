@@ -159,7 +159,7 @@ func (f *hookFixture) unexecutable(t *testing.T) HookTarget {
 }
 
 func (f *hookFixture) env(extra ...string) []string {
-	return append([]string{"HOME=" + f.home, "PATH=" + filepath.Dir(f.bash) + ":/usr/bin:/bin", "TERM=dumb"}, extra...)
+	return append([]string{"HOME=" + f.home, "PATH=" + filepath.Dir(f.bash) + ":/usr/bin:/bin", "TERM=dumb", "LC_ALL=C"}, extra...)
 }
 
 // run executes cmd and returns its combined output and exit code.
@@ -310,7 +310,7 @@ func TestLoginHookRedirectsPOSIXHome(t *testing.T) {
 	hook := filepath.Join(t.TempDir(), "hook.sh")
 	require.NoError(t, os.WriteFile(hook, []byte(LoginHook(testExports, testTargets, "/opt/sandcast/home", "")), 0o644))
 	cmd := exec.Command(dash, "-c", ". "+hook+`; echo "HOME=$HOME REAL=$SANDCAST_HOME ZDOTDIR=[${ZDOTDIR-}]"`)
-	cmd.Env = []string{"HOME=/real", "PATH=/usr/bin:/bin"}
+	cmd.Env = []string{"HOME=/real", "PATH=/usr/bin:/bin", "LC_ALL=C"}
 	out, code := run(t, cmd)
 	assert.Equal(t, 0, code, out)
 	assert.Equal(t, "HOME=/opt/sandcast/home REAL=/real ZDOTDIR=[]\n", out, "HOME is redirected; the exports do not reach a POSIX shell")

@@ -18,6 +18,7 @@ import (
 	"github.com/rhuss/sandcast/internal/engine"
 	"github.com/rhuss/sandcast/internal/pipeline"
 	"github.com/rhuss/sandcast/internal/plan"
+	"github.com/rhuss/sandcast/internal/profile"
 	"github.com/rhuss/sandcast/internal/verify"
 )
 
@@ -390,6 +391,31 @@ func TestBuildReportImageRefAndPush(t *testing.T) {
 	})
 }
 
+// TestBuildFailedVerifySkipsThePush checks the report and the exit status of
+// a build whose image fails a check (spec 004 FR-006).
+func TestBuildFailedVerifySkipsThePush(t *testing.T) {
+	for _, args := range [][]string{{"--push"}, nil} {
+		ta := newTestApp(t)
+		ta.project(t)
+		if args == nil {
+			ta.write(t, ".sandcast/manifest.yaml", strings.Replace(testManifest, "image: localhost/demo\n", "image: localhost/demo\n    push: true\n", 1))
+		}
+		ta.eng.failing["go"] = true
+		assert.Equal(t, ExitFailure, ta.run(append([]string{"build", "--verify", "--json"}, args...)...))
+		var rep buildReport
+		require.NoError(t, json.Unmarshal(ta.stdout.Bytes(), &rep))
+		assert.False(t, rep.Pushed)
+		assert.Empty(t, rep.Digest)
+		require.NotNil(t, rep.Verify)
+		assert.Positive(t, rep.Verify.Failed)
+		assert.Zero(t, ta.eng.CountOp("push"))
+		assert.Contains(t, ta.eng.ImageNames(), "localhost/demo:latest", "the image stays for inspection")
+
+		assert.Equal(t, ExitFailure, ta.run(append([]string{"build", "--verify"}, args...)...))
+		assert.Regexp(t, `pushed:\s+no`, ta.stdout.String())
+	}
+}
+
 const rustManifest = `schema_version: 1
 name: demo
 base_image: nvidia-community-base
@@ -431,7 +457,15 @@ func TestEmulationNotice(t *testing.T) {
 	assert.Equal(t, nativeOut, unknownOut)
 	assert.NotContains(t, crossOut, "emulation")
 
+	// The default platform comes from the engine host, so it is asked once.
 	ta := newTestApp(t)
+	ta.write(t, ".sandcast/manifest.yaml", rustManifest)
+	ta.write(t, ".sandcast/mise.lock", rustLock)
+	ta.eng.HostArchitecture = "amd64"
+	require.Equal(t, 0, ta.run("plan"), ta.stderr.String())
+	assert.Equal(t, 1, ta.eng.CountOp("hostarch"))
+
+	ta = newTestApp(t)
 	ta.write(t, ".sandcast/manifest.yaml", rustManifest)
 	ta.write(t, ".sandcast/mise.lock", rustLock)
 	ta.eng.HostArchitecture = "arm64"
@@ -538,4 +572,35 @@ func TestPrintVerifyNotes(t *testing.T) {
 	}, Passed: 3})
 	out := ta.stdout.String()
 	assert.Equal(t, 1, strings.Count(out, "note: nftables: "+note+"\n"), out)
+}
+
+// The notices of the build itself reach stderr and both forms of the report.
+func TestBuildReportNamesUnscannedArchives(t *testing.T) {
+	ta := newTestApp(t)
+	ta.project(t)
+	ta.write(t, ".sandcast/build/openshell/x.tar.xz", "\xfd7zXZ\x00rest")
+	const want = "unscanned-archive: x.tar.xz: unsupported format xz; its content was not checked completely for credentials"
+	require.Equal(t, 0, ta.run("build", "--json"), ta.stderr.String())
+	assert.Contains(t, ta.stderr.String(), "notice: "+want+"\n")
+	var rep buildReport
+	require.NoError(t, json.Unmarshal(ta.stdout.Bytes(), &rep))
+	assert.Contains(t, rep.Notices, want)
+	require.Equal(t, 0, ta.run("build"), ta.stderr.String())
+	assert.Contains(t, ta.stdout.String(), "notice: "+want+"\n")
+}
+
+// A log that the push had to remove is not named, and a reason with text
+// from the image is escaped.
+func TestBuildReportWithoutALog(t *testing.T) {
+	ta := newTestApp(t)
+	built := &pipeline.Built{Build: &build.Result{Image: "localhost/demo:latest", Pushed: true, Notices: []string{"build-log: push: the log was removed"},
+		Flagged: []profile.IndexProfile{{AdaptedID: "gh", Flagged: true, FlagReason: "under /sandbox/\x1b[2Jgh"}}}}
+	rep := buildReportOf(pipeline.Env{}, &pipeline.Planned{Plan: &plan.Plan{}}, built, nil)
+	assert.Empty(t, rep.BuildLog)
+	assert.Equal(t, []string{"build-log: push: the log was removed"}, rep.Notices)
+	printBuildReport(ta.App, rep)
+	out := ta.stdout.String()
+	assert.Regexp(t, `(?m)^build log:?\s+-$`, out)
+	assert.Contains(t, out, `flagged: profile gh: under /sandbox/\x1b[2Jgh`)
+	assert.NotContains(t, out, "\x1b")
 }

@@ -26,7 +26,7 @@ func TestCaptureManifestBuilds(t *testing.T) {
 	removeImages(t, engine, "localhost/sandcast-it-capture:latest")
 
 	require.Zero(t, sandcast(t, dir, nil, "manifest", "validate").code)
-	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform()).code)
+	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform(t)).code)
 	require.Zero(t, sandcast(t, dir, nil, "build", "--verify").code, "the captured manifest builds without a repair iteration")
 
 	verify := readVerify(t, filepath.Join(dir, ".sandcast", "build", "openshell", "verify.yaml"))

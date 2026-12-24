@@ -1,4 +1,7 @@
-package engine
+// Package enginetest holds the scripted container engine that tests of other
+// packages use instead of podman or docker. No production package may import
+// it.
+package enginetest
 
 import (
 	"context"
@@ -7,8 +10,10 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"sort"
+	"slices"
 	"sync"
+
+	"github.com/rhuss/sandcast/internal/engine"
 )
 
 // Call is one recorded Fake operation.
@@ -18,9 +23,9 @@ type Call struct {
 	// Args are the main arguments (reference, platform, tags).
 	Args []string
 	// Run is set for run calls.
-	Run *RunSpec
+	Run *engine.RunSpec
 	// Build is set for build calls.
-	Build *BuildSpec
+	Build *engine.BuildSpec
 }
 
 // Fake is a scripted Engine for tests. Zero values give sensible defaults:
@@ -35,9 +40,14 @@ type Fake struct {
 	// PullErr fails Pull for the listed references.
 	PullErr map[string]error
 	// RunFunc answers Run calls.
-	RunFunc func(spec RunSpec) (stdout, stderr []byte, err error)
+	RunFunc func(spec engine.RunSpec) (stdout, stderr []byte, err error)
 	// BuildFunc answers Build calls; it may write to spec.Log.
-	BuildFunc func(spec BuildSpec) error
+	BuildFunc func(spec engine.BuildSpec) error
+	// ImageIDs maps a reference to its local image ID; without an entry the
+	// ID is derived from the reference.
+	ImageIDs map[string]string
+	// ImageIDErr fails ImageID for the listed references.
+	ImageIDErr map[string]error
 	// Images is the set of existing image names.
 	Images map[string]bool
 	// Platforms maps a reference to its os/arch; defaults to the last pulled
@@ -45,6 +55,9 @@ type Fake struct {
 	Platforms map[string]string
 	// ImageLabels maps a reference to its labels.
 	ImageLabels map[string]map[string]string
+	// PushFunc answers Push calls; it may write to log. Without it Push
+	// writes one line and answers from PushErr and PushDigests.
+	PushFunc func(ref string, log io.Writer) (digest string, err error)
 	// PushDigests maps a pushed reference to the digest Push returns.
 	PushDigests map[string]string
 	// PushErr fails Push for the listed references.
@@ -92,7 +105,7 @@ func (f *Fake) images() map[string]bool {
 // Name implements Engine.
 func (f *Fake) Name() string {
 	if f.EngineName == "" {
-		return Podman
+		return engine.Podman
 	}
 	return f.EngineName
 }
@@ -147,7 +160,7 @@ func (f *Fake) Digest(ctx context.Context, ref string) (string, error) {
 	}
 	d, ok := f.Digests[ref]
 	if !ok || d == "" {
-		return "", ErrNoDigest
+		return "", engine.ErrNoDigest
 	}
 	return d, nil
 }
@@ -158,12 +171,18 @@ func (f *Fake) ImageID(ctx context.Context, ref string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if err := f.ImageIDErr[ref]; err != nil {
+		return "", err
+	}
+	if id := f.ImageIDs[ref]; id != "" {
+		return id, nil
+	}
 	sum := sha256.Sum256([]byte(ref))
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
 // Run implements Engine.
-func (f *Fake) Run(ctx context.Context, spec RunSpec) ([]byte, []byte, error) {
+func (f *Fake) Run(ctx context.Context, spec engine.RunSpec) ([]byte, []byte, error) {
 	s := spec
 	f.record(Call{Op: "run", Args: []string{spec.Image}, Run: &s})
 	if err := ctx.Err(); err != nil {
@@ -176,7 +195,7 @@ func (f *Fake) Run(ctx context.Context, spec RunSpec) ([]byte, []byte, error) {
 }
 
 // Build implements Engine.
-func (f *Fake) Build(ctx context.Context, spec BuildSpec) error {
+func (f *Fake) Build(ctx context.Context, spec engine.BuildSpec) error {
 	s := spec
 	f.record(Call{Op: "build", Args: append([]string(nil), spec.Tags...), Build: &s})
 	if err := ctx.Err(); err != nil {
@@ -251,11 +270,14 @@ func (f *Fake) Labels(ctx context.Context, ref string) (map[string]string, error
 	return out, nil
 }
 
-// Push implements Engine. It writes one line per push to log.
+// Push implements Engine.
 func (f *Fake) Push(ctx context.Context, ref string, log io.Writer) (string, error) {
 	f.record(Call{Op: "push", Args: []string{ref}})
 	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+	if f.PushFunc != nil {
+		return f.PushFunc(ref, log)
 	}
 	if log != nil {
 		_, _ = fmt.Fprintf(log, "Pushing %s\n", ref)
@@ -284,13 +306,7 @@ func (f *Fake) HostArch(ctx context.Context) (string, error) {
 func (f *Fake) ImageNames() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := make([]string, 0, len(f.images()))
-	for k := range f.images() {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(f.images()))
 }
 
-var _ Engine = (*Fake)(nil)
-var _ Engine = (*Exec)(nil)
+var _ engine.Engine = (*Fake)(nil)
