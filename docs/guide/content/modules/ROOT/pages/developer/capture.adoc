@@ -12,18 +12,18 @@
 // sandcast:internal/manifest/dotfiles.go:14-23
 // sandcast:base-images.yaml:13-19
 // sandcast:internal/cli/init.go:36-73,83-90
-// sandcast:internal/manifest/manifest.go:50-66,116-133,466-492,624-662
+// sandcast:internal/manifest/manifest.go:50-66,116-133,466-492,609-642
 // sandcast:internal/cli/manifest.go:34-80,103-155
 // sandcast:internal/redact/redact.go:18-48
 // sandcast:internal/fsutil/layout.go:12-23,203-226
 // sandcast:internal/plan/select.go:44-120
 // sandcast:components/go.yaml:4-10
-// sandcast:internal/cli/lock.go:26-56,77-105
+// sandcast:internal/cli/lock.go:27-57,81-110
 // sandcast:internal/cli/plan.go:44-122
-// sandcast:internal/cli/build.go:69-103,132-138
-// sandcast:internal/pipeline/build.go:65-102
-// sandcast:internal/build/build.go:289-303
-// sandcast:skills/build/SKILL.md:209-216
+// sandcast:internal/cli/build.go:69-103,133-139
+// sandcast:internal/pipeline/build.go:71-121
+// sandcast:internal/build/push.go:16-64
+// sandcast:skills/build/SKILL.md:209-222
 // sandcast:README.md:106-121
 
 In this tutorial, Claude Code asks you a few questions about your project, and sandcast builds an image from your answers.
@@ -57,9 +57,6 @@ You need podman, mise, Claude Code, and the installed skills from xref:developer
 
 The answers on this page fit `greeter`, a small Go program.
 Use a project of your own, or create the three files from xref:developer/without-agent.adoc[Build without an agent] in a directory `greeter`.
-
-. If your mise is newer than the release in `sandcast version`, xref:developer/install.adoc#newer-mise[prepare the project for it].
-Do this first, because the capture offers to run `sandcast lock` for you.
 
 . Start Claude Code in the project directory:
 +
@@ -170,7 +167,7 @@ Accept.
 
 At the end, the agent summarizes what is in the manifest and what it removed from your shell configuration.
 It suggests `/sandcast-build` as the next step.
-Leave Claude Code instead and use the `sandcast` commands below: with these answers the manifest contains `push: true`, so the skill would push the image before it is checked, and fail without a registry login.
+Leave Claude Code instead and use the `sandcast` commands below: with these answers the manifest contains `push: true`, so the skill would also push the image after the checks, and the build would fail at that point without a registry login.
 
 == Review the manifest
 
