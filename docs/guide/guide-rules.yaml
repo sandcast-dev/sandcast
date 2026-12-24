@@ -181,13 +181,13 @@ rules:
         message: "say that a version range does not work"
       - pattern: '--no-cache-layers'
         message: "name the option that skips the layer cache"
-  # Build in CI: runner with podman 5, checks before the push, and what a runner does not have.
+  # Build in CI: runner with podman 5, a push only from the main branch, and what a runner does not have.
   - glob: content/modules/ROOT/pages/platform/ci.adoc
     require:
       - pattern: '--push=false'
-        message: "build without a push, so that the checks come first"
+        message: "a pull request must not push, whatever the manifest says"
       - pattern: 'podman push'
-        message: "push with podman after the checks"
+        message: "push under a tag for the commit"
       - pattern: 'ubuntu-26\.04|ubuntu-latest'
         message: "use a runner with podman 5"
       - pattern: '~/\.gitconfig|home directory'
@@ -200,7 +200,7 @@ rules:
       - pattern: 'ubuntu-24\.04'
         message: "this runner has podman 4.9, which cannot build the images"
       - pattern: 'build --verify --push$'
-        message: "this command publishes the image before the checks"
+        message: "this command pushes from every run, also for pull requests"
     # The commands in the workflow listing, because the text names them too.
     require_order: ['^ +run: sandcast build --verify --push=false', '^ +podman push']
   # Build for another architecture: the three ways, the notice, and the two tags that move.
