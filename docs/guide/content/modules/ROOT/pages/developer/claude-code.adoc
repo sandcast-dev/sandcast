@@ -10,6 +10,8 @@
 // sandcast:internal/redact/mcp.go:83-95,171-195,245-300,401-416
 // sandcast:internal/cli/harness.go:81-123
 // sandcast:internal/plan/plan.go:55
+// sandcast:internal/plan/delta.go:126-168
+// sandcast:internal/cli/lock.go:82-109
 // sandcast:internal/plan/relocation.go:143-173,224
 // sandcast:internal/manifest/manifest.go:80-101,116-133,267-294,494-557
 // sandcast:internal/profile/mcp.go:26-142
@@ -272,6 +274,15 @@ sandcast copies the command as it is and does not check whether the program exis
 
 * Add the component that contains the program, here `node` for `npx`.
 The base image may already contain Node.js, and the component makes sure of it.
+* Lock the component, because mise installs `node`, and name every platform that you build for:
++
+[source,bash]
+----
+sandcast lock --platform linux/arm64,linux/amd64
+----
+// expect: contains "tool(s) locked" and not-contains "failed:"
++
+Without this step, the image keeps the Node.js version of the base image, or `sandcast plan` stops with exit code 2 if the base image has none.
 * Replace paths that exist only on your machine, such as `/opt/homebrew/bin/server`.
 * The build generates no provider profile for the server.
 The component `node` brings the profile `npm`, which allows downloads from `registry.npmjs.org`, and you need a provider for it, without a credential.
@@ -447,7 +458,8 @@ Some content is not scanned, or not completely:
 * the base image, and plugins that the build installs from a remote marketplace.
 A marketplace directory that sandcast copies from your project is scanned.
 * an archive that sandcast cannot read completely, for example because it is encrypted or an `xz` file.
-It still goes into the image, and the build prints a notice that starts with `unscanned-archive`.
+sandcast checks the part that it can read.
+If it finds nothing there, the archive goes into the image, and the build prints a notice that starts with `unscanned-archive`.
 Pack the files again as zip or `tar.gz`, or remove the archive.
 * packed files in a format that sandcast does not recognize, such as `.deb`.
 For these, there is no notice.
