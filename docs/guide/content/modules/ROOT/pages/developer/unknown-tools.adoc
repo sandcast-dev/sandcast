@@ -264,6 +264,7 @@ It sees only `.sandcast/build/<target>/`, which sandcast generates.
 
 After the installation, the build of an OpenShell image checks where the commands come from.
 It fails if the command of a tool is a link into `/sandbox`, or if `PATH` contains one of the entries named above.
+It also fails if the base image has the tool only below `/sandbox` or through such a link, and the command is not on the `PATH` after the installation.
 It does not check other search paths.
 xref:platform/base-images.adoc#tools-below-sandbox[Provide a base image] explains how sandcast treats tools below `/sandbox`.
 
