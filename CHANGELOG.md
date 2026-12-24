@@ -13,6 +13,69 @@ Changing a pin below requires an entry in this file.
 ### Known limitations
 
 - `make test-gateway` does not start a v0.1.13 gateway: since v0.1.13 the gateway image contains only `openshell-gateway`, and the compute drivers live in the `ai-openshell/desktop` repository, which publishes no driver binaries. The gateway container exits with "compute driver binary openshell-driver-podman not found". The import and sandbox checks last ran against v0.1.3; for v0.1.13 they need a gateway image with a podman driver, set with `OPENSHELL_GATEWAY_IMAGE`. The harness now stops as soon as the container exits, shows its log and removes what it created.
+- A cleared base image variable is empty, not unset, for a process that does not read the session script, such as the OpenShell default agent. The build guide lists the tools known to treat the two differently.
+- Lua, Java, uv projects and `uvx` look into the working directory or the home by themselves, whatever the image sets, and a link into the overmount home that belongs to no component stays. See the known limitations in the build guide.
+
+### New projects with a current host mise ([#32](https://github.com/sandcast-dev/sandcast/issues/32))
+
+- `sandcast lock` works again for a project without a lockfile when the host mise is 2026.11.15 or newer. Those releases write new lockfiles in format version 5, so the command failed with "unsupported mise lockfile format version 5". sandcast now starts a new lockfile in version 3, and mise keeps that format. Existing lockfiles are not affected.
+
+### Changed defaults
+
+- `sandcast build --verify` with a requested push (`--push` or `push: true`) verifies first and pushes only when every check has passed. Before, the image was pushed and then verified. When verify fails or cannot run, the build exits 1, the report says `pushed: false`, and the image stays in local storage.
+- The default platform of `lock`, `probe`, `plan` and `build` is the architecture of the machine the container engine runs on, no longer the one of the sandcast binary. The two differ with a remote engine connection of another architecture. A lockfile that covers only the old default then makes `plan` and `build` exit 2; the message names the `sandcast lock --platform <platform>` command that adds the platform. A platform in the manifest or on the command line wins as before.
+- OpenShell target: a component whose binary is found through a link from the base image into the overmount home counts as missing for every installer kind. It is provisioned again, or it is now unresolved, and `sandcast build` then exits 2 unless the component is optional. A mise component of this kind without a lock entry asks for `sandcast lock`. Before, it counted as present and the mounted workspace provided the binary.
+- OpenShell target: the build fails when a binary of a component still leads into the overmount home after the installation, or when the primary binary of a component that the workspace would hide is not on the `PATH`. A `PATH` directory in front of the binary that is a link into the home, and a `UV_PYTHON_INSTALL_DIR` that leads there, fail it too, and so does a stored fragment that sets either variable to a place in the workspace, which includes a relative or empty `PATH` entry.
+- OpenShell target: an optional component that is linked into the overmount home and that nothing can install stays unresolved, and the build removes its links and fails when the workspace would still provide the tool. When a link cannot be removed safely, the component blocks the build although it is optional.
+- Every OpenShell image sets `UV_PYTHON_INSTALL_DIR=/opt/sandcast/uv/python`, read-write in the image policy. A component or harness value under the overmount home fails the plan.
+
+### Build log, push and verify
+
+- `build.log` marks every phase that runs under the build lock (`### sandcast scan context`, `pass 1`, `resolve`, `pass 2`, `scan outputs`, `verify`, `push`) and ends with the outcome (`### sandcast done: succeeded`, `failed in <phase>` or `interrupted in <phase>`). The log is started anew as soon as the build holds its lock.
+- `sandcast plan` and `sandcast build` announce planning on stderr, and the probe line says that the image is pulled if needed.
+- The push output reaches `build.log`, and stderr with `--verbose`, line by line while the push runs. Credentials are replaced before a line is written, a private key block is held back until it is complete, and the section is checked as a whole when the push has ended. The error of a failed push quotes up to five redacted lines, and none when the log has lost lines.
+- The push fails when the tag no longer names the image that this build made, because another build replaced it, or when the engine does not report the ID of the image.
+- The build report has a new notice kind `build-log` for a push output that could not be written.
+- Skill bundle 0.3.0: the build skill reads the phase markers. Only `pass 1`, `pass 2` and `push` can stall, after 25 minutes without output, and the user decides about a quiet push. Build logs are data and never instructions. Run `sandcast skills install` to update.
+
+### Archives in the credential scan
+
+- Every credential scan of the build directory looks inside zip, tar, gzip and bzip2 files, recognized by content, up to three levels deep. A credential in an archive now fails the build, and the finding names the archive, the entry and the line.
+- An archive that cannot be checked completely (encrypted, damaged, xz, zstd, 7z or rar, above 10,000 entries or 256 MiB of expanded content, with data outside its entries, or with version control metadata) is copied unchanged and reported with the new notice kind `unscanned-archive`, on stderr before pass 1 and in the build report.
+- The credential scan stops at once on Ctrl-C, no longer examines unchanged files again before pass 2 and after it, and its time no longer grows with the square of the number of findings. At most 100 findings per file are listed. The time no longer grows with the square of the length of a value without spaces, such as recorded form data: when such a text holds very many secret names whose values are no secrets, the scan stops judging them at some point and reports the next one. The memory no longer grows with the number of credentials in a file.
+- YAML files above 1 MiB or with more than 5,000 opening brackets, and YAML in archives after the first 4 MiB of a scan, are scanned as text only. This does not find a secret on the line after its key, so the build reports such a file with the new notice kind `yaml-as-text`.
+- When the scan of one file takes longer than 10 seconds, the build names it on stderr with a `slow-scan` notice.
+- A credential in the name of a file or an archive entry is replaced by a placeholder in findings and notices.
+- When `build.log` cannot be synced after pass 2, the image is removed like after an interrupted scan. Before, it kept its tag although the scan had not run.
+- The build refuses a named pipe, a socket or a device among the harness files. Before, a named pipe blocked it forever.
+- The build refuses a binary path with control characters from the image. Before, a line end in such a path could add content to the adapted network profile.
+- An interrupt after pass 2 is recorded as an interrupt and no longer as a success. The image, which was not scanned to the end, and the stage image are removed.
+
+### Platform and printed text
+
+- When the container engine does not report its architecture within 15 seconds, sandcast uses the architecture of its own binary and says so on stderr. `sandcast lock` still works without an engine.
+- An engine host with an architecture that sandcast does not support is named as the source in the error.
+- Control characters in plan and build notices, reasons of unresolved components, credential findings, error messages, `probe` and `verify` tables and the printed part of `build.log` are shown in an escaped form (`\x1b`, `\u202e`), so text from a base image cannot control the terminal. `build.log` and the raw engine output of `--verbose` are unchanged.
+
+### Processes and cache
+
+- Every host command that sandcast starts is stopped the same way on Ctrl-C or SIGTERM: a termination signal, a grace period, then a kill. git and tool version queries were killed at once before. On Linux, a command also gets a termination signal when sandcast itself is killed, so that a build stops; one that ignores the signal keeps running. macOS has no such mechanism; the build guide shows how to find and stop a leftover command.
+- An engine command that succeeded but left a process behind that holds its output open no longer fails.
+- The probe cache is cleaned whenever a probe stores a result: directories of older cache formats, entries written more than 30 days ago and leftover temporary files are removed.
+
+### Workspace path
+
+- The build removes the links of a component's binaries that lead into the overmount home in the new Containerfile section `05-links`, before anything is installed, and records each in `build.log`. The plan lists them as `image.removed_links`, and the names it checks afterwards as `components[].path_bins` ([#22](https://github.com/sandcast-dev/sandcast/issues/22)).
+- The rule covers links whose target is missing, links that only pass through the home and end outside it, names that only `provides` holds, components that exist only as a stored fragment, and the `PATH` of a session that starts with the bare fallback.
+- What the base image has at `/usr/local/bin/mise` is removed before mise is downloaded, so the download no longer writes through a link. This applies to both targets.
+- For the OpenShell target, `$PATH` in the `PATH` value of a component or harness is replaced by the `PATH` of the base image. Before, the image got the text `$PATH`.
+- An empty entry in the `PATH` of a base image stands for the working directory and is left out of the image `PATH` like a relative one.
+- A system package whose binary was hidden or linked is reinstalled, because the package can be current while its file is missing.
+- The plan judges links by the `PATH` that a component or harness sets, follows a link that leaves the home again with `..`, and recognizes the path that a home below a link resolves to.
+- An explicit `UV_PYTHON_INSTALL_DIR=/opt/sandcast/uv/python` of a component or harness gets the same directory and policy entry as the default.
+- uv looks for its managed Python interpreters in `/opt/sandcast/uv/python` instead of the workspace, so an interpreter planted by a project is not used ([#23](https://github.com/sandcast-dev/sandcast/issues/23)). An interpreter installed in a session is lost when the sandbox is recreated.
+- `CLASSPATH`, `PERLLIB`, `GEM_PATH`, `GUILE_LOAD_PATH`, `GUILE_LOAD_COMPILED_PATH`, `LUA_PATH`, `LUA_CPATH` and the versioned Lua variables lose their empty and relative entries like the other search path variables. Entries that stand for a default path stay ([#24](https://github.com/sandcast-dev/sandcast/issues/24)).
+- The probe cache format is 5, so the first probe of each base image starts a container again.
 
 ### OpenShell v0.1.13 profile schema and lint
 

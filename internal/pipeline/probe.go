@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/rhuss/sandcast/internal/component"
+	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/plan"
 	"github.com/rhuss/sandcast/internal/probe"
 )
@@ -24,9 +25,12 @@ type Probed struct {
 	// Target is empty when there is no manifest.
 	Target   string
 	Platform plan.Selected
-	Base     plan.BaseImage
-	Set      *component.Set
-	Wanted   []plan.Wanted
+	// PlatformOrigin is where a default platform came from (OriginEngineHost
+	// or OriginBinary), "" for a chosen one. It never enters the plan.
+	PlatformOrigin string
+	Base           plan.BaseImage
+	Set            *component.Set
+	Wanted         []plan.Wanted
 	// Notices are the base image, tier, selection and override notices.
 	Notices []string
 	Result  *probe.Result
@@ -45,26 +49,27 @@ func ProbeBase(ctx context.Context, env Env, opts ProbeOptions) (*Probed, error)
 	if m != nil {
 		manifestPlatform = m.Platform
 	}
-	platform, err := SelectPlatform(opts.PlatformFlag, manifestPlatform, env.HostPlatform)
+	platform, origin, err := SelectPlatform(opts.PlatformFlag, manifestPlatform, func() (Default, error) {
+		d, err := DefaultPlatform(ctx, env.Engine, env.HostPlatform)
+		if d.Message != "" {
+			env.logf("%s", d.Message)
+		}
+		return d, err
+	})
 	if err != nil {
 		return nil, err
 	}
-	out := &Probed{Platform: platform, Base: plan.BaseImage{Reference: opts.Reference, Notes: []string{}}}
+	out := &Probed{Platform: platform, PlatformOrigin: origin, Base: plan.BaseImage{Reference: opts.Reference, Notes: []string{}}}
 	if m != nil {
 		if err := out.selectComponents(env, opts); err != nil {
 			return nil, err
 		}
 	}
 
-	var reqs []probe.Request
-	for _, w := range out.Wanted {
-		if w.Def != nil {
-			reqs = append(reqs, probe.RequestFor(w.Def, w.Ref.Version))
-		}
-	}
-	env.logf("probing %s for %s", out.Base.Reference, platform.Value)
-	result, err := probe.Probe(ctx, env.Engine, out.Base.Reference, platform.Value, reqs,
-		probe.Options{NoCache: opts.NoCache, Cache: &probe.Cache{Dir: env.CacheDir}})
+	env.logf("probing %s for %s (pulling the image if needed)", out.Base.Reference, platform.Value)
+	result, err := probe.Probe(ctx, env.Engine, out.Base.Reference, platform.Value, out.requests(),
+		probe.Options{NoCache: opts.NoCache, Cache: &probe.Cache{Dir: env.CacheDir},
+			OvermountHome: plan.OvermountPrefix(&plan.Plan{Target: out.Target, BaseImage: out.Base})})
 	if err != nil {
 		name := out.Base.Input
 		if out.Base.RegistryEntry != nil {
@@ -86,6 +91,26 @@ func ProbeBase(ctx context.Context, env Env, opts ProbeOptions) (*Probed, error)
 	out.Base.Digest = result.Facts.Digest
 	out.Result = result
 	return out, nil
+}
+
+// requests returns the checks of the wanted components. For the OpenShell
+// target, one that no tier defines is probed as well, with the binaries its
+// manifest entry declares: the plan uses the result only to find links into
+// the overmount home (spec 004 FR-018), which no other target has.
+func (p *Probed) requests() []probe.Request {
+	var reqs []probe.Request
+	for _, w := range p.Wanted {
+		switch {
+		case w.Def != nil:
+			reqs = append(reqs, probe.RequestFor(w.Def, w.Ref.Version))
+		case p.Target == manifest.TargetOpenShell:
+			bins := plan.DeclaredBins(w.Ref)
+			reqs = append(reqs, probe.RequestFor(&component.Component{
+				Key: w.Key, Provides: bins, Check: component.Check{Command: plan.DefaultCheck(bins...)},
+			}, ""))
+		}
+	}
+	return reqs
 }
 
 // selectComponents resolves the target, the base image (unless a reference

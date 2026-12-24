@@ -5,17 +5,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
-	"syscall"
-	"time"
 
 	"github.com/rhuss/sandcast/internal/fsutil"
+	"github.com/rhuss/sandcast/internal/proc"
 	"github.com/rhuss/sandcast/internal/version"
 )
 
@@ -32,14 +32,12 @@ type Runner interface {
 	Run(ctx context.Context, dir string, env []string, name string, args ...string) (stdout, stderr []byte, err error)
 }
 
-// ExecRunner runs commands with os/exec.
+// ExecRunner runs commands on the host (internal/proc).
 type ExecRunner struct{}
 
 // Run implements Runner.
 func (ExecRunner) Run(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, []byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 15 * time.Second
+	cmd := proc.Command(ctx, proc.Grace, name, args...)
 	cmd.Dir = dir
 	if env != nil {
 		cmd.Env = env
@@ -47,7 +45,7 @@ func (ExecRunner) Run(ctx context.Context, dir string, env []string, name string
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err := proc.Run(cmd)
 	return stdout.Bytes(), stderr.Bytes(), err
 }
 
@@ -131,20 +129,26 @@ func compareVersions(a, b string) int {
 	return 0
 }
 
+// lockSeed is the lockfile Lock starts from when the project has none. Since
+// v2026.11.15 mise writes new lockfiles in format 5, which neither ParseLock
+// nor the mise pinned for images reads, but it keeps the format of a lockfile
+// that already exists.
+var lockSeed = []byte(fmt.Sprintf("lockfile_version = %d\n", LockFormatVersion))
+
 // Lock creates or updates the lockfile at lockPath for tools on platforms
 // (mise platform names) with the host mise.
 //
 // It checks the host mise version, then runs "mise lock --platform <list>"
 // in a temporary workspace seeded with the rendered mise.toml and the
-// existing lockfile, isolated from the host mise configuration, installs and
-// state (see isolatedEnv). When that run fails, it retries one tool at a
-// time so that one unresolvable tool (offline host, missing release) does not
-// block the others. The resulting lockfile is checked for every tool and
-// platform: components without a complete entry land in Failed with mise's
-// reason when one is found in its output. Successful tools take mise's new
-// entries, failed tools keep their entries from the existing lockfile (none
-// for a new tool), and the result is written to lockPath atomically when it
-// differs.
+// existing lockfile, or lockSeed when there is none, isolated from the host
+// mise configuration, installs and state (see isolatedEnv). When that run
+// fails, it retries one tool at a time so that one unresolvable tool (offline
+// host, missing release) does not block the others. The resulting lockfile is
+// checked for every tool and platform: components without a complete entry
+// land in Failed with mise's reason when one is found in its output.
+// Successful tools take mise's new entries, failed tools keep their entries
+// from the existing lockfile (none for a new tool), and the result is written
+// to lockPath atomically when it differs.
 //
 // An error is returned when the inputs are invalid, mise is missing or too
 // old, the existing lockfile is unreadable, or there is no existing lockfile
@@ -194,10 +198,12 @@ func Lock(ctx context.Context, r Runner, tools []Tool, platforms []string, lockP
 		return nil, fmt.Errorf("write lock workspace: %w", err)
 	}
 	wsLock := filepath.Join(ws.project, fsutil.LockFile)
-	if existing != nil {
-		if err := fsutil.AtomicWriteFile(wsLock, existing, 0o644); err != nil {
-			return nil, fmt.Errorf("write lock workspace: %w", err)
-		}
+	seed := existing
+	if existing == nil {
+		seed = lockSeed
+	}
+	if err := fsutil.AtomicWriteFile(wsLock, seed, 0o644); err != nil {
+		return nil, fmt.Errorf("write lock workspace: %w", err)
 	}
 
 	env := isolatedEnv(os.Environ(), ws)
@@ -242,6 +248,9 @@ func Lock(ctx context.Context, r Runner, tools []Tool, platforms []string, lockP
 	data, err := os.ReadFile(wsLock)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("read lock workspace: %w", err)
+	}
+	if existing == nil && bytes.Equal(data, lockSeed) {
+		data = nil // mise left the seed untouched
 	}
 	var lock *Lockfile
 	if data != nil {
@@ -408,12 +417,7 @@ func mergeLock(produced, previous []byte, revert map[string]bool) []byte {
 		}
 		done[b.tool] = true
 	}
-	missing := make([]string, 0, len(revert))
-	for tool := range revert {
-		missing = append(missing, tool)
-	}
-	sort.Strings(missing)
-	for _, tool := range missing {
+	for _, tool := range slices.Sorted(maps.Keys(revert)) {
 		if done[tool] || prev[tool] == "" {
 			continue
 		}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/rhuss/sandcast/internal/fsutil"
 	"github.com/rhuss/sandcast/internal/manifest"
+	"github.com/rhuss/sandcast/internal/probe"
 	"github.com/rhuss/sandcast/internal/shell"
 )
 
@@ -125,9 +126,7 @@ func SessionEnvUnsetsFor(p *Plan) []string {
 // except PATH (the script rewrites PATH itself, through the strip and
 // _sandcast_path; the image PATH the plan writes is not one of its exports),
 // except the names MiseEnv already sets, and except the cleared base image
-// variables, which the script unsets instead. The build asks it whether an
-// image needs the script at all (NeedsSessionEnv), so the two never
-// disagree on what counts.
+// variables, which the script unsets instead.
 func SessionEnvExports(p *Plan) []EnvVar {
 	var env []EnvVar
 	for _, e := range p.Image.Env {
@@ -142,9 +141,9 @@ func SessionEnvExports(p *Plan) []EnvVar {
 
 // SessionPathDirsFor returns the base image PATH directories the session
 // script of p puts back on PATH (sessionPathDirs): none off the OpenShell
-// target, and never a directory under the plan's overmount home. It is the
-// one entry point for the build and the script, so no caller can leave the
-// overmount prefix out.
+// target, and never a directory under the plan's overmount home. Callers that
+// have a plan use it or SessionLookupPathFor, which cannot leave the overmount
+// prefix out.
 func SessionPathDirsFor(p *Plan) []string {
 	if p.Target != manifest.TargetOpenShell {
 		return nil
@@ -156,11 +155,15 @@ func SessionPathDirsFor(p *Plan) []string {
 // when the sandbox process has none. A session normally gets the PATH of that
 // process, which carries the image ENV; the fallback is the barest PATH a
 // session can start with, so the session script and verify build on it.
-var OpenShellDefaultPath = []string{"/usr/local/bin", "/usr/bin", "/bin"}
+var OpenShellDefaultPath = probe.DefaultSessionPath
 
 // plainDirRe matches a directory the session script can name without
 // quoting: an absolute path of plain characters.
 var plainDirRe = regexp.MustCompile(`^/[A-Za-z0-9._+@/-]*$`)
+
+// PlainPath reports whether p is an absolute path of plain characters, which
+// a generated script can name without quoting.
+func PlainPath(p string) bool { return plainDirRe.MatchString(p) }
 
 // splitOvermountPath cleans the entries of a PATH, drops duplicates and
 // splits them into the ones a session may search (outside) and the ones it
@@ -191,22 +194,46 @@ func splitOvermountPath(entries []string, overmount string) (outside, hidden []s
 	return outside, hidden
 }
 
+// WorkspacePathEntries returns the entries of a PATH value that name a place
+// in the mounted workspace, by the rule of splitOvermountPath. An empty entry
+// is ".", the working directory.
+func WorkspacePathEntries(value, overmount string) []string {
+	_, hidden := splitOvermountPath(strings.Split(value, ":"), overmount)
+	return hidden
+}
+
 // sessionPathDirs returns the directories of the base image's PATH that a
 // session needs beyond the OpenShell default PATH and the mise shims, in the
 // base image's order and without duplicates: the outside entries of
 // splitOvermountPath, less a directory with characters beyond
 // [A-Za-z0-9._+@/-], so the generated script never quotes a probed value.
-// SessionPathDirsFor is its caller and supplies the plan's prefix.
+// SessionPathDirsFor supplies the prefix of a finished plan.
 func sessionPathDirs(basePath []string, overmount string) []string {
 	outside, _ := splitOvermountPath(basePath, overmount)
 	var kept []string
 	for _, d := range outside {
-		if !plainDirRe.MatchString(d) || d == MiseShimsDir || slices.Contains(OpenShellDefaultPath, d) {
+		if !PlainPath(d) || d == MiseShimsDir || slices.Contains(OpenShellDefaultPath, d) {
 			continue
 		}
 		kept = append(kept, d)
 	}
 	return kept
+}
+
+// sessionLookupPath is the PATH the session script makes of the fallback
+// session PATH (OpenShellDefaultPath) for a base image PATH: the mise shims,
+// the directories of sessionPathDirs, then the fallback.
+func sessionLookupPath(basePath []string, overmount string) []string {
+	return slices.Concat([]string{MiseShimsDir}, sessionPathDirs(basePath, overmount), OpenShellDefaultPath)
+}
+
+// SessionLookupPathFor returns the PATH of a session of p that starts with
+// the bare fallback, nil off the OpenShell target.
+func SessionLookupPathFor(p *Plan) []string {
+	if p.Target != manifest.TargetOpenShell {
+		return nil
+	}
+	return sessionLookupPath(p.ImageFacts.Path, OvermountPrefix(p))
 }
 
 // sessionEnvScript renders the script: the exports, _sandcast_path, which

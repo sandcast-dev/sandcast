@@ -15,6 +15,7 @@ import (
 	"github.com/rhuss/sandcast"
 	"github.com/rhuss/sandcast/internal/build"
 	"github.com/rhuss/sandcast/internal/engine"
+	"github.com/rhuss/sandcast/internal/engine/enginetest"
 	"github.com/rhuss/sandcast/internal/fsutil"
 	"github.com/rhuss/sandcast/internal/gateway"
 	"github.com/rhuss/sandcast/internal/profile"
@@ -301,7 +302,7 @@ func TestImportRefusesWhileABuildRuns(t *testing.T) {
 
 // deadlineEngine records whether runs carry a deadline.
 type deadlineEngine struct {
-	*engine.Fake
+	*enginetest.Fake
 	deadline time.Duration
 }
 
@@ -313,7 +314,7 @@ func (e *deadlineEngine) Run(ctx context.Context, spec engine.RunSpec) ([]byte, 
 }
 
 func TestExportFromImageIsBounded(t *testing.T) {
-	eng := &deadlineEngine{Fake: &engine.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) {
+	eng := &deadlineEngine{Fake: &enginetest.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) {
 		return []byte("=== other.yaml\nx: 1\n"), nil, nil
 	}}}
 	_, err := ExportFromImage(context.Background(), eng, "localhost/demo:latest", "", filepath.Join(t.TempDir(), "openshell", build.ProfilesDirName), false)

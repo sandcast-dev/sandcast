@@ -130,7 +130,7 @@ func TestDeltaForEveryBinary(t *testing.T) {
 	bins := func(b ...probe.BinHits) probe.CheckResult {
 		c := probe.CheckResult{Status: probe.StatusPresent, Version: "3.14.5", Bins: b}
 		if len(b) > 0 && len(b[0].Paths) > 0 {
-			c.Path, c.Paths = b[0].Paths[0], b[0].Paths
+			c.Path = b[0].Paths[0]
 		}
 		return c
 	}
@@ -186,8 +186,8 @@ func TestDeltaForEveryBinary(t *testing.T) {
 		{name: "a secondary first hit under the workspace is mixed",
 			check:  bins(hit("python3", "/usr/bin/python3", "/usr/bin/python3"), hit("pip3", "/usr/local/bin/pip3", "/sandbox/.local/bin/pip3", "/usr/bin/pip3", "/usr/bin/pip3")),
 			locked: "3.14.5", wantAction: ActionShadow, wantStatus: "present", wantIgnore: []string{"/usr/local/bin/pip3 -> /sandbox/.local/bin/pip3"},
-			wantKinds:  []string{NoticeWorkspacePath, NoticeWorkspacePath},
-			wantNotice: "workspace-path: python: first PATH hit of pip3 /usr/local/bin/pip3 -> /sandbox/.local/bin/pip3 resolves under the overmount home /sandbox and still comes first on PATH, so the mounted workspace provides it; /usr/bin/pip3 is the next copy"},
+			wantKinds:  []string{NoticeWorkspacePath},
+			wantNotice: "workspace-path: python: first PATH hit of pip3 /usr/local/bin/pip3 -> /sandbox/.local/bin/pip3 resolves under the overmount home /sandbox; the build removes the link and installs locked 3.14.5"},
 		{name: "a secondary symlink with another version keeps the lockfile notice",
 			check: func() probe.CheckResult {
 				c := bins(hit("python3", "/usr/bin/python3", "/usr/bin/python3"), hit("pip3", "/usr/local/bin/pip3", "/sandbox/.local/bin/pip3", "/usr/bin/pip3", "/usr/bin/pip3"))
@@ -196,27 +196,24 @@ func TestDeltaForEveryBinary(t *testing.T) {
 			}(),
 			locked: "3.14.5", wantAction: ActionShadow, wantStatus: "present", wantIgnore: []string{"/usr/local/bin/pip3 -> /sandbox/.local/bin/pip3"},
 			wantKinds: []string{NoticeWorkspacePath, NoticeLockfileShadow}},
-		{name: "a secondary symlink without a lock entry skips",
+		{name: "a secondary symlink without a lock entry installs",
 			check:      bins(hit("python3", "/usr/bin/python3", "/usr/bin/python3"), hit("pip3", "/usr/local/bin/pip3", "/sandbox/.local/bin/pip3", "/usr/bin/pip3", "/usr/bin/pip3")),
-			wantAction: ActionSkip, wantStatus: "present", wantIgnore: []string{"/usr/local/bin/pip3 -> /sandbox/.local/bin/pip3"},
-			wantKinds: []string{NoticeWorkspacePath}},
+			wantAction: ActionInstall, wantStatus: "missing", wantIgnore: []string{"/usr/local/bin/pip3 -> /sandbox/.local/bin/pip3"}},
 		// The primary binary's symlink makes the version unknown: a locked
-		// mise component is shadowed, without a lock entry it is skipped (a
-		// known limitation), and a package component counts as present.
+		// mise component is shadowed, any other component is provisioned
+		// again (#22).
 		{name: "a primary symlink with a lock entry shadows",
 			check:  bins(hit("python3", "/usr/local/bin/python3", "/sandbox/.uv/python/bin/python3.14", "/usr/bin/python3", "/usr/bin/python3")),
 			locked: "3.14.5", wantAction: ActionShadow, wantStatus: "present", wantIgnore: []string{"/usr/local/bin/python3 -> /sandbox/.uv/python/bin/python3.14"},
 			wantKinds:  []string{NoticeWorkspacePath, NoticeUnknownVersion},
-			wantNotice: "workspace-path: python: first PATH hit /usr/local/bin/python3 -> /sandbox/.uv/python/bin/python3.14 resolves under the overmount home /sandbox and still comes first on PATH, so the mounted workspace provides it; /usr/bin/python3 is the next copy"},
-		{name: "a primary symlink without a lock entry skips",
+			wantNotice: "workspace-path: python: first PATH hit /usr/local/bin/python3 -> /sandbox/.uv/python/bin/python3.14 resolves under the overmount home /sandbox; the build removes the link and installs locked 3.14.5"},
+		{name: "a primary symlink without a lock entry installs",
 			check:      bins(hit("python3", "/usr/local/bin/python3", "/sandbox/.uv/python/bin/python3.14", "/usr/bin/python3", "/usr/bin/python3")),
-			wantAction: ActionSkip, wantStatus: "present", wantIgnore: []string{"/usr/local/bin/python3 -> /sandbox/.uv/python/bin/python3.14"},
-			wantKinds: []string{NoticeWorkspacePath}},
-		{name: "a primary symlink of a package counts as present",
+			wantAction: ActionInstall, wantStatus: "missing", wantIgnore: []string{"/usr/local/bin/python3 -> /sandbox/.uv/python/bin/python3.14"}},
+		{name: "a primary symlink of a package installs",
 			check:      bins(hit("node", "/usr/local/bin/node", "/sandbox/.nvm/bin/node", "/usr/bin/node", "/usr/bin/node")),
 			comp:       pkgComp("node", "apt-get"),
-			wantAction: ActionSkip, wantStatus: "present", wantIgnore: []string{"/usr/local/bin/node -> /sandbox/.nvm/bin/node"},
-			wantKinds: []string{NoticeWorkspacePath}},
+			wantAction: ActionInstall, wantStatus: "missing", wantIgnore: []string{"/usr/local/bin/node -> /sandbox/.nvm/bin/node"}},
 		// A first hit in a directory under the home leaves the session PATH,
 		// so the next copy does decide.
 		{name: "a secondary first hit in the workspace keeps the version",
@@ -286,11 +283,8 @@ func TestDeltaForEveryBinary(t *testing.T) {
 			assert.Equal(t, wantVersion, e.InstalledVersion)
 		})
 	}
-	// The shadow for a secondary symlink says why.
-	e, _ := DeltaFor(miseComp("python"), "latest", bins(hit("python3", "/usr/bin/python3", "/usr/bin/python3"), hit("pip3", "/usr/local/bin/pip3", "/sandbox/.local/bin/pip3", "/usr/bin/pip3", "/usr/bin/pip3")), DeltaOptions{LockedVersion: "3.14.5", OvermountHome: ws})
-	assert.Equal(t, "workspace-path: python: installing locked 3.14.5 so that the mise shims come before the symlink into the overmount home", e.Notices[len(e.Notices)-1])
 	// The container target keeps a symlink into the home.
-	e, _ = DeltaFor(miseComp("python"), "latest", bins(hit("python", "/usr/local/bin/python", "/sandbox/.uv/python/bin/python3.14")), DeltaOptions{LockedVersion: "3.14.5"})
+	e, _ := DeltaFor(miseComp("python"), "latest", bins(hit("python", "/usr/local/bin/python", "/sandbox/.uv/python/bin/python3.14")), DeltaOptions{LockedVersion: "3.14.5"})
 	assert.Equal(t, ActionSkip, e.Action)
 	assert.Empty(t, e.IgnoredPaths)
 }
@@ -301,7 +295,7 @@ func TestDeltaForEveryBinary(t *testing.T) {
 func TestDeltaForLockAndWorkspace(t *testing.T) {
 	ws := "/sandbox"
 	check := func(status probe.Status, version string, paths ...string) probe.CheckResult {
-		c := probe.CheckResult{Status: status, Version: version, Paths: paths}
+		c := probe.CheckResult{Status: status, Version: version, Bins: []probe.BinHits{{Name: "tool", Paths: paths}}}
 		if len(paths) > 0 {
 			c.Path = paths[0]
 		}
@@ -325,8 +319,8 @@ func TestDeltaForLockAndWorkspace(t *testing.T) {
 			wantAction: ActionInstall, wantStatus: "missing", wantIgnore: []string{"/sandbox/.uv/python/bin/python3"}},
 		{name: "incompatible only under workspace installs", comp: miseComp("python"), check: check(probe.StatusIncompatible, "3.10.0", "/sandbox/.venv/bin/python3"), locked: "3.14.5", workspace: ws,
 			wantAction: ActionInstall, wantStatus: "missing", wantIgnore: []string{"/sandbox/.venv/bin/python3"}},
-		{name: "only the resolved path recorded, under the workspace", comp: miseComp("python"), check: probe.CheckResult{Status: probe.StatusPresent, Version: "3.14.3", Path: "/sandbox/.uv/python/bin/python3"}, locked: "3.14.5", workspace: ws,
-			wantAction: ActionInstall, wantStatus: "missing", wantIgnore: []string{"/sandbox/.uv/python/bin/python3"}},
+		{name: "a shell builtin has a path and no hits", comp: miseComp("echo"), check: probe.CheckResult{Status: probe.StatusPresent, Version: "3.14.5", Path: "echo", Bins: []probe.BinHits{{Name: "echo"}}}, locked: "3.14.5", workspace: ws,
+			wantAction: ActionSkip, wantStatus: "present"},
 		{name: "first hit under workspace shadows with unknown version", comp: miseComp("python"), check: check(probe.StatusPresent, "3.14.5", "/sandbox/.venv/bin/python3", "/usr/bin/python3"), locked: "3.14.5", workspace: ws,
 			wantAction: ActionShadow, wantStatus: "present", wantIgnore: []string{"/sandbox/.venv/bin/python3"}, wantKinds: []string{NoticeWorkspacePath, NoticeUnknownVersion}},
 		{name: "outside and equal skips", comp: miseComp("gh"), check: check(probe.StatusPresent, "2.102.0", "/usr/bin/gh"), locked: "2.102.0", workspace: ws, wantAction: ActionSkip, wantStatus: "present"},

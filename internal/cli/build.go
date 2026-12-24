@@ -15,6 +15,7 @@ import (
 	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/pipeline"
 	"github.com/rhuss/sandcast/internal/plan"
+	"github.com/rhuss/sandcast/internal/safetext"
 	"github.com/rhuss/sandcast/internal/shell"
 	"github.com/rhuss/sandcast/internal/verify"
 )
@@ -39,8 +40,8 @@ type buildReport struct {
 	AllowedDomains string             `json:"allowed_domains,omitempty"`
 	Verify         *verify.Report     `json:"verify,omitempty"`
 	Resolutions    []build.Resolution `json:"resolutions"`
-	// Notices repeats the plan notices, followed by runtime notices
-	// (FR-002, R-15).
+	// Notices repeats the plan notices, followed by the runtime notices and
+	// the notices of the build itself (FR-002, R-15).
 	Notices []string `json:"notices"`
 	Error   string   `json:"error,omitempty"`
 }
@@ -103,7 +104,7 @@ is never retried. --verify runs every component check afterwards.`,
 			built, err := pipeline.Build(cmd.Context(), env, planned, opts)
 			report := buildReportOf(env, planned, built, runtimeNotices)
 			if err != nil {
-				report.Error = err.Error()
+				report.Error = safetext.EscapeLines(err.Error())
 				// Only a finished build has an image to start a sandbox from.
 				report.SandboxCreate = ""
 			}
@@ -131,7 +132,7 @@ is never retried. --verify runs every component check afterwards.`,
 	}
 	f := cmd.Flags()
 	f.StringVar(&target, "target", "", "openshell or container (default: openshell when the manifest declares it, else container)")
-	f.StringVar(&platform, "platform", "", "linux/amd64 or linux/arm64 (overrides the manifest, default: host)")
+	f.StringVar(&platform, "platform", "", "linux/amd64 or linux/arm64 (overrides the manifest, default: the engine host)")
 	f.BoolVar(&doVerify, "verify", false, "run every component check in the built image afterwards")
 	f.BoolVar(&push, "push", false, "push the final image (default: the target's push field; --push=false skips it)")
 	f.BoolVar(&noCacheLayers, "no-cache-layers", false, "build without the engine layer cache")
@@ -149,7 +150,7 @@ func (a *App) printLogTail(path string, n int) {
 	if err != nil || len(data) == 0 {
 		return
 	}
-	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(safetext.EscapeLines(string(data)), "\n"), "\n")
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}
@@ -160,7 +161,8 @@ func (a *App) printLogTail(path string, n int) {
 }
 
 // buildReportOf assembles the report: plan notices first, then the runtime
-// notices (engine host and gateway), then the docker-hub notice of a push.
+// notices (engine host and gateway), then the notices of the build itself,
+// then the docker-hub notice of a push.
 func buildReportOf(env pipeline.Env, planned *pipeline.Planned, built *pipeline.Built, runtime []string) buildReport {
 	r := buildReport{Flagged: []string{}, Resolutions: []build.Resolution{}, Notices: []string{}}
 	if planned != nil && planned.Plan != nil {
@@ -173,6 +175,7 @@ func buildReportOf(env pipeline.Env, planned *pipeline.Planned, built *pipeline.
 	b := built.Build
 	r.Image = b.Image
 	r.Pushed, r.Digest = b.Pushed, b.Digest
+	r.Notices = append(r.Notices, b.Notices...)
 	if ref, err := imageref.Normalize(b.Image); err == nil {
 		r.ImageRef = ref.String()
 		if planned != nil && planned.Plan != nil && planned.Plan.Target == manifest.TargetOpenShell {
@@ -185,7 +188,9 @@ func buildReportOf(env pipeline.Env, planned *pipeline.Planned, built *pipeline.
 	}
 	r.StageImage = b.StageImage
 	r.Containerfile = env.Layout.RelToRoot(b.Containerfile)
-	r.BuildLog = env.Layout.RelToRoot(b.BuildLog)
+	if b.BuildLog != "" {
+		r.BuildLog = env.Layout.RelToRoot(b.BuildLog)
+	}
 	if b.Profiles != nil {
 		r.Profiles = env.Layout.RelToRoot(strings.TrimSuffix(b.Containerfile, build.ContainerfileName) + build.ProfilesDirName)
 	}
@@ -225,7 +230,7 @@ func printBuildReport(a *App, r buildReport) {
 			"pushed", pushed,
 			"digest", orDash(r.Digest),
 			"containerfile", r.Containerfile,
-			"build log", r.BuildLog,
+			"build log", orDash(r.BuildLog),
 			"profiles", orDash(r.Profiles),
 		)
 		if r.SandboxCreate != "" {
@@ -235,7 +240,7 @@ func printBuildReport(a *App, r buildReport) {
 			_, _ = fmt.Fprintf(a.Stdout, "allowed domains: %s\n", r.AllowedDomains)
 		}
 		for _, id := range r.Flagged {
-			_, _ = fmt.Fprintf(a.Stdout, "flagged: profile %s: %s\n", id, r.flagReasons[id])
+			_, _ = fmt.Fprintf(a.Stdout, "flagged: profile %s: %s\n", id, safetext.Escape(r.flagReasons[id]))
 		}
 	}
 	for _, n := range r.Notices {

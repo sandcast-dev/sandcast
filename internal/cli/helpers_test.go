@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/rhuss/sandcast/internal/engine"
+	"github.com/rhuss/sandcast/internal/engine/enginetest"
 	"github.com/rhuss/sandcast/internal/gateway"
 	"github.com/rhuss/sandcast/internal/profile"
 )
@@ -30,7 +31,7 @@ var (
 // scriptedEngine answers probe, resolve and check scripts like a real image
 // would. present lists component keys the base image already has.
 type scriptedEngine struct {
-	*engine.Fake
+	*enginetest.Fake
 	present map[string]string // key -> version line
 	failing map[string]bool   // keys whose check fails in the built image
 	built   bool
@@ -44,7 +45,7 @@ func newScriptedEngine() *scriptedEngine {
 		present: map[string]string{"curl": "curl 8.5.0", "ca-certificates": "", "iproute2": "ip utility, iproute2-6.1.0", "nftables": "nftables v1.0.9", "git": "git version 2.43.0"},
 		failing: map[string]bool{},
 	}
-	s.Fake = &engine.Fake{Digests: map[string]string{communityBase: testDigest}}
+	s.Fake = &enginetest.Fake{Digests: map[string]string{communityBase: testDigest}}
 	s.RunFunc = s.run
 	s.BuildFunc = func(spec engine.BuildSpec) error {
 		s.built = true
@@ -61,6 +62,7 @@ func (s *scriptedEngine) run(spec engine.RunSpec) ([]byte, []byte, error) {
 		out.WriteString(`{"type":"pkgmgr","name":"apt-get"}` + "\n")
 		out.WriteString(`{"type":"user","name":"sandbox","uid":1000,"gid":1000,"group":"sandbox","home":"/sandbox","shell":"/bin/bash"}` + "\n")
 		out.WriteString(`{"type":"shells","list":["/bin/bash","/bin/sh"]}` + "\n")
+		out.WriteString(`{"type":"links","resolves":true}` + "\n")
 	}
 	inBuilt := strings.Contains(spec.Image, "localhost/")
 	for _, m := range checkLineRe.FindAllStringSubmatch(spec.Script, -1) {

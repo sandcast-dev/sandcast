@@ -76,7 +76,7 @@ func TestCoreFlow(t *testing.T) {
 	requireMise(t)
 	dir := project(t, coreManifest)
 	removeImages(t, engine, "localhost/sandcast-it-core:latest", "localhost/sandcast-it-core-plain:latest")
-	platform := hostPlatform()
+	platform := hostPlatform(t)
 
 	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", platform).code)
 	r := sandcast(t, dir, nil, "plan")
@@ -257,7 +257,7 @@ func TestSessionEnvironment(t *testing.T) {
 	broken := "localhost/sandcast-it-session-broken:latest"
 	dir := project(t, sessionManifest("sc-session", "localhost/sandcast-it-session"))
 	removeImages(t, engine, img, broken)
-	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform()).code)
+	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform(t)).code)
 	r := sandcast(t, dir, nil, "build", "--verify")
 	require.Zero(t, r.code, "build --verify runs the session checks and passes")
 	assert.Contains(t, r.stdout, "session checks")
@@ -309,15 +309,14 @@ func TestSessionEnvironment(t *testing.T) {
 	pathOut, err := exec.Command(engine, "image", "inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", img).Output()
 	require.NoError(t, err)
 	var extra []string
-	cleared := map[string]bool{}
+	replaced := map[string]string{}
 	for _, line := range strings.Split(string(pathOut), "\n") {
 		// #18: the community base image's VIRTUAL_ENV and
 		// UV_PYTHON_INSTALL_DIR point under the overmount home; the image
-		// ENV clears them.
+		// ENV clears the first and replaces the second (spec 004 FR-020).
 		for _, name := range []string{"VIRTUAL_ENV", "UV_PYTHON_INSTALL_DIR"} {
 			if v, ok := strings.CutPrefix(line, name+"="); ok {
-				assert.Empty(t, v, "image ENV %s", name)
-				cleared[name] = true
+				replaced[name] = v
 			}
 		}
 		if v, ok := strings.CutPrefix(line, "PATH="); ok {
@@ -329,11 +328,11 @@ func TestSessionEnvironment(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, map[string]bool{"VIRTUAL_ENV": true, "UV_PYTHON_INSTALL_DIR": true}, cleared, "the image ENV sets both cleared variables empty")
+	assert.Equal(t, map[string]string{"VIRTUAL_ENV": "", "UV_PYTHON_INSTALL_DIR": "/opt/sandcast/uv/python"}, replaced, "the image ENV")
 	assert.Contains(t, r.stdout, "base image variable VIRTUAL_ENV=/sandbox/.venv points under the overmount home /sandbox and is cleared")
 	out, _, err = run("", false, "/bin/bash", "-lc", `echo "VENV=[${VIRTUAL_ENV-unset}] UVPY=[${UV_PYTHON_INSTALL_DIR-unset}]"`)
 	require.NoError(t, err)
-	assert.Equal(t, "VENV=[unset] UVPY=[unset]\n", out, "a session has neither variable")
+	assert.Equal(t, "VENV=[unset] UVPY=[/opt/sandcast/uv/python]\n", out, "a session")
 	out, _, err = run("", false, "/bin/bash", "-lc", "echo $PATH")
 	require.NoError(t, err)
 	assert.Equal(t, strings.Join(append(append([]string{"/opt/mise/shims"}, extra...), "/usr/local/bin", "/usr/bin", "/bin"), ":")+"\n", out,
@@ -490,10 +489,50 @@ func readVerifyResults(t *testing.T, path string) map[string]verifyEntry {
 	return out
 }
 
+// baseVersions returns the versions sandcast probe reads in the base image,
+// by component.
+func baseVersions(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	r := sandcast(t, dir, nil, "probe", "--json")
+	require.Zero(t, r.code, "probe")
+	var rep struct {
+		Delta []struct {
+			ComponentKey     string `json:"component_key"`
+			InstalledVersion string `json:"installed_version"`
+		} `json:"delta"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(r.stdout), &rep))
+	out := map[string]string{}
+	for _, d := range rep.Delta {
+		out[d.ComponentKey] = d.InstalledVersion
+	}
+	return out
+}
+
+// plannedActions returns the action per component in the openshell plan.
+func plannedActions(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, ".sandcast", "build", "openshell", "plan.yaml"))
+	require.NoError(t, err)
+	var p struct {
+		Components []struct {
+			Key    string `yaml:"key"`
+			Action string `yaml:"action"`
+		} `yaml:"components"`
+	}
+	require.NoError(t, yaml.Unmarshal(data, &p))
+	out := map[string]string{}
+	for _, c := range p.Components {
+		out[c.Key] = c.Action
+	}
+	return out
+}
+
 // TestLockfileDecidesVersions reproduces issues #1 and #2 on the community
 // base image, which ships gh, node, python and codex, with python first on
 // PATH under /sandbox: the versions verify reports equal mise.lock, every
-// differing component carries a notice, python is not taken from the
+// component whose version differs carries a notice, one that already has the
+// locked version is skipped, python is not taken from the
 // workspace path, and no adapted profile names a binary under /sandbox
 // (SC-001, SC-002).
 func TestLockfileDecidesVersions(t *testing.T) {
@@ -513,7 +552,7 @@ targets:
     image: localhost/sandcast-it-lock
 `)
 	removeImages(t, engine, img)
-	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform()).code)
+	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform(t)).code)
 	r := sandcast(t, dir, nil, "build", "--verify", "--json")
 	require.Zero(t, r.code, "build --verify")
 	var rep struct {
@@ -530,6 +569,9 @@ targets:
 	require.NoError(t, json.Unmarshal([]byte(r.stdout), &rep))
 
 	locked := lockedVersions(t, filepath.Join(dir, ".sandcast", "mise.lock"))
+	// The base image moves on, so a tool may already have the locked version.
+	installed := baseVersions(t, dir)
+	actions := plannedActions(t, dir)
 	noticeFor := func(key string, kinds ...string) bool {
 		for _, n := range rep.Notices {
 			for _, k := range kinds {
@@ -555,7 +597,14 @@ targets:
 		if key == "python" {
 			continue
 		}
-		assert.True(t, noticeFor(key, "lockfile-shadow", "unknown-version"), "%s: the base image version differs and a notice says so", key)
+		noticed := noticeFor(key, "lockfile-shadow", "unknown-version")
+		if strings.TrimPrefix(installed[key], "v") == strings.TrimPrefix(want, "v") {
+			assert.Equal(t, "skip", actions[key], "%s: the base image has the locked version %s", key, want)
+			assert.False(t, noticed, "%s: nothing to report for an equal version", key)
+			continue
+		}
+		assert.Equal(t, "shadow", actions[key], "%s: base image %q, locked %s", key, installed[key], want)
+		assert.True(t, noticed, "%s: the base image version %q differs from %s and a notice says so", key, installed[key], want)
 	}
 	// T060: the base image's python binary exists only under /sandbox, as
 	// /sandbox/.venv/bin/python and as the symlink /usr/local/bin/python
@@ -658,7 +707,7 @@ targets:
     image: localhost/sandcast-it-mise-project
 `)
 	removeImages(t, engine, img)
-	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform()).code)
+	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform(t)).code)
 	r := sandcast(t, dir, nil, "build", "--verify")
 	require.Zero(t, r.code, "build --verify")
 	assert.Contains(t, r.stdout, "session.mise.project-config")

@@ -1,6 +1,7 @@
 package component
 
 import (
+	"slices"
 	"testing"
 	"testing/fstest"
 
@@ -58,6 +59,7 @@ func TestCheckHashCoversCheck(t *testing.T) {
 		{"expected exit", func(c *Component) { c.Check.Expect.Exit = 1 }},
 		{"expected stdout", func(c *Component) { c.Check.Expect.StdoutContains = "go version" }},
 		{"binaries", func(c *Component) { c.Installer.Mise.Bins = []string{"go"} }},
+		{"names only in provides", func(c *Component) { c.Provides = append(slices.Clone(c.Provides), "go-extra") }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

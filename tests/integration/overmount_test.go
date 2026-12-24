@@ -47,9 +47,7 @@ targets:
 // zsh one, its rc prepends $HOME/bin to the PATH, the common pattern that a
 // planted workspace bin/bash wrapper would exploit (see
 // workspaceWithPlantedRC), and it bakes a readline dotfile, whose INPUTRC
-// is the image env that makes the image carry the session environment
-// script (an image with no mise tools, no env and no base image PATH
-// directory outside the overmount home has none).
+// the session environment script restores.
 func bashOvermountManifest(image, inputrc string) string {
 	return `schema_version: 1
 name: sc-overmount-bash
@@ -279,11 +277,12 @@ func assertOpenShellSpawns(t *testing.T, engine, image, ws, alias, zdotdir strin
 	}
 	// #18: the base image's VIRTUAL_ENV and UV_PYTHON_INSTALL_DIR point
 	// under the overmount home. The image ENV that the default agent
-	// inherits sets them empty, so uv, which uses a VIRTUAL_ENV without
+	// inherits sets the first empty and the second to a directory of the
+	// image (spec 004 FR-020), so uv, which uses a VIRTUAL_ENV without
 	// activation, does not run the planted interpreter; the positive control
-	// sets the variable and reaches it. Every shell unsets both. The
+	// sets the variable and reaches it. Every shell unsets VIRTUAL_ENV. The
 	// community base image ships uv, so the uv cases must run.
-	has("image-venv", "VENV=[] UVPY=[]")
+	has("image-venv", "VENV=[] UVPY=[/opt/sandcast/uv/python]")
 	require.Contains(t, results, "control-uv", "the community base image has uv on its PATH")
 	assert.Contains(t, results["control-uv"], "pwned-planted-python", "positive control: uv runs the planted interpreter when VIRTUAL_ENV names it")
 	cases = append(cases, "agent-uv", "agent-lc-uv")
@@ -304,10 +303,10 @@ func assertOpenShellSpawns(t *testing.T, engine, image, ws, alias, zdotdir strin
 	// The exec forms read no rc and have the session PATH exactly; the pty
 	// forms end in the curated shell, whose rc prepends $HOME/bin.
 	for _, c := range []string{"agent-lc", "dirty-lc"} {
-		has(c, " PATH=[/opt/mise/shims:/usr/local/bin:/usr/bin:/bin] git=[/usr/bin/git] mytool=[] MISE=[/opt/mise] MARK=[1] VENV=[unset] UVPY=[unset]")
+		has(c, " PATH=[/opt/mise/shims:/usr/local/bin:/usr/bin:/bin] git=[/usr/bin/git] mytool=[] MISE=[/opt/mise] MARK=[1] VENV=[unset] UVPY=[/opt/sandcast/uv/python]")
 	}
 	for _, c := range []string{"agent-pty", "dirty-pty", "nested-path"} {
-		has(c, "VENV=[unset] UVPY=[unset]")
+		has(c, "VENV=[unset] UVPY=[/opt/sandcast/uv/python]")
 		assert.NotContains(t, strings.Join(lines[c], "\n"), "VENV=[/sandbox", "case %s", c)
 	}
 	for _, c := range []string{"agent-pty", "dirty-pty"} {

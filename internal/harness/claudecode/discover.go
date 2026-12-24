@@ -122,7 +122,7 @@ func (Adapter) Discover(ctx context.Context, env harness.Env) (*harness.Discover
 		MCPServers: []harness.MCPServer{},
 		Plugins:    []harness.Extension{},
 		Skills:     []harness.Extension{},
-		Redacted:   []harness.Redaction{},
+		Redacted:   []redact.Redaction{},
 		Notes:      []string{},
 	}
 
@@ -130,17 +130,17 @@ func (Adapter) Discover(ctx context.Context, env harness.Env) (*harness.Discover
 	if err != nil {
 		return nil, err
 	}
-	redactor := harness.NewRedactor()
+	redactor := redact.NewRedactor()
 	for _, r := range resolveServers(raws, &d.Notes) {
 		s, ok := convertServer(r, &d.Notes)
 		if !ok {
 			continue
 		}
-		for _, red := range redactor.Server(&s) {
+		for _, red := range harness.RedactServer(redactor, &s.MCPServer) {
 			if red.EnvVar == "" {
 				// Claude Code expands ${VAR} in args and urls from its
 				// environment, so the placeholder itself names the variable.
-				red.EnvVar = harness.PlaceholderVar(red.Placeholder)
+				red.EnvVar = redact.PlaceholderVar(red.Placeholder)
 			}
 			d.Redacted = append(d.Redacted, red)
 		}
@@ -263,7 +263,7 @@ func convertServer(r rawServer, notes *[]string) (harness.MCPServer, bool) {
 // placeholder. Other headers are not baked and get a note.
 func headerEnv(server string, headers map[string]string, notes *[]string) map[string]string {
 	env := map[string]string{}
-	for _, h := range manifest.SortedKeys(headers) {
+	for _, h := range slices.Sorted(maps.Keys(headers)) {
 		if !strings.EqualFold(h, "Authorization") {
 			*notes = append(*notes, fmt.Sprintf(
 				"MCP server %s: header %s is not baked; the image sends only a bearer Authorization header", server, h))
@@ -398,7 +398,7 @@ func marketplaceSource(ctx context.Context, plugin, name string, markets map[str
 		// User information in a clone URL is a credential (a password or a
 		// token as the user name); only the plain SSH user "git" is kept.
 		source := m.Source.URL
-		if clean, userinfo, had := harness.SplitUserinfo(source); had && userinfo != "git" {
+		if clean, userinfo, had := redact.SplitUserinfo(source); had && userinfo != "git" {
 			source = clean
 			*notes = append(*notes, fmt.Sprintf(
 				"plugin %s: credentials removed from the URL of marketplace %q; the image clones it without them", plugin, name))
@@ -504,7 +504,7 @@ func gitMarketplace(ctx context.Context, git harness.Git, dir, name, plugin stri
 	if err != nil || url == "" {
 		return "", nil, errNoGitRemote
 	}
-	if clean, userinfo, had := harness.SplitUserinfo(url); had && userinfo != "git" {
+	if clean, userinfo, had := redact.SplitUserinfo(url); had && userinfo != "git" {
 		url = clean
 		*notes = append(*notes, fmt.Sprintf(
 			"plugin %s: credentials removed from the git remote URL of local marketplace %q", plugin, name))

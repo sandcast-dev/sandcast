@@ -3,6 +3,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/rhuss/sandcast/internal/probe"
 	"github.com/rhuss/sandcast/internal/profile"
 	"github.com/rhuss/sandcast/internal/registry"
+	"github.com/rhuss/sandcast/internal/safetext"
 	"github.com/rhuss/sandcast/internal/shell"
 	"github.com/rhuss/sandcast/internal/version"
 )
@@ -202,8 +204,13 @@ type Inputs struct {
 
 // LockError reports lockfile gaps for the selected platform; plan exits 2.
 type LockError struct {
-	Platform string
-	Errors   []mise.ToolError
+	// MisePlatform is the mise platform name.
+	MisePlatform string
+	Errors       []mise.ToolError
+	// Platform is the build platform and PlatformOrigin where it came from
+	// ("engine host", "sandcast binary") when nobody chose it. The pipeline
+	// sets them.
+	Platform, PlatformOrigin string
 }
 
 func (e *LockError) Error() string {
@@ -211,7 +218,12 @@ func (e *LockError) Error() string {
 	for _, te := range e.Errors {
 		parts = append(parts, te.Error())
 	}
-	return fmt.Sprintf("the lockfile does not cover %s:\n  %s", e.Platform, strings.Join(parts, "\n  "))
+	text := fmt.Sprintf("the lockfile does not cover %s:\n  %s", e.MisePlatform, strings.Join(parts, "\n  "))
+	if e.PlatformOrigin != "" {
+		text += fmt.Sprintf("\nthe platform %s was taken from the %s, because neither --platform nor the manifest names one; run \"sandcast lock --platform %s\" to add it to the lockfile",
+			e.Platform, e.PlatformOrigin, e.Platform)
+	}
+	return text
 }
 
 // ReferenceError reports a component that references an unknown profile id.
@@ -292,35 +304,87 @@ func Build(in Inputs) (*Plan, error) {
 	var (
 		packages   []string
 		packageIdx []int
-		miseTools  []mise.Tool
-		miseIdx    []int
-		defs       []*component.Component
-		installed  []*component.Component
+		// repair collects the packages of covered components.
+		repair    PackageRepair
+		miseTools []mise.Tool
+		miseIdx   []int
+		defs      []*component.Component
+		installed []*component.Component
 		// fragmentDirs are the /opt/<key> trees of fragment installs.
 		fragmentDirs []string
 		// reprovisioned collects the notices for base tools found only under
 		// the overmount home (FR-009).
 		reprovisioned []RelocationNotice
+		// removedLinks are the links into the overmount home of the covered
+		// components (DeltaEntry.Covered).
+		removedLinks []string
 	)
+	if overmount != "" && !facts.ResolvesLinks {
+		deltaNotices = append(deltaNotices, Notice(NoticeWorkspacePath, NoticeSubjectImage, fmt.Sprintf(
+			"the base image has no readlink, so links from its PATH into the overmount home %s were not checked", overmount)))
+	}
+	imagePath := plannedImagePath(in, facts.Path)
+	// unresolved records a component that nothing can provide. The links of an
+	// optional one are removed all the same, because the image is built
+	// without it and the workspace would supply the binary, and the build
+	// checks its names afterwards. When a link cannot be removed, the
+	// component is not optional any more.
+	unresolved := func(w Wanted, reason string, o workspaceOutcome) {
+		u := Unresolved{Key: w.Key, Reason: reason, Optional: w.Ref.Optional}
+		switch {
+		case !u.Optional || overmount == "":
+		case o.problem != "":
+			u.Optional = false
+			u.Reason = o.problem + "; the build stops although the component is optional, because the workspace would provide it"
+		default:
+			u.PathBins = DeclaredBins(w.Ref)
+			if w.Def != nil {
+				u.PathBins = slices.Concat(w.Def.Bins(), w.Def.ExtraBins())
+			}
+			removedLinks = append(removedLinks, o.links...)
+		}
+		p.Unresolved = append(p.Unresolved, u)
+	}
+	// reportCovered says what happens to a covered component.
+	reportCovered := func(w Wanted, kind, to string, o workspaceOutcome) {
+		reprovisioned = append(reprovisioned, RelocationNotice{
+			Kind: kind, Subject: w.Key, From: strings.Join(o.ignored, ", "), To: to, Linked: o.linked,
+			Removed: kind == NoticeHidden && w.Ref.Optional && o.problem == "" && len(o.links) > 0,
+		})
+	}
 	for _, w := range in.Wanted {
+		check, checked := in.Probe.Checks[w.Key]
+		check = homeByName(check, overmount, facts.ResolvedHome)
 		stored, anyStored := in.StoredFragments[w.Key]
 		hasStored := anyStored && !stored.Superseded
 		if w.Def == nil {
+			// The probe result only tells whether links into the workspace
+			// have to go: a fragment installs the tool in any case, and
+			// without one nothing does.
+			o := viewWorkspace(check, nil, imagePath, facts.Path, overmount).outcome(true, overmount)
+			reason := "no component definition in any tier and no stored fragment"
 			if hasStored {
-				p.Components = append(p.Components, fragmentComponent(w, stored))
-				fragmentDirs = append(fragmentDirs, OptDir(w.Key))
+				reason = o.problem
+			}
+			if reason != "" {
+				unresolved(w, reason, o)
+				if o.covered {
+					reportCovered(w, NoticeHidden, "", o)
+				}
 				continue
 			}
-			p.Unresolved = append(p.Unresolved, Unresolved{
-				Key:      w.Key,
-				Reason:   "no component definition in any tier and no stored fragment",
-				Optional: w.Ref.Optional,
-			})
+			c := fragmentComponent(w, stored)
+			if o.covered {
+				c.PathBins = slices.Clone(c.Bins)
+				removedLinks = append(removedLinks, o.links...)
+				reportCovered(w, NoticeReprovisioned, OptDir(w.Key), o)
+			}
+			p.Components = append(p.Components, c)
+			fragmentDirs = append(fragmentDirs, OptDir(w.Key))
 			continue
 		}
 		defs = append(defs, w.Def)
-		check, ok := in.Probe.Checks[w.Key]
-		if !ok {
+		if !checked {
 			return nil, fmt.Errorf("%w %s", ErrMissingCheck, w.Key)
 		}
 		// The workspace rule of DeltaFor is keyed on the overmount home of
@@ -330,35 +394,49 @@ func Build(in Inputs) (*Plan, error) {
 		// location, which the plan reports. The probe cache keeps the raw
 		// result; this is a pure function of the cached result plus the
 		// known overmount prefix, applied at plan time.
-		opts := DeltaOptions{PackageManager: facts.PackageManager, Platform: in.Platform.Value, OvermountHome: overmount}
+		opts := DeltaOptions{PackageManager: facts.PackageManager, Platform: in.Platform.Value, OvermountHome: overmount, ImagePath: imagePath, BasePath: facts.Path}
 		if t, ok := miseTool(w); ok {
 			opts.LockedVersion, _ = in.Lock.Locked(t, misePlatform)
 		}
 		entry, reason := DeltaFor(w.Def, w.Selector(), check, opts)
 		deltaNotices = append(deltaNotices, entry.Notices...)
 		p.ProbeDelta = append(p.ProbeDelta, entry)
+		outcome := workspaceOutcome{covered: entry.Covered, links: entry.Links, linked: entry.Linked, ignored: entry.IgnoredPaths}
+		if entry.LinkProblem {
+			outcome.problem = reason
+		}
 		// reportHidden records what happens to a tool found only under the
 		// overmount home once its outcome is known: re-provisioned to the
 		// persistent location of its installer or the /opt tree of a stored
 		// fragment, or hidden and unresolved when nothing can provision it.
 		reportHidden := func(kind, to string) {
 			if entry.Hidden() {
-				reprovisioned = append(reprovisioned, RelocationNotice{
-					Kind: kind, Subject: w.Key, From: strings.Join(entry.IgnoredPaths, ", "), To: to,
-				})
+				reportCovered(w, kind, to, outcome)
+			}
+		}
+		// cover records what the build has to do for a component whose
+		// binaries the workspace would hide or replace.
+		cover := func(c *Component) {
+			if overmount != "" {
+				c.Provides = w.Def.ExtraBins()
+			}
+			if entry.Covered {
+				c.PathBins = slices.Concat(c.Bins, c.Provides)
+				removedLinks = append(removedLinks, entry.Links...)
 			}
 		}
 		if entry.Action == ActionUnresolvable {
-			if hasStored {
+			if hasStored && !entry.LinkProblem {
 				c := fragmentComponent(w, stored)
 				describe(&c, w.Def, w.Selector())
+				cover(&c)
 				p.Components = append(p.Components, c)
 				installed = append(installed, w.Def)
 				fragmentDirs = append(fragmentDirs, OptDir(w.Key))
 				reportHidden(NoticeReprovisioned, OptDir(w.Key))
 				continue
 			}
-			p.Unresolved = append(p.Unresolved, Unresolved{Key: w.Key, Reason: reason, Optional: w.Ref.Optional})
+			unresolved(w, reason, outcome)
 			reportHidden(NoticeHidden, "")
 			continue
 		}
@@ -381,11 +459,17 @@ func Build(in Inputs) (*Plan, error) {
 			Implicit:      w.Implicit,
 		}
 		describe(&c, w.Def, w.Selector())
+		cover(&c)
 		installed = append(installed, w.Def)
 		if entry.Action != ActionSkip {
 			switch w.Def.Kind() {
 			case component.KindPackage:
-				packages = append(packages, w.Def.Installer.Package.Packages[facts.PackageManager]...)
+				names := w.Def.Installer.Package.Packages[facts.PackageManager]
+				packages = append(packages, names...)
+				if entry.Covered {
+					repair.Packages = append(repair.Packages, names...)
+					repair.Bins = append(repair.Bins, c.PathBins[0])
+				}
 				packageIdx = append(packageIdx, len(p.Components))
 				c.FragmentName = SectionPackages
 			case component.KindMise:
@@ -410,7 +494,9 @@ func Build(in Inputs) (*Plan, error) {
 	}
 
 	if len(packages) > 0 {
-		text, err := PackageFragment(facts.PackageManager, packages)
+		// The directories in which the check after the installation looks.
+		repair.Path = union(lookupOrders(imagePath, facts.Path, overmount)...)
+		text, err := PackageFragment(facts.PackageManager, packages, repair)
 		if err != nil {
 			return nil, err
 		}
@@ -439,6 +525,8 @@ func Build(in Inputs) (*Plan, error) {
 
 	p.Image = imageSetupOf(installed)
 	mergeHarnessNeeds(&p.Image, in.Harnesses)
+	slices.Sort(removedLinks)
+	p.Image.RemovedLinks = slices.Compact(removedLinks)
 
 	// Resolve the non-shell dotfiles: redact, pick a relocation target outside
 	// the home, dedup or merge, and record one notice per source (US3).
@@ -458,6 +546,10 @@ func Build(in Inputs) (*Plan, error) {
 	envNotices = append(envNotices, pathNotices...)
 	for _, d := range hiddenPath {
 		deltaNotices = append(deltaNotices, Notice(NoticeWorkspacePath, NoticeSubjectImage, hiddenPathReason(d, overmount)))
+	}
+	ownUVDir, uvNotice := setUVPythonDir(&p.Image, p.ImageFacts.Env, overmount)
+	if uvNotice != "" {
+		deltaNotices = append(deltaNotices, uvNotice)
 	}
 	// The same holds for the other base image variables that name a path
 	// there, such as VIRTUAL_ENV=/sandbox/.venv: a tool reading one would
@@ -493,6 +585,9 @@ func Build(in Inputs) (*Plan, error) {
 	// Nothing the plan bakes or declares may land under the overmount home,
 	// and no startup-file variable may point there (SC-004).
 	policyRO, policyRW := policyPaths(installed, in.Harnesses, fragmentDirs, len(miseTools) > 0)
+	if ownUVDir {
+		policyRW = append(policyRW, UVDir)
+	}
 	if err := checkOvermountGuard(p, overmount, append(slices.Clone(policyRO), policyRW...)); err != nil {
 		return nil, err
 	}
@@ -533,6 +628,13 @@ func Build(in Inputs) (*Plan, error) {
 	sort.Slice(p.ProbeDelta, func(i, j int) bool { return p.ProbeDelta[i].ComponentKey < p.ProbeDelta[j].ComponentKey })
 	sort.Slice(p.Components, func(i, j int) bool { return p.Components[i].Key < p.Components[j].Key })
 	sort.Slice(p.Unresolved, func(i, j int) bool { return p.Unresolved[i].Key < p.Unresolved[j].Key })
+	// Notices without a kind and reasons can quote the base image too.
+	for i, n := range p.Notices {
+		p.Notices[i] = safetext.Escape(n)
+	}
+	for i := range p.Unresolved {
+		p.Unresolved[i].Reason = safetext.Escape(p.Unresolved[i].Reason)
+	}
 	return p, nil
 }
 
@@ -546,8 +648,10 @@ func Build(in Inputs) (*Plan, error) {
 // PATH without those entries, in its order, or the OpenShell default PATH
 // when nothing is left; the 30-mise layer prepends the shims to it. A
 // component or harness PATH keeps its own directories outside the home and
-// is reported when it changed. Without an overmount home, or when nothing
-// has to go, the image keeps its PATH as it is. It returns the notices and
+// is reported when it changed. When nothing has to go, the image keeps its
+// PATH, except that $PATH in a component or harness value is replaced by what
+// it stands for, because the ENV instruction quotes it. Without an overmount
+// home, nothing changes. It returns the notices and
 // the hidden entries, which the plan reports one by one.
 func setImagePath(setup *ImageSetup, basePath []string, overmount string) (notices, hidden []string) {
 	if overmount == "" {
@@ -557,6 +661,10 @@ func setImagePath(setup *ImageSetup, basePath []string, overmount string) (notic
 	entries, fromEnv := imagePathEntries(env["PATH"], basePath)
 	outside, hidden := splitOvermountPath(entries, overmount)
 	if len(hidden) == 0 {
+		if fromEnv && len(basePath) > 0 && strings.Contains(env["PATH"], "$") {
+			env["PATH"] = strings.Join(outside, ":")
+			setup.Env = sortedEnv(env)
+		}
 		return nil, nil
 	}
 	if len(outside) == 0 {
@@ -577,14 +685,6 @@ func setImagePath(setup *ImageSetup, basePath []string, overmount string) (notic
 // HOME is the overmount home itself by design.
 var keptBaseEnv = []string{"HOME", "PATH"}
 
-// loaderPathEnv are the base image search path variables whose empty or
-// relative entry loads code from the working directory, the mounted
-// workspace in a session (probe.LoaderPathEnv, which the probe records
-// whatever their value). clearImageEnv drops such entries from them even
-// when no entry lies under the overmount home, as setImagePath does for
-// PATH.
-var loaderPathEnv = probe.LoaderPathEnv
-
 // uriScheme matches the scheme of a value such as sqlite:/data/app.db or
 // https://host/x, which clearImageEnv judges as a whole, not as a colon list.
 var uriScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
@@ -595,15 +695,14 @@ var uriScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
 // ENV instruction carries the result. A variable keeps its entries outside
 // the home in their order; a variable left without any is set to the empty
 // value (an image cannot unset an inherited variable; uv treats an empty
-// VIRTUAL_ENV and UV_PYTHON_INSTALL_DIR as unset) and recorded in
-// setup.Cleared, which the session script unsets. A variable that a
-// component, harness or relocation sets, or that MiseEnv sets, keeps that
-// value. A loaderPathEnv variable also drops its empty and relative
-// entries, even when none lies under the home (LD_LIBRARY_PATH also splits
-// on ';', as ld.so does). A startup variable (BASH_ENV, ENV, ZDOTDIR) that
-// is not a plain absolute path outside the home, and a URI whose path lies
-// under it, are cleared as a whole. It returns one workspace-path notice
-// per changed variable.
+// VIRTUAL_ENV as unset) and recorded in setup.Cleared, which the session
+// script unsets. A variable that a component, harness or relocation sets, or
+// that MiseEnv sets, keeps that value. A search path variable
+// (probe.SearchPaths) also drops its empty and relative entries, even when
+// none lies under the home (cleanSearchPath). A startup variable (BASH_ENV,
+// ENV, ZDOTDIR) that is not a plain absolute path outside the home, and a
+// URI whose path lies under it, are cleared as a whole. It returns one
+// workspace-path notice per changed variable.
 func clearImageEnv(setup *ImageSetup, baseEnv []EnvVar, overmount string) []string {
 	if overmount == "" {
 		return nil
@@ -633,59 +732,44 @@ func clearImageEnv(setup *ImageSetup, baseEnv []EnvVar, overmount string) []stri
 			}
 			continue
 		}
-		loader := slices.Contains(loaderPathEnv, v.Name)
-		if scheme, rest, ok := strings.Cut(v.Value, ":"); ok && !loader && uriScheme.MatchString(scheme) && strings.HasPrefix(rest, "/") {
+		rule, search := probe.SearchPathOf(v.Name)
+		if scheme, rest, ok := strings.Cut(v.Value, ":"); ok && !search && uriScheme.MatchString(scheme) && strings.HasPrefix(rest, "/") {
 			if UnderOvermount(overmount, path.Clean(rest)) {
 				clear(v, under)
 			}
 			continue
 		}
-		// In a loaderPathEnv variable an empty or relative entry resolves
-		// from the working directory, the mounted workspace in a session, so
-		// it is dropped. Elsewhere it is kept: an empty MANPATH entry stands
-		// for the system default.
-		value := v.Value
-		if v.Name == "LD_LIBRARY_PATH" {
-			value = strings.ReplaceAll(value, ";", ":")
+		var c cleanedPath
+		if search {
+			c = cleanSearchPath(rule, v.Value, overmount)
+		} else {
+			c = cleanPathList(v.Value, overmount)
 		}
-		var kept []string
-		hidden, relative := false, false
-		for _, e := range strings.Split(value, ":") {
-			switch {
-			case e != "" && UnderOvermount(overmount, path.Clean(e)):
-				hidden = true
-			case loader && !strings.HasPrefix(e, "/"):
-				relative = true
-			default:
-				kept = append(kept, e)
-			}
-		}
-		if !hidden && !relative {
+		if !c.hidden && !c.relative {
 			continue
 		}
 		dropped := ""
-		if hidden && relative {
+		if c.hidden && c.relative {
 			dropped = " (the entries that are not absolute are dropped as well)"
 		}
-		value = strings.Join(kept, ":")
-		if strings.Trim(value, ":") == "" {
+		if c.value == "" {
 			why := under + dropped
-			if !hidden {
+			if !c.hidden {
 				why = "has only entries that are not absolute, which resolve in the mounted workspace,"
 			}
 			clear(v, why)
 			continue
 		}
-		env[v.Name] = value
-		if !hidden {
+		env[v.Name] = c.value
+		if !c.hidden {
 			notices = append(notices, Notice(NoticeWorkspacePath, NoticeSubjectImage, fmt.Sprintf(
 				"base image variable %s=%s has entries that are not absolute, which resolve in the mounted workspace; the image environment and sessions keep %s",
-				v.Name, v.Value, value)))
+				v.Name, v.Value, c.value)))
 			continue
 		}
 		notices = append(notices, Notice(NoticeWorkspacePath, NoticeSubjectImage, fmt.Sprintf(
 			"base image variable %s=%s names entries under the overmount home %s; the image environment and sessions keep %s%s",
-			v.Name, v.Value, overmount, value, dropped)))
+			v.Name, v.Value, overmount, c.value, dropped)))
 	}
 	if len(notices) == 0 {
 		return nil
@@ -695,10 +779,28 @@ func clearImageEnv(setup *ImageSetup, baseEnv []EnvVar, overmount string) []stri
 	return notices
 }
 
+// plannedImagePath returns the directories of the PATH the image ends up with
+// before the delta is known: the PATH that the first component or harness
+// with one sets, or the base image's. A component that turns out to be
+// unresolved still counts; the check after the installation sees the real
+// PATH.
+func plannedImagePath(in Inputs, basePath []string) []string {
+	var defs []*component.Component
+	for _, w := range in.Wanted {
+		if w.Def != nil {
+			defs = append(defs, w.Def)
+		}
+	}
+	setup := imageSetupOf(defs)
+	mergeHarnessNeeds(&setup, in.Harnesses)
+	entries, _ := imagePathEntries(envMap(setup.Env)["PATH"], basePath)
+	return entries
+}
+
 // imagePathEntries returns the entries of the PATH the image ends up with:
 // a component or harness PATH value (fromEnv), whose $PATH or ${PATH} entry
-// stands for the base image's PATH, as ENV expands it at build time, or the
-// base image's PATH itself.
+// stands for the base image's PATH, or the base image's PATH itself. The ENV
+// instruction does not expand such an entry (envValue), setImagePath does.
 func imagePathEntries(envPath string, basePath []string) (entries []string, fromEnv bool) {
 	if envPath == "" {
 		return basePath, false
@@ -831,7 +933,7 @@ func imageSetupOf(installed []*component.Component) ImageSetup {
 		}
 	}
 	setup.Env = sortedEnv(env)
-	for _, k := range sortedKeys(dirs) {
+	for _, k := range slices.Sorted(maps.Keys(dirs)) {
 		setup.Dirs = append(setup.Dirs, Dir{Path: k, Owner: dirs[k]})
 	}
 	return setup
@@ -863,9 +965,15 @@ func mergeHarnessNeeds(setup *ImageSetup, harnesses []Harness) {
 	}
 	setup.Env = sortedEnv(env)
 	setup.Dirs = []Dir{}
-	for _, k := range sortedKeys(dirs) {
+	for _, k := range slices.Sorted(maps.Keys(dirs)) {
 		setup.Dirs = append(setup.Dirs, Dir{Path: k, Owner: dirs[k]})
 	}
+}
+
+// sortedDirs sorts dirs by path and drops a second entry for one path.
+func sortedDirs(dirs []Dir) []Dir {
+	slices.SortStableFunc(dirs, func(a, b Dir) int { return strings.Compare(a.Path, b.Path) })
+	return slices.CompactFunc(dirs, func(a, b Dir) bool { return a.Path == b.Path })
 }
 
 // envMap indexes environment variables by name.
@@ -882,19 +990,10 @@ func envMap(env []EnvVar) map[string]string {
 // env merge (components, harnesses, relocation) ends with it.
 func sortedEnv(m map[string]string) []EnvVar {
 	out := make([]EnvVar, 0, len(m))
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		out = append(out, EnvVar{Name: k, Value: m[k]})
 	}
 	return out
-}
-
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // checkPlatformEntries fails for mise components whose lock entry exists
@@ -916,7 +1015,7 @@ func checkPlatformEntries(lock *mise.Lockfile, wanted []Wanted, platform string)
 	if len(gaps) == 0 {
 		return nil
 	}
-	return &LockError{Platform: platform, Errors: lock.Check(gaps, platform)}
+	return &LockError{MisePlatform: platform, Errors: lock.Check(gaps, platform)}
 }
 
 func checkLock(lock *mise.Lockfile, tools []mise.Tool, platform string) error {
@@ -926,10 +1025,10 @@ func checkLock(lock *mise.Lockfile, tools []mise.Tool, platform string) error {
 			errs = append(errs, mise.ToolError{Key: t.Key, Tool: t.Tool, Platform: platform,
 				Reason: fmt.Sprintf("no %s; run \"sandcast lock\"", LockPathRel)})
 		}
-		return &LockError{Platform: platform, Errors: errs}
+		return &LockError{MisePlatform: platform, Errors: errs}
 	}
 	if errs := lock.Check(tools, platform); len(errs) > 0 {
-		return &LockError{Platform: platform, Errors: errs}
+		return &LockError{MisePlatform: platform, Errors: errs}
 	}
 	return nil
 }
@@ -945,11 +1044,10 @@ func profilesOf(installed []*component.Component, set profile.Set) ([]Profile, e
 		}
 	}
 	out := make([]Profile, 0, len(ids))
-	for id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
 		e := set[id]
 		out = append(out, Profile{ID: id, Tier: string(e.Tier), SourceFile: e.SourceFile, AdaptedID: id})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
 }
 

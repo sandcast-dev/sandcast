@@ -45,10 +45,14 @@ image:
   env:
     - name: GOPATH
       value: /opt/go
+    - name: UV_PYTHON_INSTALL_DIR
+      value: /opt/sandcast/uv/python
     - name: ZDOTDIR
       value: /opt/sandcast/zdotdir
   dirs:
     - path: /opt/go
+      owner: user
+    - path: /opt/sandcast/uv/python
       owner: user
 probe_delta:
   - component_key: ca-certificates
@@ -145,6 +149,7 @@ components:
           PATH=/opt/mise/shims:$PATH
       COPY mise/mise.toml mise/mise.lock /etc/mise/
       RUN chmod 0644 /etc/mise/mise.toml /etc/mise/mise.lock \
+       && rm -f /usr/local/bin/mise \
        && for attempt in 1 2 3; do \
             if curl -fsSL --connect-timeout 20 --max-time 300 -o /usr/local/bin/mise https://github.com/jdx/mise/releases/download/v2026.10.4/mise-v2026.10.4-linux-arm64-musl; then break; fi; \
             if [ "$attempt" = 3 ]; then echo "sandcast: could not download mise v2026.10.4 after 3 attempts: https://github.com/jdx/mise/releases/download/v2026.10.4/mise-v2026.10.4-linux-arm64-musl" >&2; exit 1; fi; \
@@ -160,6 +165,9 @@ components:
     profiles:
       - go-proxy
     bins:
+      - go
+      - gofmt
+    path_bins:
       - go
       - gofmt
     runtime_globs:
@@ -247,6 +255,7 @@ components:
           PATH=/opt/mise/shims:$PATH
       COPY mise/mise.toml mise/mise.lock /etc/mise/
       RUN chmod 0644 /etc/mise/mise.toml /etc/mise/mise.lock \
+       && rm -f /usr/local/bin/mise \
        && for attempt in 1 2 3; do \
             if curl -fsSL --connect-timeout 20 --max-time 300 -o /usr/local/bin/mise https://github.com/jdx/mise/releases/download/v2026.10.4/mise-v2026.10.4-linux-arm64-musl; then break; fi; \
             if [ "$attempt" = 3 ]; then echo "sandcast: could not download mise v2026.10.4 after 3 attempts: https://github.com/jdx/mise/releases/download/v2026.10.4/mise-v2026.10.4-linux-arm64-musl" >&2; exit 1; fi; \
@@ -330,6 +339,7 @@ policy: |
     read_write:
       - /dev/null
       - /opt/go
+      - /opt/sandcast/uv
       - /tmp
   landlock:
     compatibility: best_effort
@@ -347,6 +357,8 @@ unresolved:
   - key: unknown-tool
     reason: no component definition in any tier and no stored fragment
     optional: true
+    path_bins:
+      - unknown-tool
 conflicts: []
 notices:
   - "added zsh implicitly: shell program"

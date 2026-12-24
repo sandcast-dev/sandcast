@@ -38,6 +38,9 @@ func Assemble(p *plan.Plan) (string, error) {
 	})); err != nil {
 		return "", err
 	}
+	if err := add(linksSection(p)); err != nil {
+		return "", err
+	}
 	if err := add(uniqueFragment(p, plan.SectionPackages), nil); err != nil {
 		return "", err
 	}
@@ -97,24 +100,14 @@ func usesMise(p *plan.Plan) bool {
 }
 
 // NeedsSessionEnv reports whether the image carries the session environment
-// script (spec 002 R-04): whenever the image uses mise tools, installed by
-// this build or kept from a sandcast-built base (baseProvidesMise), because
-// a login shell whose system profile resets PATH needs the shims back on
-// either target, and for the OpenShell target whenever the script has
-// something to export (plan.SessionEnvExports: the components', harnesses'
-// and relocation variables; the image PATH value the plan writes is not one
-// of its exports) or the base image has PATH directories beyond the
-// OpenShell default PATH outside the overmount home, which an OpenShell
-// session would otherwise lose, or the plan cleared base image variables
-// that the script unsets (plan.SessionEnvUnsetsFor).
+// script (spec 002 R-04): every OpenShell image, because the plan always sets
+// uv's Python directory (plan.UVPythonDirVar), which a session with a cleared
+// environment gets only from the script; and an image of either target that
+// uses mise tools, installed by this build or kept from a sandcast-built base
+// (baseProvidesMise), because a login shell whose system profile resets PATH
+// needs the shims back.
 func NeedsSessionEnv(p *plan.Plan) bool {
-	if usesMise(p) || baseProvidesMise(p) {
-		return true
-	}
-	if p.Target != manifest.TargetOpenShell {
-		return false
-	}
-	return len(plan.SessionEnvExports(p)) > 0 || len(plan.SessionPathDirsFor(p)) > 0 || len(plan.SessionEnvUnsetsFor(p)) > 0
+	return p.Target == manifest.TargetOpenShell || usesMise(p) || baseProvidesMise(p)
 }
 
 // baseProvidesMise reports whether the base image already carries mise

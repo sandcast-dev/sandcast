@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/rhuss/sandcast/internal/mise"
+	"github.com/rhuss/sandcast/internal/plan"
 )
 
 // fakeHostMise implements mise.Runner like a host mise: "mise lock" writes
@@ -138,7 +139,7 @@ func TestLockDefaultPlatform(t *testing.T) {
 	ta, fake := newLockApp(t)
 	require.Equal(t, 0, ta.run("lock"), ta.stderr.String())
 	require.Len(t, fake.calls, 1)
-	assert.Equal(t, "linux-arm64", lockPlatforms(t, fake.calls[0]), "host platform without a manifest platform")
+	assert.Equal(t, "linux-arm64", lockPlatforms(t, fake.calls[0]), "the platform of the binary, because the engine does not answer")
 	assert.Contains(t, ta.stdout.String(), ".sandcast/mise.lock written for [linux-arm64]: 1 tool(s) locked")
 
 	ta.write(t, ".sandcast/manifest.yaml", strings.Replace(testManifest, "base_image: nvidia-community-base\n", "base_image: nvidia-community-base\nplatform: linux/amd64\n", 1))
@@ -258,4 +259,88 @@ func TestLockNothingToLock(t *testing.T) {
 	require.Equal(t, 0, ta.run("lock"), ta.stderr.String())
 	assert.Contains(t, ta.stdout.String(), "nothing to lock")
 	assert.Empty(t, fake.calls)
+}
+
+// TestDefaultPlatformIsTheEngineHost covers FR-015, FR-016 and SC-007: with an
+// engine host of another architecture than the binary and no platform chosen,
+// lock, probe, plan and build agree on the engine host.
+func TestDefaultPlatformIsTheEngineHost(t *testing.T) {
+	ta, fake := newLockApp(t)
+	ta.eng.HostArchitecture = "amd64"
+	planFile := filepath.Join(ta.dir, ".sandcast", "build", "openshell", "plan.yaml")
+
+	// The lockfile covers the architecture of the binary only.
+	require.Equal(t, ExitUsage, ta.run("plan"))
+	assert.Contains(t, ta.stderr.String(), `the platform linux/amd64 was taken from the engine host`)
+	assert.Contains(t, ta.stderr.String(), `run "sandcast lock --platform linux/amd64"`)
+	assert.NoFileExists(t, planFile)
+
+	require.Equal(t, 0, ta.run("lock"), ta.stderr.String())
+	assert.Equal(t, "linux-x64", lockPlatforms(t, fake.calls[0]))
+	assert.NotContains(t, ta.stderr.String(), "did not report")
+	require.Equal(t, 0, ta.run("probe", "--json"), ta.stderr.String())
+	var rep probeReport
+	require.NoError(t, json.Unmarshal(ta.stdout.Bytes(), &rep))
+	assert.Equal(t, "linux/amd64", rep.Facts.Platform)
+	require.Equal(t, 0, ta.run("plan", "--json"), ta.stderr.String())
+	var p plan.Plan
+	require.NoError(t, json.Unmarshal(ta.stdout.Bytes(), &p))
+	assert.Equal(t, plan.Selected{Value: "linux/amd64", Source: "host"}, p.Platform)
+	remote, err := os.ReadFile(planFile)
+	require.NoError(t, err)
+	require.Equal(t, 0, ta.run("build"), ta.stderr.String())
+	for _, c := range ta.eng.Calls() {
+		if c.Op == "build" {
+			assert.Equal(t, "linux/amd64", c.Build.Platform)
+		}
+	}
+
+	// The same platform without an answer of the engine gives the same plan:
+	// neither the origin nor the message enters it (NFR-001).
+	ta.eng.HostArchitecture = ""
+	ta.HostPlatform = func() string { return "linux/amd64" }
+	require.Equal(t, 0, ta.run("plan"), ta.stderr.String())
+	assert.Contains(t, ta.stderr.String(), "the container engine did not report its architecture (fake engine: no host architecture); using linux/amd64 of the sandcast binary")
+	local, err := os.ReadFile(planFile)
+	require.NoError(t, err)
+	assert.Equal(t, string(remote), string(local))
+
+	// The lockfile error names the binary as the source then.
+	ta.HostPlatform = func() string { return "linux/arm64" }
+	require.Equal(t, ExitUsage, ta.run("plan"))
+	assert.Contains(t, ta.stderr.String(), "the platform linux/arm64 was taken from the sandcast binary")
+
+	// A chosen platform wins, and the engine is not asked.
+	ta.eng.HostArchitecture = "arm64"
+	before := ta.eng.CountOp("hostarch")
+	require.Equal(t, 0, ta.run("plan", "--platform", "linux/amd64"), ta.stderr.String())
+	require.Equal(t, 0, ta.run("lock", "--platform", "linux/amd64"), ta.stderr.String())
+	require.Equal(t, 0, ta.run("probe", "--platform", "linux/amd64"), ta.stderr.String())
+	ta.write(t, ".sandcast/manifest.yaml", strings.Replace(testManifest, "base_image: nvidia-community-base\n", "base_image: nvidia-community-base\nplatform: linux/amd64\n", 1))
+	for _, c := range []string{"lock", "probe", "plan", "build"} {
+		require.Equal(t, 0, ta.run(c), "%s: %s", c, ta.stderr.String())
+	}
+	assert.Equal(t, before, ta.eng.CountOp("hostarch"))
+	require.Equal(t, ExitUsage, ta.run("plan", "--platform", "linux/arm64"))
+	assert.NotContains(t, ta.stderr.String(), "was taken from", "a chosen platform needs no explanation")
+}
+
+func TestLockWithoutAnEngine(t *testing.T) {
+	ta, fake := newLockApp(t)
+	ta.LookPath = func(string) (string, error) { return "", errors.New("not found") }
+	require.Equal(t, 0, ta.run("lock"), ta.stderr.String())
+	assert.Equal(t, "linux-arm64", lockPlatforms(t, fake.calls[0]))
+	assert.Contains(t, ta.stderr.String(), "the container engine did not report its architecture (no container engine found: install podman (preferred) or docker); using linux/arm64 of the sandcast binary")
+	fake.calls = nil
+	require.Equal(t, 0, ta.run("lock", "--platform", "linux/amd64"), ta.stderr.String())
+	assert.NotContains(t, ta.stderr.String(), "did not report", "a flag needs no engine")
+}
+
+func TestPlanRefusesAnUnsupportedEngineHost(t *testing.T) {
+	ta, _ := newLockApp(t)
+	ta.eng.HostArchitecture = "ppc64le"
+	for _, c := range []string{"plan", "build", "probe", "lock"} {
+		assert.Equal(t, ExitUsage, ta.run(c), c)
+		assert.Contains(t, ta.stderr.String(), `platform "linux/ppc64le" (from the engine host) is not supported`, c)
+	}
 }

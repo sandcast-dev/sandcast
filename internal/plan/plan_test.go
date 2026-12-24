@@ -80,11 +80,11 @@ func testProbe(wanted []Wanted) *probe.Result {
 	// overmount home (installed).
 	if _, ok := checks["starship"]; ok {
 		checks["starship"] = probe.CheckResult{ComponentKey: "starship", Status: probe.StatusPresent, Version: "1.20.0",
-			Path: "/usr/bin/starship", Paths: []string{"/usr/bin/starship"}}
+			Path: "/usr/bin/starship", Bins: []probe.BinHits{{Name: "starship", Paths: []string{"/usr/bin/starship"}}}}
 	}
 	if _, ok := checks["go"]; ok {
 		checks["go"] = probe.CheckResult{ComponentKey: "go", Status: probe.StatusPresent, Version: "1.25.14",
-			Path: "/sandbox/go/bin/go", Paths: []string{"/sandbox/go/bin/go"}}
+			Path: "/sandbox/go/bin/go", Bins: []probe.BinHits{{Name: "go", Paths: []string{"/sandbox/go/bin/go"}}}}
 	}
 	return &probe.Result{
 		Facts: probe.Facts{
@@ -94,6 +94,7 @@ func testProbe(wanted []Wanted) *probe.Result {
 			User:             probe.User{Name: "sandbox", UID: 1000, GID: 1000, Group: "sandbox", Home: "/sandbox", Shell: "/bin/bash"},
 			Shells:           []string{"/bin/bash", "/bin/sh"},
 			HomeRCResetsPath: []string{".bashrc"},
+			ResolvesLinks:    true,
 			ProbedAt:         "2026-10-08T12:00:00Z",
 		},
 		Checks: checks,
@@ -194,7 +195,7 @@ func TestBuildContent(t *testing.T) {
 	assert.Equal(t, []string{"go", "gofmt"}, p.Component("go").Bins)
 	assert.Equal(t, "1.25", p.Component("go").Check.Version)
 
-	assert.Equal(t, []Unresolved{{Key: "unknown-tool", Reason: "no component definition in any tier and no stored fragment", Optional: true}}, p.Unresolved)
+	assert.Equal(t, []Unresolved{{Key: "unknown-tool", Reason: "no component definition in any tier and no stored fragment", Optional: true, PathBins: []string{"unknown-tool"}}}, p.Unresolved)
 	assert.Empty(t, p.Blocking())
 
 	ids := []string{}
@@ -212,8 +213,8 @@ func TestBuildContent(t *testing.T) {
 	assert.Equal(t, ZshRCPath, p.Shell.RCPath)
 	// The relocation env sets ZDOTDIR image-wide for the zsh shell (R3),
 	// merged with the component env and sorted by name.
-	assert.Equal(t, []EnvVar{{Name: "GOPATH", Value: "/opt/go"}, {Name: "ZDOTDIR", Value: ZDotDir}}, p.Image.Env)
-	assert.Equal(t, []Dir{{Path: "/opt/go", Owner: "user"}}, p.Image.Dirs)
+	assert.Equal(t, []EnvVar{{Name: "GOPATH", Value: "/opt/go"}, {Name: UVPythonDirVar, Value: UVPythonDir}, {Name: "ZDOTDIR", Value: ZDotDir}}, p.Image.Env)
+	assert.Equal(t, []Dir{{Path: "/opt/go", Owner: "user"}, {Path: UVPythonDir, Owner: "user"}}, p.Image.Dirs)
 	assert.False(t, p.FinalUser.Created)
 }
 
@@ -287,7 +288,7 @@ func TestBuildLockErrors(t *testing.T) {
 	_, err := Build(in)
 	var le *LockError
 	require.True(t, errors.As(err, &le), "got %v", err)
-	assert.Equal(t, "linux-x64", le.Platform)
+	assert.Equal(t, "linux-x64", le.MisePlatform)
 	assert.Contains(t, err.Error(), "starship")
 	assert.NotContains(t, err.Error(), "go@", "go has a linux-x64 entry")
 
@@ -512,7 +513,7 @@ func TestBuildDeltaEdgeCases(t *testing.T) {
 
 	t.Run("present at the locked version is skipped", func(t *testing.T) {
 		in := testInputs(t, testManifest(), nil)
-		in.Probe.Checks["starship"] = probe.CheckResult{ComponentKey: "starship", Status: probe.StatusPresent, Version: "1.24.0", Paths: []string{"/usr/bin/starship"}}
+		in.Probe.Checks["starship"] = probe.CheckResult{ComponentKey: "starship", Status: probe.StatusPresent, Version: "1.24.0", Bins: []probe.BinHits{{Name: "starship", Paths: []string{"/usr/bin/starship"}}}}
 		p, err := Build(in)
 		require.NoError(t, err)
 		assert.Equal(t, ActionSkip, p.Component("starship").Action)
@@ -523,12 +524,12 @@ func TestBuildDeltaEdgeCases(t *testing.T) {
 
 	t.Run("lock entry without the target platform fails first", func(t *testing.T) {
 		in := testInputs(t, testManifest(), nil)
-		in.Probe.Checks["starship"] = probe.CheckResult{ComponentKey: "starship", Status: probe.StatusPresent, Version: "1.24.0", Paths: []string{"/usr/bin/starship"}}
+		in.Probe.Checks["starship"] = probe.CheckResult{ComponentKey: "starship", Status: probe.StatusPresent, Version: "1.24.0", Bins: []probe.BinHits{{Name: "starship", Paths: []string{"/usr/bin/starship"}}}}
 		in.Platform = Selected{Value: "linux/amd64", Source: "flag"}
 		_, err := Build(in)
 		var le *LockError
 		require.ErrorAs(t, err, &le)
-		assert.Equal(t, "linux-x64", le.Platform)
+		assert.Equal(t, "linux-x64", le.MisePlatform)
 		require.Len(t, le.Errors, 1)
 		assert.Equal(t, "starship", le.Errors[0].Key, "a present tool still fails for the missing platform")
 	})
@@ -536,7 +537,7 @@ func TestBuildDeltaEdgeCases(t *testing.T) {
 	t.Run("present tool without lock entry keeps todays rule", func(t *testing.T) {
 		in := testInputs(t, testManifest(), nil)
 		delete(in.Lock.Tools, "starship")
-		in.Probe.Checks["starship"] = probe.CheckResult{ComponentKey: "starship", Status: probe.StatusPresent, Version: "1.20.0", Paths: []string{"/usr/bin/starship"}}
+		in.Probe.Checks["starship"] = probe.CheckResult{ComponentKey: "starship", Status: probe.StatusPresent, Version: "1.20.0", Bins: []probe.BinHits{{Name: "starship", Paths: []string{"/usr/bin/starship"}}}}
 		p, err := Build(in)
 		require.NoError(t, err)
 		assert.Equal(t, ActionSkip, p.Component("starship").Action)
@@ -842,7 +843,7 @@ func TestBuildReprovisionsOvermountTool(t *testing.T) {
 	in := testInputs(t, testManifest(), nil)
 	// git is present, but only under the overmounted home: it must be
 	// reclassified as missing and re-provisioned (FR-009).
-	in.Probe.Checks["git"] = probe.CheckResult{ComponentKey: "git", Status: probe.StatusPresent, Version: "2.43.0", Path: "/sandbox/.local/bin/git"}
+	in.Probe.Checks["git"] = probe.CheckResult{ComponentKey: "git", Status: probe.StatusPresent, Version: "2.43.0", Path: "/sandbox/.local/bin/git", Bins: []probe.BinHits{{Name: "git", Paths: []string{"/sandbox/.local/bin/git"}}}}
 	p, err := Build(in)
 	require.NoError(t, err)
 	assert.Equal(t, ActionInstall, p.Component("git").Action, "reclassified from present to install")
@@ -979,7 +980,7 @@ func TestReprovisionOnlyForOvermountTarget(t *testing.T) {
 	m.Targets = manifest.Targets{Container: &manifest.Target{Image: "localhost/demo"}}
 	in := testInputs(t, m, nil)
 	in.Target = manifest.TargetContainer
-	in.Probe.Checks["git"] = probe.CheckResult{ComponentKey: "git", Status: probe.StatusPresent, Version: "2.43.0", Path: "/sandbox/.local/bin/git"}
+	in.Probe.Checks["git"] = probe.CheckResult{ComponentKey: "git", Status: probe.StatusPresent, Version: "2.43.0", Path: "/sandbox/.local/bin/git", Bins: []probe.BinHits{{Name: "git", Paths: []string{"/sandbox/.local/bin/git"}}}}
 	p, err := Build(in)
 	require.NoError(t, err)
 	assert.Equal(t, ActionSkip, p.Component("git").Action, "container target keeps the present tool")
@@ -1005,7 +1006,7 @@ func TestBuildMergesHarnessNeeds(t *testing.T) {
 	}}
 	p, err := Build(in)
 	require.NoError(t, err)
-	assert.Equal(t, []EnvVar{{Name: "CLAUDE_CONFIG_DIR", Value: "/opt/sandcast/claude-code"}, {Name: "GOPATH", Value: "/opt/go"}, {Name: "ZDOTDIR", Value: ZDotDir}}, p.Image.Env, "component env wins on a clash; relocation ZDOTDIR is added")
+	assert.Equal(t, []EnvVar{{Name: "CLAUDE_CONFIG_DIR", Value: "/opt/sandcast/claude-code"}, {Name: "GOPATH", Value: "/opt/go"}, {Name: UVPythonDirVar, Value: UVPythonDir}, {Name: "ZDOTDIR", Value: ZDotDir}}, p.Image.Env, "component env wins on a clash; relocation ZDOTDIR is added")
 	assert.Contains(t, p.Image.Dirs, Dir{Path: "/opt/sandcast/claude-code", Owner: "user"})
 	assert.Contains(t, p.Policy, "/opt/sandcast/claude-code")
 	require.Len(t, p.Harnesses, 1)
@@ -1049,7 +1050,7 @@ func TestSelectAddsGitForHarnessPlugins(t *testing.T) {
 func TestBuildUsesBaseImageOvermountHome(t *testing.T) {
 	in := testInputs(t, testManifest(), nil)
 	in.BaseImage.OvermountHome = "/workspace"
-	in.Probe.Checks["git"] = probe.CheckResult{ComponentKey: "git", Status: probe.StatusPresent, Version: "2.43.0", Path: "/workspace/.local/bin/git"}
+	in.Probe.Checks["git"] = probe.CheckResult{ComponentKey: "git", Status: probe.StatusPresent, Version: "2.43.0", Path: "/workspace/.local/bin/git", Bins: []probe.BinHits{{Name: "git", Paths: []string{"/workspace/.local/bin/git"}}}}
 	for _, w := range in.Wanted {
 		if w.Key == "go" {
 			w.Def.Image.Dirs = append(w.Def.Image.Dirs, component.Dir{Path: DefaultOvermountHome + "/.cache/tool"})
@@ -1103,7 +1104,8 @@ func TestBuildUsesBaseImageOvermountHome(t *testing.T) {
 func TestReprovisionTargets(t *testing.T) {
 	in := testInputs(t, testManifest(), nil)
 	for _, key := range []string{"go", "git", "mytool"} {
-		in.Probe.Checks[key] = probe.CheckResult{ComponentKey: key, Status: probe.StatusPresent, Version: "1.0", Path: DefaultOvermountHome + "/.local/bin/" + key}
+		in.Probe.Checks[key] = probe.CheckResult{ComponentKey: key, Status: probe.StatusPresent, Version: "1.0", Path: DefaultOvermountHome + "/.local/bin/" + key,
+			Bins: []probe.BinHits{{Name: key, Paths: []string{DefaultOvermountHome + "/.local/bin/" + key}}}}
 	}
 	p, err := Build(in)
 	require.NoError(t, err)
@@ -1291,7 +1293,8 @@ func TestBuildClearsBaseEnvUnderOvermount(t *testing.T) {
 	p, err := Build(in)
 	require.NoError(t, err)
 	env := envMap(p.Image.Env)
-	assert.Equal(t, []string{"UV_PYTHON_INSTALL_DIR", "VIRTUAL_ENV"}, p.Image.Cleared)
+	assert.Equal(t, []string{"VIRTUAL_ENV"}, p.Image.Cleared)
+	assert.Equal(t, UVPythonDir, env[UVPythonDirVar], "replaced, not cleared (spec 004 FR-020)")
 	for _, name := range p.Image.Cleared {
 		v, ok := env[name]
 		assert.True(t, ok, name)
@@ -1310,7 +1313,7 @@ func TestBuildClearsBaseEnvUnderOvermount(t *testing.T) {
 	assert.NotContains(t, notices, "HOME=/sandbox")
 
 	script := SessionEnvScriptFor(p)
-	assert.Contains(t, script, "\tunset UV_PYTHON_INSTALL_DIR VIRTUAL_ENV\n")
+	assert.Contains(t, script, "\tunset VIRTUAL_ENV\n")
 	assert.NotContains(t, script, "export VIRTUAL_ENV")
 	assert.Contains(t, script, "export PYTHONPATH='/usr/lib/extra'")
 
@@ -1351,7 +1354,7 @@ func TestBuildClearsBaseEnvEdges(t *testing.T) {
 		{Name: "CACHE_URL", Value: "file:///sandbox/.cache"},
 		{Name: "LD_LIBRARY_PATH_X", Value: "/opt/lib;/sandbox/lib"},
 		{Name: "PERL5LIB", Value: "/opt/perl;lib"},
-		{Name: "CLASSPATH", Value: "/sandbox/lib:src"},
+		{Name: "SRC_LIST", Value: "/sandbox/lib:src"},
 		{Name: "MANPATH", Value: ":/sandbox/.local/share/man:/opt/man"},
 		{Name: "NODE_PATH", Value: "/usr/lib/node_modules:"},
 		{Name: "OTHER_LIST", Value: "src:/opt/x"},
@@ -1372,7 +1375,7 @@ func TestBuildClearsBaseEnvEdges(t *testing.T) {
 	assert.NotContains(t, env, "MIRROR", "a URL outside the home is left as it is")
 	assert.NotContains(t, env, "LD_LIBRARY_PATH_X", "only LD_LIBRARY_PATH splits on ';'")
 	assert.NotContains(t, env, "PERL5LIB", "PERL5LIB has one absolute entry: only LD_LIBRARY_PATH splits on ';'")
-	assert.Equal(t, "src", env["CLASSPATH"], "only loader search paths drop relative entries")
+	assert.Equal(t, "src", env["SRC_LIST"], "only loader search paths drop relative entries")
 	assert.Equal(t, ":/opt/man", env["MANPATH"], "an empty MANPATH entry stands for the system default")
 	assert.Equal(t, "/usr/lib/node_modules", env["NODE_PATH"], "a loader path drops its empty entry without any entry under the home")
 	assert.NotContains(t, env, "OTHER_LIST", "another variable without an entry under the home is left as it is")
@@ -1432,6 +1435,12 @@ func TestSetImagePath(t *testing.T) {
 	assert.Len(t, notices, 1)
 	assert.Equal(t, []string{"/sandbox/.local/bin"}, hidden)
 	assert.Equal(t, []EnvVar{{Name: "PATH", Value: "/usr/bin:/bin"}}, setup.Env)
+	// With nothing to leave out, only $PATH is replaced, as ENV quotes it.
+	setup = ImageSetup{Env: []EnvVar{{Name: "PATH", Value: "/opt/tool/bin:$PATH"}}}
+	notices, hidden = set(&setup, []string{"/usr/bin", "/bin"}, "/sandbox")
+	assert.Empty(t, notices)
+	assert.Empty(t, hidden)
+	assert.Equal(t, []EnvVar{{Name: "PATH", Value: "/opt/tool/bin:/usr/bin:/bin"}}, setup.Env)
 	// A clean component PATH on a dirty base stays as it is: it never
 	// included the base image's entries.
 	setup = ImageSetup{Env: []EnvVar{{Name: "PATH", Value: "/opt/tool/bin:/usr/bin:/bin"}}}
@@ -1467,7 +1476,7 @@ func TestBuildRefusesSessionPathMarker(t *testing.T) {
 // the home is re-provisioned with a relocation notice that names them all.
 func TestBuildWorkspaceRuleMixedAndMultiHit(t *testing.T) {
 	in := testInputs(t, testManifest(), nil)
-	in.Probe.Checks["go"] = probe.CheckResult{ComponentKey: "go", Status: probe.StatusPresent, Version: "1.25.0", Path: "/sandbox/go/bin/go", Paths: []string{"/sandbox/go/bin/go", "/usr/local/go/bin/go"}}
+	in.Probe.Checks["go"] = probe.CheckResult{ComponentKey: "go", Status: probe.StatusPresent, Version: "1.25.0", Path: "/sandbox/go/bin/go", Bins: []probe.BinHits{{Name: "go", Paths: []string{"/sandbox/go/bin/go", "/usr/local/go/bin/go"}}}}
 	p, err := Build(in)
 	require.NoError(t, err)
 	assert.Equal(t, ActionShadow, p.Component("go").Action)
@@ -1479,7 +1488,7 @@ func TestBuildWorkspaceRuleMixedAndMultiHit(t *testing.T) {
 	assert.Contains(t, joined, "unknown-version: go: the probed version came from the ignored copy under the overmount home; installing locked")
 
 	in = testInputs(t, testManifest(), nil)
-	in.Probe.Checks["go"] = probe.CheckResult{ComponentKey: "go", Status: probe.StatusPresent, Version: "1.25.0", Path: "/sandbox/go/bin/go", Paths: []string{"/sandbox/go/bin/go", "/sandbox/.local/bin/go"}}
+	in.Probe.Checks["go"] = probe.CheckResult{ComponentKey: "go", Status: probe.StatusPresent, Version: "1.25.0", Path: "/sandbox/go/bin/go", Bins: []probe.BinHits{{Name: "go", Paths: []string{"/sandbox/go/bin/go", "/sandbox/.local/bin/go"}}}}
 	p, err = Build(in)
 	require.NoError(t, err)
 	assert.Equal(t, ActionInstall, p.Component("go").Action)
@@ -1505,7 +1514,7 @@ func TestBuildHiddenToolUnresolvedOrFragment(t *testing.T) {
 	m.Components = append(m.Components, manifest.ComponentRef{Key: "git"})
 	in := testInputs(t, m, nil)
 	in.Probe.Facts.PackageManager = PackageManagerNone
-	in.Probe.Checks["git"] = probe.CheckResult{ComponentKey: "git", Status: probe.StatusPresent, Version: "2.43.0", Path: "/sandbox/bin/git", Paths: []string{"/sandbox/bin/git"}}
+	in.Probe.Checks["git"] = probe.CheckResult{ComponentKey: "git", Status: probe.StatusPresent, Version: "2.43.0", Path: "/sandbox/bin/git", Bins: []probe.BinHits{{Name: "git", Paths: []string{"/sandbox/bin/git"}}}}
 	p, err := Build(in)
 	require.NoError(t, err)
 	require.True(t, slices.ContainsFunc(p.Unresolved, func(u Unresolved) bool { return u.Key == "git" }), "git is unresolved: %+v", p.Unresolved)
@@ -1516,7 +1525,7 @@ func TestBuildHiddenToolUnresolvedOrFragment(t *testing.T) {
 
 	in = testInputs(t, m, map[string]StoredFragment{"git": {Key: "git", Source: ".sandcast/fragments/git.containerfile", Body: "USER root\nRUN echo git\n"}})
 	in.Probe.Facts.PackageManager = PackageManagerNone
-	in.Probe.Checks["git"] = probe.CheckResult{ComponentKey: "git", Status: probe.StatusPresent, Version: "2.43.0", Path: "/sandbox/bin/git", Paths: []string{"/sandbox/bin/git"}}
+	in.Probe.Checks["git"] = probe.CheckResult{ComponentKey: "git", Status: probe.StatusPresent, Version: "2.43.0", Path: "/sandbox/bin/git", Bins: []probe.BinHits{{Name: "git", Paths: []string{"/sandbox/bin/git"}}}}
 	p, err = Build(in)
 	require.NoError(t, err)
 	assert.Contains(t, p.Notices, "component git was found only under /sandbox/bin/git (hidden once the workspace is mounted over the home); it is provisioned to /opt/git instead")

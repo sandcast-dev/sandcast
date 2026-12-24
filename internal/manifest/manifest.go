@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"unicode"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
 
+	"github.com/rhuss/sandcast/internal/binname"
 	"github.com/rhuss/sandcast/internal/fsutil"
 	"github.com/rhuss/sandcast/internal/imageref"
 	"github.com/rhuss/sandcast/internal/redact"
@@ -76,9 +76,6 @@ type ComponentRef struct {
 	// FR-018).
 	Bins []string `yaml:"bins,omitempty" json:"bins,omitempty"`
 }
-
-// binPattern is the binary name pattern of contracts/manifest-component.md.
-var binPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]+$`)
 
 // HarnessRef selects an agent harness and the extensions baked with it.
 type HarnessRef struct {
@@ -332,7 +329,7 @@ func (m *Manifest) Validate() []Diagnostic {
 		for j, b := range c.Bins {
 			bp := fmt.Sprintf("$.components[%d].bins[%d]", i, j)
 			switch {
-			case !binPattern.MatchString(b) || b == "." || b == "..":
+			case !binname.Valid(b):
 				add(bp, "invalid binary name %s", safeValue(b))
 			case bins[b]:
 				add(bp, "duplicate binary name %s", safeValue(b))
@@ -609,23 +606,8 @@ func parentPath(p string) string {
 	return ""
 }
 
-// SortedKeys returns the keys of a string map in order; used by renderers
-// that iterate maps from the manifest.
-func SortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 // Skeleton returns the manifest sandcast init writes.
-func Skeleton(name, baseImage, target string, opts ...SkeletonOptions) *Manifest {
-	var o SkeletonOptions
-	if len(opts) > 0 {
-		o = opts[0]
-	}
+func Skeleton(name, baseImage, target string, o SkeletonOptions) *Manifest {
 	m := &Manifest{
 		SchemaVersion: version.ManifestSchemaVersion,
 		Name:          name,

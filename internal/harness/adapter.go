@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 
 	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/plan"
+	"github.com/rhuss/sandcast/internal/redact"
 )
 
 // Scope selects where skills are installed.
@@ -83,12 +85,12 @@ type Scaffold struct {
 
 // Discovery is the result of an adapter's local discovery.
 type Discovery struct {
-	Harness    string      `json:"harness" yaml:"harness"`
-	MCPServers []MCPServer `json:"mcp_servers" yaml:"mcp_servers"`
-	Plugins    []Extension `json:"plugins" yaml:"plugins"`
-	Skills     []Extension `json:"skills" yaml:"skills"`
-	Redacted   []Redaction `json:"redacted" yaml:"redacted"`
-	Notes      []string    `json:"notes" yaml:"notes"`
+	Harness    string             `json:"harness" yaml:"harness"`
+	MCPServers []MCPServer        `json:"mcp_servers" yaml:"mcp_servers"`
+	Plugins    []Extension        `json:"plugins" yaml:"plugins"`
+	Skills     []Extension        `json:"skills" yaml:"skills"`
+	Redacted   []redact.Redaction `json:"redacted" yaml:"redacted"`
+	Notes      []string           `json:"notes" yaml:"notes"`
 }
 
 // MCPServer is a discovered MCP server in manifest shape plus its origin.
@@ -138,17 +140,13 @@ type RemoteInfo struct {
 	NameMatch string `json:"name_match" yaml:"name_match"`
 }
 
-// Redaction records a secret replaced by a placeholder.
-type Redaction struct {
-	// Path is where the value was, e.g. mcp_servers[docs].env.API_KEY.
-	Path string `json:"path" yaml:"path"`
-	// Kind is the credential shape that matched.
-	Kind string `json:"kind" yaml:"kind"`
-	// Placeholder is the ${SANDCAST_SECRET_N} that replaced it.
-	Placeholder string `json:"placeholder" yaml:"placeholder"`
-	// EnvVar is the environment variable the value was assigned to, if any;
-	// supply it as a provider credential at runtime.
-	EnvVar string `json:"env_var,omitempty" yaml:"env_var,omitempty"`
+// RedactServer replaces every credential in s in place through d and
+// returns what it replaced, see redact.Redactor.Server.
+func RedactServer(d *redact.Redactor, s *manifest.MCPServer) []redact.Redaction {
+	e := redact.MCPEntry{Name: s.Name, Command: s.Command, URL: s.URL, Env: s.Env}
+	reds := d.Server(&e)
+	s.Command, s.URL, s.Env = e.Command, e.URL, e.Env
+	return reds
 }
 
 // registry is the static adapter map (data-model: "Registry of adapters is
@@ -171,12 +169,7 @@ func Get(name string) (Adapter, error) {
 
 // Names returns the registered harness names, sorted.
 func Names() []string {
-	out := make([]string, 0, len(registry))
-	for n := range registry {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(registry))
 }
 
 // ErrInvalidManifest marks a scaffold error caused by the harness section of

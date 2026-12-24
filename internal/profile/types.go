@@ -3,7 +3,8 @@ package profile
 import (
 	"errors"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -223,14 +224,8 @@ func binaryPath(item any) (string, error) {
 
 // binaryPathFromFields validates the mapping form of a binaries entry.
 func binaryPathFromFields(fields map[string]any) (string, error) {
-	var extra []string
-	for k := range fields {
-		if k != "path" {
-			extra = append(extra, k)
-		}
-	}
+	extra := slices.DeleteFunc(slices.Sorted(maps.Keys(fields)), func(k string) bool { return k == "path" })
 	if len(extra) > 0 {
-		sort.Strings(extra)
 		return "", fmt.Errorf("unsupported provider profile binary fields: %s; binaries accept only 'path' and the deprecated 'harness' field was removed in 0.1.0",
 			strings.Join(extra, ", "))
 	}

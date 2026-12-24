@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/rhuss/sandcast/internal/component"
+	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/plan"
 	"github.com/rhuss/sandcast/internal/shell"
 	"github.com/rhuss/sandcast/internal/testutil"
@@ -20,7 +21,7 @@ const testDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef01234
 func testPlan(t *testing.T) *plan.Plan {
 	t.Helper()
 	user := plan.FinalUser{Name: "sandbox", UID: 1000, GID: 1000, Group: "sandbox", Home: "/home/sandbox", Created: true}
-	pkgs, err := plan.PackageFragment("apt-get", []string{"zsh", "iproute2", "nftables"})
+	pkgs, err := plan.PackageFragment("apt-get", []string{"zsh", "iproute2", "nftables"}, plan.PackageRepair{})
 	require.NoError(t, err)
 	miseText, err := plan.MiseFragment(user, "v2026.10.4", "linux-arm64")
 	require.NoError(t, err)
@@ -274,50 +275,35 @@ func TestCuratedRC(t *testing.T) {
 	assert.Equal(t, "_sandcast_path 2>/dev/null || true\nSANDCAST_RC_LOADED=1\nautoload -Uz compinit && compinit -C\n", CuratedRC(p))
 }
 
-// TestNeedsSessionEnvIgnoresOvermountDirs pins when an OpenShell image
-// carries the session environment script (spec 002 R-04 under P1 of the
-// reconciliation review): a base image PATH directory under the overmount
-// home never reaches a session PATH, so it is no reason for the script
-// either. An image with nothing else to export (no mise tools, no image
-// env, no extra directory outside the home) has no script, and its
-// sessions keep OpenShell's default PATH; image env or an extra directory
-// outside the home brings the script back.
-func TestNeedsSessionEnvIgnoresOvermountDirs(t *testing.T) {
+// TestNeedsSessionEnv pins which images carry the session environment script
+// (spec 002 R-04): every OpenShell image, and a container image with mise
+// tools. A base image PATH directory under the overmount home never gets into
+// it.
+func TestNeedsSessionEnv(t *testing.T) {
 	p := testPlan(t)
 	p.Shell = plan.Shell{Program: "bash", RCPath: plan.BashRCPath, RC: "alias ll='ls -l'\n"}
 	p.Components = slices.DeleteFunc(p.Components, func(c plan.Component) bool { return c.Key == "zsh" || c.Key == "go" })
-	p.Image.Env = nil
 	p.ImageFacts.Path = []string{"/sandbox/.venv/bin", "/usr/local/bin", "/usr/bin", "/bin"}
-	assert.False(t, NeedsSessionEnv(p), "a directory under the overmount home is no reason for the script")
-	// Nor is the image PATH the plan writes for such a base image (I1 of
-	// the round 2 review): the script never exports PATH.
-	p.Image.Env = []plan.EnvVar{{Name: "PATH", Value: "/usr/local/bin:/usr/bin:/bin"}}
-	assert.False(t, NeedsSessionEnv(p), "the image PATH is no reason for the script")
+	// A cleared base image variable (#18) is set empty in the image ENV, and
+	// the script unsets it in sessions.
+	p.Image.Env = []plan.EnvVar{{Name: "VIRTUAL_ENV", Value: ""}}
+	p.Image.Cleared = []string{"VIRTUAL_ENV"}
+	assert.True(t, NeedsSessionEnv(p))
 	got, err := Assemble(p)
 	require.NoError(t, err)
-	assert.NotContains(t, got, "COPY shell/sandcast-env.sh")
-	assert.NotContains(t, got, "[ -r /etc/profile.d/sandcast-env.sh ]")
-	assert.Contains(t, got, "sandcast_legacy_remove /etc/profile.d/sandcast-env.sh '"+plan.SessionEnvHeader+"'\n", "a script of a previous build is removed")
-	p.Image.Env = nil
-
-	p.ImageFacts.Path = append(p.ImageFacts.Path, "/usr/sbin")
-	assert.True(t, NeedsSessionEnv(p), "an extra directory outside the home")
-	p.ImageFacts.Path = p.ImageFacts.Path[:4]
-	p.Image.Env = []plan.EnvVar{{Name: "INPUTRC", Value: plan.InputRCPath}}
-	assert.True(t, NeedsSessionEnv(p), "image env")
-	got, err = Assemble(p)
-	require.NoError(t, err)
+	assert.Contains(t, got, "ENV VIRTUAL_ENV=\"\"\n")
 	assert.Contains(t, got, "COPY shell/sandcast-env.sh /etc/profile.d/sandcast-env.sh\n")
 	assert.NotContains(t, got, "sandcast_legacy_remove /etc/profile.d/sandcast-env.sh", "the COPY replaces a previous script")
 	assert.NotContains(t, plan.SessionEnvScriptFor(p), "/sandbox/.venv/bin")
 
-	// A cleared base image variable (#18) is set empty in the image ENV and
-	// brings the script, which unsets it in sessions.
-	p.Image.Env = []plan.EnvVar{{Name: "VIRTUAL_ENV", Value: ""}}
-	p.Image.Cleared = []string{"VIRTUAL_ENV"}
-	assert.True(t, NeedsSessionEnv(p), "a cleared variable")
+	p.Target = manifest.TargetContainer
+	p.Image = plan.ImageSetup{}
+	assert.False(t, NeedsSessionEnv(p), "a container image without mise tools")
 	got, err = Assemble(p)
 	require.NoError(t, err)
-	assert.Contains(t, got, "ENV VIRTUAL_ENV=\"\"\n")
-	assert.Contains(t, got, "COPY shell/sandcast-env.sh /etc/profile.d/sandcast-env.sh\n")
+	assert.NotContains(t, got, "COPY shell/sandcast-env.sh")
+	assert.NotContains(t, got, "[ -r /etc/profile.d/sandcast-env.sh ]")
+	assert.Contains(t, got, "sandcast_legacy_remove /etc/profile.d/sandcast-env.sh '"+plan.SessionEnvHeader+"'\n", "a script of a previous build is removed")
+	p.ImageFacts.Path = append(p.ImageFacts.Path, plan.MiseShimsDir)
+	assert.True(t, NeedsSessionEnv(p), "a container image whose base has mise tools")
 }

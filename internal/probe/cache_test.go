@@ -18,9 +18,9 @@ func TestCacheLayout(t *testing.T) {
 	require.NoError(t, c.StoreFacts(testDigest, "linux/arm/v7", Facts{}))
 
 	hex := strings.TrimPrefix(testDigest, "sha256:")
-	assert.FileExists(t, filepath.Join(c.Dir, "probe", "facts-v4", hex+"_linux-arm64.json"))
-	assert.FileExists(t, filepath.Join(c.Dir, "probe", "facts-v4", hex+"_linux-arm-v7.json"))
-	assert.FileExists(t, filepath.Join(c.Dir, "probe", "checks-v4", hex+"_linux-arm64", "go-0123456789ab.json"))
+	assert.FileExists(t, filepath.Join(c.Dir, "probe", "facts-v5", hex+"_linux-arm64.json"))
+	assert.FileExists(t, filepath.Join(c.Dir, "probe", "facts-v5", hex+"_linux-arm-v7.json"))
+	assert.FileExists(t, filepath.Join(c.Dir, "probe", "checks-v5", hex+"_linux-arm64", "go-0123456789ab.json"))
 
 	f, ok := c.LookupFacts(testDigest, "linux/arm64")
 	require.True(t, ok)
@@ -51,7 +51,7 @@ func TestCacheFormatVersion(t *testing.T) {
 	env := []EnvVar{{Name: "VIRTUAL_ENV", Value: "/sandbox/.venv"}}
 	bins := []BinHits{{Name: "go", Paths: []string{"/usr/bin/go"}, Real: []string{"/usr/lib/go/bin/go"}}, {Name: "gofmt"}}
 	require.NoError(t, c.StoreFacts(testDigest, "linux/arm64", Facts{PackageManager: "apt-get", HomeRCResetsPath: []string{".bashrc"}, Env: env}))
-	require.NoError(t, c.StoreCheck(testDigest, "linux/arm64", CheckResult{ComponentKey: "go", CheckHash: hash, Status: StatusPresent, Paths: []string{"/usr/bin/go"}, Bins: bins}))
+	require.NoError(t, c.StoreCheck(testDigest, "linux/arm64", CheckResult{ComponentKey: "go", CheckHash: hash, Status: StatusPresent, Bins: bins}))
 	f, ok := c.LookupFacts(testDigest, "linux/arm64")
 	require.True(t, ok)
 	assert.Equal(t, "apt-get", f.PackageManager)
@@ -59,9 +59,8 @@ func TestCacheFormatVersion(t *testing.T) {
 	assert.Equal(t, env, f.Env)
 	r, ok := c.LookupCheck(testDigest, "linux/arm64", "go", hash)
 	require.True(t, ok)
-	assert.Equal(t, []string{"/usr/bin/go"}, r.Paths)
 	assert.Equal(t, bins, r.Bins)
-	assert.Equal(t, 4, FormatVersion)
+	assert.Equal(t, 5, FormatVersion)
 }
 
 func TestCacheMisses(t *testing.T) {

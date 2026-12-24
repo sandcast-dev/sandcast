@@ -132,6 +132,7 @@ func TestSnippets(t *testing.T) {
 						"PATH=" + bin + ":/usr/bin:/bin",
 						"HOME=" + project,
 						"TMPDIR=" + tmp,
+						"LC_ALL=C",
 						"SANDCAST_STUB_RC=" + itoa(rc),
 					}
 					if rc == 130 {
