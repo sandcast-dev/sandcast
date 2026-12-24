@@ -44,7 +44,7 @@ claims:
     kind: connects
     elements: [a_lock, t_lock, t_mise]
     text: sandcast lock runs the host mise for the mise tools of the manifest and writes the lockfile.
-    sources: ["sandcast:README.md:54-58", "sandcast:internal/mise/lockcmd.go:134-147"]
+    sources: ["sandcast:README.md:54-58", "sandcast:internal/mise/lockcmd.go:138-151"]
   - id: build-reads-files
     kind: connects
     elements: [a_read]
@@ -64,7 +64,7 @@ claims:
     kind: connects
     elements: [a_image]
     text: The build produces the image in two passes.
-    sources: ["sandcast:internal/build/build.go:108-114", "sandcast:internal/build/build.go:237-246"]
+    sources: ["sandcast:internal/build/build.go:120-128", "sandcast:internal/build/stage.go:13-31", "sandcast:internal/build/final.go:15-38"]
   - id: image
     kind: label
     elements: [image]
@@ -74,12 +74,12 @@ claims:
     kind: connects
     elements: [a_profiles]
     text: The build writes the adapted provider profiles.
-    sources: ["sandcast:README.md:13", "sandcast:internal/build/build.go:192-208"]
+    sources: ["sandcast:README.md:13", "sandcast:internal/build/adapt.go:39-50"]
   - id: profiles
     kind: label
     elements: [profiles]
     text: The OpenShell provider profiles that the component definitions name, with the binaries rewritten to the paths inside this image.
-    sources: ["sandcast:README.md:13", "sandcast:internal/plan/plan.go:934-956", "sandcast:internal/profile/adapt.go:98-104"]
+    sources: ["sandcast:README.md:13", "sandcast:internal/plan/plan.go:1036-1052", "sandcast:internal/profile/adapt.go:98-104"]
   - id: image-to-gateway
     kind: connects
     elements: [a_pull, t_image]
