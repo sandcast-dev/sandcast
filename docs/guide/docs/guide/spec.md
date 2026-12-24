@@ -4,20 +4,21 @@ Status: approved by the author on 2026-12-23. Baseline: sandcast a6b5a4d (main),
 
 ## Why
 
-Slots marked `(author)` have no source that states them. The author approved their text on 2026-12-23.
+Slots marked `(author)` have no source that states them. The author approved their text on 2026-12-23, and changed Problem, Outcome, and the first use case on 2026-12-24.
 
-**Problem.** (author) You want to run a coding agent in a sandbox, so that it cannot reach everything on your machine. The generic sandbox image does not have your languages, your tools or your shell, so you either work without them or maintain a hand-written image. When you add a tool yourself, the sandbox still blocks its network access until somebody writes a matching rule for it.
+**Problem.** (author) OpenShell runs AI agents in sandboxes and limits what they can reach. It starts each sandbox from a container image, but it does not say how to create an image that fits your work. The default image has neither the tools of your project nor your shell setup, nor the MCP servers, plugins, and skills of your coding agent. When you add a tool yourself, the sandbox still blocks its network access until somebody writes a matching rule for it.
 
-**Outcome.** (author) You have a sandbox image that contains your project's tools and your own shell setup, together with the network profiles that fit exactly that image. The description of the image is a handful of files in your repository, so you and your CI can build it again without an agent.
+**Outcome.** (author) Your local development environment is available in the sandbox. You have an image with your project's tools, your shell setup, and the parts of your Claude Code setup that you chose, together with the provider profiles that fit exactly this image. The description of the image is a handful of files in your repository, so you and your CI can build it again without an agent.
 
 **Use cases.** (author, situations only)
-1. You start an agent on a Go project and the sandbox image has no Go toolchain. The capture proposes components from your project files and host tools, and the build installs what the base image does not have in the right version (`sandcast:internal/capture/match.go:93-194`, `sandcast:internal/plan/delta.go:142-164`).
-2. Your team wants every member and the CI job to use the same tool versions in the sandbox. The manifest and the lockfile are committed, and the build installs the locked versions with checksums (`sandcast:internal/fsutil/layout.go:11-23`, `sandcast:internal/plan/fragments.go:111-136`).
-3. You run an OpenShell gateway for several projects and need network rules that match the paths inside each image. The build rewrites the binary paths of every provider profile, and `sandcast profiles import` sends the result to the gateway (`sandcast:internal/profile/adapt.go:93-113`, `sandcast:internal/pipeline/profiles.go:264-361`).
-4. You need a tool that sandcast does not know. You describe it in a component file or store an install fragment, and a working fragment can become a recipe (`sandcast:internal/plan/plan.go:305-374`, `sandcast:internal/build/promote.go:38-118`).
+1. Your agent knows your MCP servers, plugins, and skills on your machine, but not in the sandbox. The capture lists what Claude Code uses on the host, and you choose what goes into the image (`sandcast:skills/capture/SKILL.md:37-73`).
+2. You start an agent on a Go project and the sandbox image has no Go toolchain. The capture proposes components from your project files and host tools, and the build installs what the base image does not have in the right version (`sandcast:internal/capture/match.go:93-194`, `sandcast:internal/plan/delta.go:142-164`).
+3. Your team wants every member and the CI job to use the same tool versions in the sandbox. The manifest and the lockfile are committed, and the build installs the locked versions with checksums (`sandcast:internal/fsutil/layout.go:11-23`, `sandcast:internal/plan/fragments.go:111-136`).
+4. You run an OpenShell gateway for several projects and need network rules that match the paths inside each image. The build rewrites the binary paths of every provider profile, and `sandcast profiles import` sends the result to the gateway (`sandcast:internal/profile/adapt.go:93-113`, `sandcast:internal/pipeline/profiles.go:264-361`).
+5. You need a tool that sandcast does not know. You describe it in a component file or store an install fragment, and a working fragment can become a recipe (`sandcast:internal/plan/plan.go:305-374`, `sandcast:internal/build/promote.go:38-118`).
 
 **Components.**
-- sandcast turns a project directory into a sandbox image that contains the project's tools, and writes the network profiles for that image (`sandcast:README.md:3-5`).
+- sandcast turns a project directory into a sandbox image that contains the project's tools, and writes the provider profiles for that image (`sandcast:README.md:3-5`).
 - OpenShell is an open-source runtime that executes autonomous AI agents in isolated sandboxes and lets them reach only the files, credentials and network destinations that a policy allows (`openshell:docs/about/overview.mdx:11`).
 - mise installs development tools and selects their versions for each project. Its lockfile records the exact versions (`mise:docs/dev-tools/index.md:7`, `mise:docs/dev-tools/mise-lock.md:8-11`).
 - Claude Code is the coding agent that runs the two sandcast skills in this release (`sandcast:README.md:11`). No pinned source of its own, see decided question 2.

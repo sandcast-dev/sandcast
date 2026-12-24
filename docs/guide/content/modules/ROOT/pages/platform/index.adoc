@@ -1,8 +1,8 @@
 = Platform overview
 
 // Sources:
-// why:use-cases@2a43920e
-// why:outcome@4b5fc80b
+// why:use-cases@d3721aeb
+// why:outcome@a3a736e8
 // openshell:docs/about/overview.mdx:11
 // openshell:docs/how-it-works/gateways/overview.mdx:11-19
 // openshell:docs/how-it-works/workspaces.mdx:11-14,28-32,49-68
