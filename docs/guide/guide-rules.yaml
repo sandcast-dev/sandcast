@@ -62,13 +62,13 @@ rules:
         message: "cover overmount_home"
       - pattern: 'full reference'
         message: "say that a committed manifest contains the full reference"
-  # Install sandcast: the source build, the mise trap with its workaround, and the skills.
+  # Install sandcast: the source build, the oldest podman and mise, and the skills.
   - glob: content/modules/ROOT/pages/developer/install.adoc
     require:
       - pattern: 'make build'
         message: "build sandcast from source with make build"
-      - pattern: 'lockfile_version = 3'
-        message: "show the workaround for a newer mise"
+      - pattern: '2026\.9\.16'
+        message: "name the oldest mise that sandcast lock accepts"
       - pattern: 'sandcast skills (install|check)'
         message: "show how to install and check the skills"
       - pattern: 'podman version'
