@@ -1,29 +1,35 @@
 = Build for another architecture
 
 // Sources:
-// sandcast:docs/guides/cross-arch.md:3-4,15-26,54-79
-// sandcast:internal/pipeline/pipeline.go:156-169,335-344,358-365,606-636
+// sandcast:docs/guides/cross-arch.md:3-4,7-27,56-85
+// sandcast:internal/pipeline/pipeline.go:314-325,335-344,358-365,603-638
+// sandcast:internal/pipeline/platform.go:13-113
+// sandcast:internal/pipeline/probe.go:43-70
+// sandcast:internal/plan/plan.go:205-227
 // sandcast:internal/mise/platform.go:8-22,35-39
 // sandcast:internal/cli/root.go:71
 // sandcast:internal/cli/plan.go:44-60,72,87-90
-// sandcast:internal/cli/build.go:69,82-95,132-138
+// sandcast:internal/cli/build.go:69,82-95,133-141
 // sandcast:internal/cli/verify.go:49-71,87-88
-// sandcast:internal/cli/lock.go:32-53,75,105
-// sandcast:internal/cli/init.go:76-89
+// sandcast:internal/cli/lock.go:34-57,75,109,114-129
+// sandcast:internal/cli/init.go:56-60,76-90
 // sandcast:internal/cli/profiles.go:143-165,186-252
 // sandcast:internal/pipeline/profiles.go:115-130
-// sandcast:internal/build/resolve.go:35-72,103-112
+// sandcast:internal/build/resolve.go:39-76,130-140
 // sandcast:components/uv.yaml:13-15
 // sandcast:internal/version/version.go:21
 // sandcast:internal/manifest/manifest.go:42,251,315-316
 // sandcast:internal/component/types.go:45-48
 // sandcast:components/rust.yaml:30-32
-// sandcast:internal/plan/notices.go:25-29
-// sandcast:internal/probe/probe.go:94-96,224-267
+// sandcast:internal/plan/notices.go:31-37
+// sandcast:internal/probe/probe.go:102-106,224-267
 // sandcast:internal/engine/engine.go:59-75,106-110
-// sandcast:internal/engine/exec.go:35-48,100-112,291-312,357-414
-// sandcast:internal/build/build.go:104-108,202-208,237-246,289-305
-// sandcast:internal/pipeline/build.go:56-76,83-84
+// sandcast:internal/engine/exec.go:34-47,100-112,285-301,346-404
+// sandcast:internal/build/build.go:104-108
+// sandcast:internal/build/adapt.go:43-49
+// sandcast:internal/build/final.go:15-38
+// sandcast:internal/build/push.go:16-85
+// sandcast:internal/pipeline/build.go:49-65,83-121
 // sandcast:base-images.yaml:13-22
 // sandcast:.github/workflows/ci.yml:42-43
 // openshell:crates/openshell-cli/src/main.rs:87-110,498-506
@@ -80,10 +86,11 @@ It uses the first of these values that is set:
 
 . The option `--platform`
 . The field `platform` in the manifest
-. The architecture of the machine on which `sandcast` runs
+. The architecture of the machine on which podman runs the containers, normally your own machine
 
-The third value does not depend on podman.
-If an arm64 laptop uses a remote amd64 host and you set no platform, sandcast still builds for `linux/arm64`.
+If podman on an arm64 laptop uses a remote amd64 host and you set no platform, sandcast builds for `linux/amd64`.
+If podman does not report its architecture within 15 seconds, sandcast uses the one of its own binary and prints a message.
+You must set the platform if the image has to run on another architecture than the machine on which podman runs the containers.
 
 . If a registry delivers the image, set the image name in `.sandcast/manifest.yaml`.
 `<user>` is your account at the registry:
@@ -106,13 +113,13 @@ If the manifest has a `tag`, use that one instead.
 platform: linux/amd64
 ----
 +
-Otherwise pass `--platform` to each `sandcast plan` and each `sandcast build`.
+Otherwise pass `--platform` to each `sandcast plan` and each `sandcast build`, unless podman runs the containers on a machine with this architecture.
 The build makes its own plan and does not take over the option from an earlier one.
 The commands on this page contain the option.
 
 . Lock the tools for all platforms that you build for.
-`sandcast lock` uses mise and not podman, so you can run it on your own machine for both platforms.
-If the project has no lockfile yet, read xref:developer/install.adoc#newer-mise[Prepare a new project for a newer mise] first, because a recent mise can fail without one.
+With `--platform`, `sandcast lock` needs only mise and not podman, so you can run it on your own machine for both platforms.
+Without the option, it locks one platform only: the one in the manifest, or else the one of the machine on which podman runs the containers.
 +
 Check: the line names both platforms (`linux-x64` stands for `linux/amd64`), and no line starts with `failed:`.
 +
@@ -127,6 +134,14 @@ sandcast lock --platform linux/arm64,linux/amd64
 ----
 
 If a tool has no entry for the platform, the plan and the build stop with `the lockfile does not cover linux-x64`.
+This also happens if the platform comes from a remote podman host and the lockfile covers only your own machine.
+The message then ends with a line that says so:
+
+----
+the platform linux/amd64 was taken from the engine host, because neither --platform nor the manifest names one; run "sandcast lock --platform linux/amd64" to add it to the lockfile
+----
+
+In both cases, repeat the command above, which names both platforms.
 xref:developer/update-tools.adoc[Update tools and rebuild] explains how an entry gets lost and why you should always name all platforms.
 
 `sandcast verify` has no `--platform` option.
@@ -168,12 +183,18 @@ sandcast build --platform linux/amd64 --verify --push=false
 ----
 // expect: exit 0 and contains " 0 failed"
 
-. <<check-architecture,Check the architecture>>, then deliver the image as shown in xref:platform/gateway.adoc[Prepare the gateway and deliver images].
+. <<check-architecture,Check the architecture>>, and then log in to the registry and push the image:
++
+[source,bash]
+----
+podman login quay.io
+podman push quay.io/<user>/greeter:latest
+----
 
 [#emulation-notice]
 === What the emulation notice means
 
-`sandcast plan` and `sandcast build` print this notice if the plan installs Rust and podman runs on another architecture:
+`sandcast plan` and `sandcast build` print this notice if the plan installs Rust and the platform that you set differs from the architecture of the machine on which podman runs the containers:
 
 ----
 notice: emulation: rust: building linux/amd64 on an arm64 engine host; rust is known to fail under QEMU user emulation, see docs/guides/cross-arch.md
@@ -190,7 +211,7 @@ For a project with Rust, use a machine with the right architecture.
 No notice does not mean that the build runs natively.
 sandcast prints it only for components with `emulation_unsafe: true`, and among the components that it ships, only `rust` has this mark.
 All other tools are installed under emulation without a notice.
-The notice is also missing if sandcast cannot get the architecture from `podman info`.
+The notice is also missing if sandcast cannot get the architecture from `podman info` within 15 seconds.
 To find out whether a build is emulated, compare the platform with the architecture that podman reports:
 
 [source,bash]
@@ -265,7 +286,8 @@ Without a named connection, set `CONTAINER_HOST` to the `ssh://` address and `CO
 sandcast passes these variables on to podman.
 
 . Build and verify the image in the same terminal.
-The manifest must contain the image name from <<prepare>>:
+The manifest must contain the image name from <<prepare>>, and the lockfile must cover `linux/amd64`.
+With this connection, `linux/amd64` is also the default, but with the option the command builds for this platform on every podman host:
 +
 Check: the last line reports `0 failed`.
 +
@@ -284,7 +306,8 @@ podman login quay.io
 podman push quay.io/<user>/greeter:latest
 ----
 
-. Go back to podman on your own machine:
+. Go back to podman on your own machine.
+If you set no platform, sandcast then uses the one of your own machine again:
 +
 [source,bash]
 ----
@@ -384,4 +407,4 @@ podman image inspect --format '{{.Os}}/{{.Architecture}}' quay.io/<user>/greeter
 ----
 // expect: contains "linux/amd64"
 
-xref:platform/gateway.adoc[Prepare the gateway and deliver images] continues with the push and the profiles.
+After the push, xref:platform/gateway.adoc[Prepare the gateway and deliver images] shows how a cluster gets access to a private registry and how to import the profiles.

@@ -226,7 +226,7 @@ rules:
       - pattern: 'by default for .?applehv'
         message: "the Rosetta default changed between podman releases"
       - pattern: '^CONTAINER_CONNECTION=\S+ sandcast lock'
-        message: "sandcast lock uses no container engine"
+        message: "with --platform, sandcast lock asks no container engine"
   # Manage provider profiles: lint, flags, import and its conflicts, scopes, removal.
   - glob: content/modules/ROOT/pages/platform/profiles.adoc
     require:
