@@ -1,16 +1,19 @@
 = Commands
 
 // Sources:
-// sandcast:internal/cli/root.go:74-79,87-110,134-149,153-203,203-223,229-264
+// sandcast:internal/cli/root.go:74-79,87-110,135-151,153-203,205-227,229-264
+// sandcast:internal/proc/proc.go:15-33
 // sandcast:internal/cli/exit.go:11-80
-// sandcast:internal/cli/output.go:13-22
+// sandcast:internal/cli/output.go:13-22,37-52
+// sandcast:internal/safetext/safetext.go:12-20
 // sandcast:internal/cli/env.go:28-68
 // sandcast:internal/fsutil/layout.go:76-95,137-164,203-226
 // sandcast:internal/engine/detect.go:36-65
-// sandcast:internal/build/build.go:108-114,190-200
+// sandcast:internal/build/build.go:120-162,190-200
 // sandcast:internal/cli/init.go:18-121
+// sandcast:internal/pipeline/platform.go:21-23,36-113
 // sandcast:internal/profile/adapt.go:92-112,140-159,230-256
-// sandcast:internal/manifest/manifest.go:476-492,624-646
+// sandcast:internal/manifest/manifest.go:476-492,609-642
 // sandcast:internal/cli/manifest.go:26-161
 // sandcast:internal/cli/baseimages.go:9-59
 // sandcast:internal/pipeline/pipeline.go:69-113
@@ -21,33 +24,42 @@
 // sandcast:internal/version/version.go:9-46
 // sandcast:CHANGELOG.md:107
 // sandcast:internal/cli/capture.go:15-104
-// sandcast:internal/capture/match.go:31-35,57-74,92-95,141-192,321-330
-// sandcast:internal/cli/lock.go:14-108
-// sandcast:internal/mise/lockcmd.go:71-76,96-109,134-151,291-307
+// sandcast:internal/capture/match.go:31-35,57-74,92-95,141-192,323-334
+// sandcast:internal/cli/lock.go:16-129
+// sandcast:internal/mise/lockcmd.go:71-76,96-109,138-156,291-307
 // sandcast:internal/cli/probe.go:16-107
-// sandcast:internal/pipeline/probe.go:35-162
-// sandcast:internal/probe/probe.go:225-242
+// sandcast:internal/pipeline/probe.go:39-187
+// sandcast:internal/probe/probe.go:134-136,225-242
+// sandcast:internal/probe/prune.go:34-78
 // sandcast:internal/cli/plan.go:13-122
-// sandcast:internal/pipeline/pipeline.go:156-228,250-285,321-329,356-395,609-636
-// sandcast:internal/plan/types.go:31-60,328-333
-// sandcast:internal/plan/plan.go:203-215,601-609
+// sandcast:internal/pipeline/pipeline.go:159-216,240-275,314-325,356-395,606-638
+// sandcast:internal/plan/types.go:31-60,367-387
+// sandcast:internal/plan/notices.go:10-38
+// sandcast:internal/plan/plan.go:205-227,601-609
 // sandcast:internal/plan/encode.go:369-401
 // sandcast:internal/plan/references.go:27-49
 // sandcast:internal/component/conflicts.go:9-18
-// sandcast:internal/cli/build.go:22-264
-// sandcast:internal/pipeline/build.go:37-114
-// sandcast:internal/build/build.go:25-28,115-307
+// sandcast:internal/cli/build.go:23-269
+// sandcast:internal/pipeline/build.go:37-121
+// sandcast:internal/build/build.go:25-28,66-74,80-97
+// sandcast:internal/build/context.go:17-53
+// sandcast:internal/build/log.go:65-75
+// sandcast:internal/build/stage.go:13-76
+// sandcast:internal/build/adapt.go:16-68
+// sandcast:internal/build/links.go:252-305
+// sandcast:internal/build/final.go:15-70
+// sandcast:internal/build/push.go:16-90
 // sandcast:internal/cli/verify.go:21-103
 // sandcast:internal/verify/verify.go:28-41
 // sandcast:internal/cli/profiles.go:45-279
-// sandcast:internal/pipeline/profiles.go:114-168,230-397
+// sandcast:internal/pipeline/profiles.go:115-167,229-396
 // sandcast:internal/profile/index.go:22-31
 // sandcast:internal/gateway/openshell.go:25-30,101-163
 // openshell:crates/openshell-cli/src/main.rs:98-120,497-526
 // sandcast:internal/cli/harness.go:13-126
-// sandcast:internal/harness/adapter.go:84-92
+// sandcast:internal/harness/adapter.go:86-94
 // sandcast:internal/harness/claudecode/component.go:29-39
-// sandcast:internal/harness/claudecode/discover.go:101-125
+// sandcast:internal/harness/claudecode/discover.go:95-127
 // sandcast:internal/cli/skills.go:12-100
 // sandcast:internal/skills/install.go:23-68
 // sandcast:internal/skills/check.go:20-94
@@ -115,8 +127,15 @@ Commands that use no container engine ignore it.
 
 |`--verbose`
 |`false`
-|Print the engine command lines to stderr, and for `build` also the output of the engine.
+|Print the engine command lines to stderr, and for `build` also the lines of `build.log`.
 |===
+
+[#default-platform]
+=== Default platform
+
+`lock`, `probe`, `plan`, and `build` use the platform in `--platform`, else `platform` in the manifest.
+Without both, they use the architecture of the machine on which the container engine runs.
+If the engine does not report it within 15 seconds, they use the platform of the `sandcast` binary and print a message to stderr.
 
 [#exit-codes]
 == Exit codes
@@ -142,7 +161,7 @@ Some invalid files give 1 instead of 2, for example a component definition with 
 
 |`130`
 |You interrupted the command with Ctrl-C, or it received SIGTERM.
-sandcast stops its child processes first; a second Ctrl-C ends it at once.
+sandcast stops its child processes first and gives each one up to 15 seconds; a second Ctrl-C ends it at once.
 |===
 
 The sections of the commands name exit codes only where they add to this table.
@@ -151,8 +170,8 @@ The sections of the commands name exit codes only where they add to this table.
 == Output to stdout and stderr
 
 Results go to stdout.
-Progress, such as `probing ...`, and errors go to stderr.
-Most errors end with a line that starts with `sandcast:`.
+Progress, such as `planning ...`, `probing ...`, and `building ...`, and errors go to stderr.
+Most errors end with a message that starts with `sandcast:` and can have several lines.
 There are exceptions, for example a conflict in `plan`, which prints only lines that start with `conflict:`, failed checks, the `failed:` lines of `lock`, diagnostics, and existing ids in `profiles import`.
 These lines are less obvious:
 
@@ -177,8 +196,8 @@ These lines are less obvious:
 |Other notices, for example about emulation or a failed pull of the base image, and the `conflict:` lines
 
 |`build`
-|The report, with the notices of the plan and about emulation
-|The same notices before the build starts; `unresolved:` and `conflict:` lines if the plan cannot be built; the last 25 lines of the log if the image build fails, but not with `--verbose` or `--json`
+|The report, with the notices of the plan, about emulation, and of the build itself, such as `unscanned-archive`
+|The notices of the plan and about emulation before the build starts; most notices of the build itself while it runs, and `slow-scan`, which is not in the report; `unresolved:` and `conflict:` lines if the plan cannot be built; the last 25 lines of the log if the image build fails, but not with `--verbose` or `--json`
 
 |`profiles import`
 |The result for each profile
@@ -189,7 +208,9 @@ These lines are less obvious:
 |The skills that do not match
 |===
 
-A terminal therefore shows these notices of `build` twice.
+A terminal therefore shows most notices of `build` twice.
+
+Control characters in the text of an image or a build appear in an escaped form, such as `\x1b`, except in the build output of `--verbose`.
 
 [#json-output]
 == JSON output
@@ -217,7 +238,7 @@ Optional keys are missing if they have no value.
 * A mistyped command, such as `sandcast bild`, exits with 1.
 * An unknown flag, such as `sandcast lock --bmp`, exits with 2.
 * `sandcast plan` exits with 0 if a component is unresolved, but `sandcast build` then exits with 2 unless the component is optional.
-Look at `unresolved` in the JSON output of `plan`, an array of objects with `key`, `reason`, and, if it is true, `optional`.
+Look at `unresolved` in the JSON output of `plan`, an array of objects with `key` and `reason`, and the optional keys `optional` and `path_bins`.
 * `sandcast promote` waits for an answer unless you use `--yes`.
 
 xref:platform/ci.adoc[Build in CI] shows a complete workflow.
@@ -256,7 +277,7 @@ sandcast init [flags]
 A digest is refused.
 
 |`--platform <platform>`
-|Not set, so the platform of your machine applies later
+|Not set, so the <<default-platform,platform of the container engine>> applies later
 |`linux/amd64` or `linux/arm64`, written to the manifest.
 
 |`--push`
@@ -483,7 +504,7 @@ sandcast lock [flags]
 |Flag |Default |Meaning
 
 |`--platform <platform>`
-|`platform` in the manifest, else the platform of your machine
+|`platform` in the manifest, else the <<default-platform,platform of the container engine>>
 |`linux/amd64` or `linux/arm64`.
 Repeat the flag or separate the values with commas.
 
@@ -494,6 +515,7 @@ Repeat the flag or separate the values with commas.
 
 Reads:: The manifest, the component definitions, and the existing lockfile.
 It runs the mise of your machine.
+It asks the container engine only for the <<default-platform,default platform>>, and also works without an engine.
 Writes:: `.sandcast/mise.lock`, if something changed.
 A tool that fails keeps its old entry.
 If the version of a tool changes, platforms that you did not name can lose their entry, without a message, so name all of them.
@@ -523,7 +545,7 @@ sandcast probe [<ref>] [flags]
 A name from `base-images list` does not work here.
 
 |`--platform <platform>`
-|`platform` in the manifest, else the platform of your machine
+|`platform` in the manifest, else the <<default-platform,platform of the container engine>>
 |`linux/amd64` or `linux/arm64`.
 
 |`--target <target>`
@@ -539,7 +561,7 @@ The output has a second table, with the components of the manifest, whenever the
 This table shows the base image as it is: a component that `plan` marks as `shadow` can be `skip` here.
 
 Reads:: The manifest, which is optional with `<ref>`, the component definitions, and the image, which it pulls.
-Writes:: The probe cache in the user cache.
+Writes:: The probe cache in the user cache, from which it can also delete xref:reference/files.adoc#cache-directory[old entries].
 JSON:: `reference`, `facts`, `delta`, `container_started`, `probed`
 See also:: xref:platform/base-images.adoc[Provide a base image], xref:reference/files.adoc[Files, cache and variables]
 
@@ -561,7 +583,7 @@ sandcast plan [flags]
 |`openshell` or `container`.
 
 |`--platform <platform>`
-|`platform` in the manifest, else the platform of your machine
+|`platform` in the manifest, else the <<default-platform,platform of the container engine>>
 |`linux/amd64` or `linux/arm64`.
 
 |`--no-cache`
@@ -599,16 +621,18 @@ sandcast build [flags]
 |`openshell` or `container`.
 
 |`--platform <platform>`
-|`platform` in the manifest, else the platform of your machine
+|`platform` in the manifest, else the <<default-platform,platform of the container engine>>
 |`linux/amd64` or `linux/arm64`.
 
 |`--verify`
 |`false`
 |Run the checks of <<sandcast-verify,`verify`>> after the build.
+If one fails, sandcast does not push the image.
 
 |`--push`
 |`push` of the target in the manifest
 |Push the image.
+With `--verify`, sandcast pushes only after all checks have passed.
 `--push=false` prevents a push that the manifest asks for.
 
 |`--no-cache-layers`
@@ -620,13 +644,6 @@ sandcast build [flags]
 |Keep the image of the first pass as `<image>:sandcast-stage`.
 |===
 
-[WARNING]
-====
-The push happens before the checks of `--verify`.
-If a check fails, the image is already in the registry.
-Use `--verify --push=false`, and push with podman afterwards.
-====
-
 * The command always makes a new plan, so you do not need to run `plan` first, and changes that you make to `plan.yaml` are lost.
 * For the target `openshell`, the report contains a line `sandbox create: openshell sandbox create --from <image>`.
 This command attaches no provider, see xref:developer/run-sandbox.adoc[Start a sandbox].
@@ -634,9 +651,11 @@ This command attaches no provider, see xref:developer/run-sandbox.adoc[Start a s
 Reads:: The same as <<sandcast-plan,`plan`>>.
 If the `openshell` CLI is installed, a build for `openshell` can also ask it for its gateways and checks the selected one, to warn about an image name that starts with `localhost/`.
 Writes:: The image, and in `.sandcast/build/<target>/`, among others, the files of the plan, `Containerfile`, `Containerfile.final`, `build.log`, and `profiles/`; with `--verify` also `verify.yaml`, and for the target `container` the list of allowed domains.
-If a step between the first pass and the end of the second fails, the image of the first pass stays as `<image>:sandcast-debug`.
+If a step between the first pass and the end of the second fails or is interrupted, the image of the first pass stays as `<image>:sandcast-debug`.
 Exit codes:: 1 if the build, the push, or a check fails; 2 if a component is unresolved and not optional, or for the same reasons as `plan`.
-JSON:: `image`, `pushed`, `containerfile`, `build_log`, `flagged`, `resolutions`, `notices`; optional `image_ref`, `sandbox_create`, `digest`, `stage_image`, `profiles`, `allowed_domains`, `verify`, `error`
+The build also fails if the sandbox directory could still provide a tool after the installation, and the push if another build has replaced the image.
+JSON:: `image`, `pushed`, `containerfile`, `build_log`, `flagged`, `resolutions`, `notices`; optional `image_ref`, `sandbox_create`, `digest`, `stage_image`, `profiles`, `allowed_domains`, `verify`, `error`.
+`build_log` is empty if there is no log, for example because sandcast had to remove it after the push.
 See also:: xref:developer/fix-builds.adoc[Fix a failed build], xref:platform/ci.adoc[Build in CI], xref:reference/image.adoc[Image contents]
 
 [#sandcast-verify]
