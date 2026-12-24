@@ -2,7 +2,7 @@
 
 // Sources:
 // sandcast:skills/capture/SKILL.md:9-20,37-49,60-66,85-99,103-128,132-153,364-384
-// sandcast:skills/build/SKILL.md:9-10,205-243,253-265
+// sandcast:skills/build/SKILL.md:9-10,209-247,253-265
 // sandcast:internal/capture/match.go:141-196
 // sandcast:internal/component/types.go:33-44,64-68,92-95
 // sandcast:internal/manifest/manifest.go:37-66
@@ -11,23 +11,31 @@
 // sandcast:internal/fsutil/layout.go:12-23,203-226
 // sandcast:components/claude-code.yaml:7-14
 // sandcast:components/node.yaml:16
-// sandcast:internal/cli/lock.go:36-54,105
+// sandcast:internal/cli/lock.go:39-57,109
 // sandcast:internal/mise/lock.go:250-302
-// sandcast:internal/mise/lockcmd.go:134-147
+// sandcast:internal/mise/lockcmd.go:138-151
 // mise:README.md:62
-// sandcast:internal/probe/probe.go:36-43,57-91,226-267
-// sandcast:internal/probe/script.go:16-22
+// sandcast:internal/probe/probe.go:35-43,63-136,226-267
+// sandcast:internal/probe/script.go:17-26
 // sandcast:internal/probe/cache.go:42-52
-// sandcast:internal/plan/delta.go:36-52,73-178
+// sandcast:internal/probe/prune.go:11-18,34-78
+// sandcast:internal/plan/delta.go:43-173
+// sandcast:internal/plan/links.go:12-19
 // sandcast:internal/plan/types.go:11-17,175-180
-// sandcast:internal/plan/plan.go:295-301,305-364,507-510,900-935
+// sandcast:internal/plan/plan.go:295-301,326-490,507-510,999-1034
 // sandcast:internal/plan/references.go:32-49
 // sandcast:internal/plan/select.go:38-120,149-163
-// sandcast:internal/plan/fragments.go:18,28-74
+// sandcast:internal/plan/fragments.go:18,29-75
 // sandcast:base-images.yaml:8-16
 // sandcast:internal/cli/build.go:69-81
-// sandcast:internal/build/build.go:62-63,108-114,146-158,175-208,228-246
-// sandcast:internal/build/resolve.go:38-72,103-142
+// sandcast:internal/pipeline/platform.go:36-50,86-113
+// sandcast:internal/pipeline/build.go:68-121
+// sandcast:internal/build/build.go:62-63,120-162
+// sandcast:internal/build/stage.go:13-31
+// sandcast:internal/build/links.go:29-46,252-305
+// sandcast:internal/build/adapt.go:16-68
+// sandcast:internal/build/final.go:15-38
+// sandcast:internal/build/resolve.go:39-76,130-169
 // sandcast:internal/build/assemble.go:85-94
 // sandcast:internal/verify/verify.go:121-150,320-330
 // sandcast:internal/pipeline/pipeline.go:397-422
@@ -79,6 +87,7 @@ To find out which tools the base image already contains, sandcast starts a throw
 This _probe_ records the operating system, the package manager, the user and the shells, and it runs the check of every component.
 
 sandcast caches the result for each image digest and platform, and later runs start a container only for checks that are not cached yet, for example after you add a component.
+When sandcast stores a new result, it deletes results that are older than 30 days.
 It still pulls the base image each time to follow a tag that has moved.
 If the pull fails, it uses the local copy and prints a notice, so you can be working with an older image.
 
@@ -117,8 +126,9 @@ If the base image then has a different version, the component is `unresolvable`,
 
 Two more rules can surprise you in a plan:
 
-* A tool that the base image has only under `/sandbox` counts as missing.
-OpenShell mounts the sandbox directory at that path, and depending on the runtime this hides what the image stores there.
+* For an OpenShell image, sandcast does not use a tool of the base image that exists only under `/sandbox`, or that the shell finds through a link that leads there.
+OpenShell mounts the sandbox directory at that path, so its files can hide or replace the tool.
+The build removes such a link and installs the tool in another place, see xref:platform/base-images.adoc#tools-below-sandbox[Tools below /sandbox].
 * The plan can contain components that you did not ask for, such as `iproute2` and `nftables`, which OpenShell sandbox images need.
 
 `sandcast plan` is only a preview, because `sandcast build` always makes a new plan.
@@ -150,6 +160,8 @@ The same profiles are also in `.sandcast/build/<target>/profiles/`, where the im
 
 `sandcast verify` runs the check of every component again, now in the finished image and as the user of that image.
 `sandcast build --verify` does the same directly after the build.
+If you also ask for a push, with `--push` or with `push: true` in the manifest, sandcast pushes the image only after all checks have passed.
+Without `--verify`, it pushes an image that nobody has checked.
 
 For an OpenShell image, the checks also run in login and interactive shells with the reduced environment that OpenShell gives a session.
 This finds tools that are missing from the `PATH` of a session.
@@ -188,6 +200,7 @@ A fragment is as reproducible as the commands in it.
 These inputs only make images differ, but a missing Claude Code skill or local plugin marketplace stops both `sandcast plan` and `sandcast build`.
 This happens when the manifest names a directory under `~/.claude` that the other machine does not have.
 Copy the directory into the project, commit it, and change the path in the manifest.
-A lockfile that does not cover the platform of the build, for example on a machine with another processor, stops both commands too, see xref:developer/update-tools.adoc#lock-all-platforms-in-one-command[Lock all platforms in one command].
+A lockfile that does not cover the platform of the build stops both commands too.
+If neither the command nor the manifest names a platform, sandcast uses the one of the machine on which podman runs the containers, so this can happen on a machine with another processor, see xref:developer/update-tools.adoc#lock-all-platforms-in-one-command[Lock all platforms in one command].
 
 See xref:platform/ci.adoc[Build in CI], xref:platform/base-images.adoc[Provide a base image], and xref:developer/update-tools.adoc[Update tools and rebuild].
