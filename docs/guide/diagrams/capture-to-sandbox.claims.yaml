@@ -13,7 +13,7 @@ claims:
   - id: claude-code
     kind: contains
     elements: [f_claude, f_claude_t, capture]
-    text: The capture skill runs inside Claude Code. It is the only step in the diagram that does.
+    text: The capture skill runs inside Claude Code.
     sources: ["sandcast:README.md:11", "sandcast:README.md:13"]
   - id: inputs-to-capture
     kind: connects
@@ -58,8 +58,23 @@ claims:
   - id: build-engine
     kind: label
     elements: [t_podman]
-    text: The build uses podman by default (docker is the fallback) and needs no agent.
-    sources: ["sandcast:README.md:13", "sandcast:README.md:41", "sandcast:internal/engine/detect.go:36-65"]
+    text: The build uses podman by default, and docker is the fallback.
+    sources: ["sandcast:README.md:41", "sandcast:internal/engine/detect.go:36-65"]
+  - id: build-skill
+    kind: label
+    elements: [skill]
+    text: The skill /sandcast-build writes a fragment, an install step, for each component that sandcast cannot install, and repairs a fragment when the build fails. It never edits the Containerfile, which the sandcast binary writes in every build.
+    sources: ["sandcast:skills/build/SKILL.md:10", "sandcast:skills/build/SKILL.md:23", "sandcast:skills/build/SKILL.md:224-238", "sandcast:internal/build/assemble.go:14-75"]
+  - id: claude-code-build
+    kind: contains
+    elements: [f_claude2, f_claude2_t, skill]
+    text: The build skill runs inside Claude Code.
+    sources: ["sandcast:README.md:11", "sandcast:README.md:15"]
+  - id: skill-runs-build
+    kind: connects
+    elements: [a_skill, t_needed]
+    text: The skill runs the same sandcast build. It is needed only if sandcast cannot install a component by itself, because sandcast build needs no agent.
+    sources: ["sandcast:skills/build/SKILL.md:209-216", "sandcast:README.md:13-15"]
   - id: build-writes-image
     kind: connects
     elements: [a_image]

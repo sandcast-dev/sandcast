@@ -30,6 +30,8 @@
 // openshell:docs/how-it-works/sandboxes/overview.mdx:188-216
 // openshell:docs/how-it-works/policies/overview.mdx:40-42
 // sandcast:skills/capture/SKILL.md:37-73,132-143,287-302
+// sandcast:skills/build/SKILL.md:10,23,209-238
+// sandcast:internal/build/assemble.go:14-75
 // openshell:deploy/docker/Dockerfile.gateway:18
 // openshell:tasks/scripts/release.py:295-316
 // mise:docs/dev-tools/index.md:7-9
@@ -104,7 +106,7 @@ sandcast inspects the base image and builds yours with it, or with docker if pod
 
 == From your project to a sandbox
 
-image::capture-to-sandbox.svg["Flow from your project files, tools and shell through the capture, the manifest and the lockfile to sandcast build, which produces the sandbox image and the provider profiles for the OpenShell gateway. The gateway starts the sandbox that runs your agent.",role=expand]
+image::capture-to-sandbox.svg["Flow from your project files, tools and shell through the capture, the manifest and the lockfile to sandcast build, which produces the sandbox image and the provider profiles for the OpenShell gateway. The gateway starts the sandbox that runs your agent. If needed, the skill /sandcast-build in Claude Code writes missing install steps for the build.",role=expand]
 
 Everything starts with the _manifest_, a text file that names the base image, the tools, and your shell configuration.
 There are two ways to create it:
@@ -116,7 +118,11 @@ See xref:developer/capture.adoc[Capture your first project].
 * *Without an agent*, `sandcast init` creates a manifest that you complete in an editor.
 See xref:developer/without-agent.adoc[Build without an agent].
 
-The other steps are the same: `sandcast lock` adds the lockfile, you commit both files, and the build produces the image and the _provider profiles_.
+The other steps are the same: `sandcast lock` adds the lockfile, you commit both files, and `sandcast build` produces the image and the _provider profiles_.
+The build needs no agent, not even the first time, because sandcast writes the Containerfile itself.
+An agent helps if sandcast cannot install one of your tools: the second skill, `/sandcast-build`, writes the missing installation step in Claude Code and repairs it if the build fails.
+The step is then stored in your project, so later builds need no agent either.
+
 A profile names the servers of a service and the programs in your image that can connect to them.
 sandcast writes the profiles that its definitions of your tools name.
 
