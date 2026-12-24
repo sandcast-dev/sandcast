@@ -22,18 +22,19 @@
 // openshell:docs/how-it-works/workspaces.mdx:33-68,86-94
 // openshell:docs/how-it-works/policies/manage-policies.mdx:63-67
 // sandcast:internal/cli/profiles.go:33-43,136-174,186-252,254-272
-// sandcast:internal/pipeline/profiles.go:114-168,291-361
+// sandcast:internal/pipeline/profiles.go:115-167,290-361
 // sandcast:internal/gateway/openshell.go:101-129
 // sandcast:internal/profile/adapt.go:98-104
 // sandcast:internal/profile/index.go:40-52
-// sandcast:internal/cli/build.go:87-140,162-182,207-233
-// sandcast:internal/pipeline/build.go:73-102
-// sandcast:internal/pipeline/pipeline.go:156-169
-// sandcast:internal/cli/lock.go:26-56,105
+// sandcast:internal/cli/build.go:86-141,163-182,212-253
+// sandcast:internal/build/push.go:23-64
+// sandcast:internal/pipeline/build.go:71-121
+// sandcast:internal/pipeline/platform.go:36-50,78-113
+// sandcast:internal/cli/lock.go:27-57,109
 // sandcast:internal/manifest/manifest.go:37-44,116-136
 // sandcast:internal/harness/claudecode/scaffold.go:404-411
 // sandcast:internal/fsutil/layout.go:12-23,203-226
-// sandcast:internal/plan/plan.go:934-956
+// sandcast:internal/plan/plan.go:1036-1052
 // sandcast:internal/shell/hooks.go:275-321
 // sandcast:components/git.yaml:16-17
 // sandcast:components/go.yaml:17-28
@@ -94,18 +95,19 @@ If the gateway tries to pull it anyway, check that `image_pull_policy` in its co
 
 Every other gateway pulls the image from a registry, and the image must fit the processor of the machines that run the sandboxes.
 An image for an arm64 laptop does not fit an amd64 gateway.
+If the repository in the registry is private, the gateway needs credentials for it, see xref:platform/gateway.adoc[Prepare the gateway and deliver images].
 
 . Ask the person who runs the gateway for the platform of these machines, `linux/amd64` or `linux/arm64`.
 
 . Compare the answer with `platform` in `.sandcast/manifest.yaml`.
-If the field is missing, sandcast built the image for the platform of your own machine, unless you used the `--platform` option.
+If the field is missing, sandcast built the image for the platform of the machine on which podman runs the containers, normally your own, unless you used the `--platform` option.
 
 . Look at the image name in the manifest too.
 It must start with your registry, such as `quay.io/<user>/greeter`, where `<user>` is your account.
 A name that starts with `localhost/` does not work here.
 
 . If the platform and the name fit, continue with <<push-the-image>>.
-Otherwise build the image again first.
+Otherwise build the image again as described next, which also pushes it.
 
 === Build for the gateway
 
@@ -129,32 +131,45 @@ Name all platforms that you build for in one command:
 sandcast lock --platform linux/arm64,linux/amd64
 ----
 
-. Build the image and verify it.
-`--push=false` prevents a push before the checks, even if the manifest contains `push: true` from a capture.
-+
-Check: the last line reports `0 failed`.
+. Log in to the registry:
 +
 [source,bash]
 ----
-sandcast build --verify --push=false
+podman login quay.io
 ----
-// expect: exit 0 and contains " 0 failed"
+
+. Build the image, verify it, and push it.
+With `--verify`, sandcast pushes the image only after all checks have passed.
++
+Check: the output contains `pushed:` with `yes`, and the last line reports `0 failed`.
++
+[source,bash]
+----
+sandcast build --verify --push
+----
+// expect: exit 0 and matches /pushed:\s+yes/ and contains " 0 failed"
 +
 A build for another architecture can be slow or fail.
 xref:platform/other-architectures.adoc[Build for another architecture] shows the alternatives.
++
+If the output contains `build failed: push`, the checks have passed and the image is on your machine, but it is not in the registry.
+Solve the problem that the message names, for example a missing login, and then <<push-the-image,push the image>>.
+If the message tells you to build again, repeat the build instead.
+
+The image is then in the registry, so continue with <<import-the-provider-profiles>>.
 
 [#push-the-image]
 === Push the image
 
-Push the image only after all checks passed:
+An image that you have already built and verified needs only the push.
+If the output of your build contained `pushed:` with `yes`, the image is already in the registry, and you can continue with <<import-the-provider-profiles>>.
+Otherwise log in and push it, with the tag from your manifest if that is not `latest`:
 
 [source,bash]
 ----
 podman login quay.io
 podman push quay.io/<user>/greeter:latest
 ----
-
-If the repository in the registry is private, the gateway needs credentials for it, see xref:platform/gateway.adoc[Prepare the gateway and deliver images].
 
 == Import the provider profiles
 
@@ -463,18 +478,22 @@ The imported profiles stay on the gateway; xref:platform/profiles.adoc[Manage pr
 == After a new build
 
 An existing sandbox keeps its image, and it also keeps the policy that it saved at its first start.
-To use a new image, create a new sandbox:
+To use a new image, create a new sandbox.
+If you have already built and verified the image with a new tag, for example in xref:developer/update-tools.adoc[Update tools and rebuild], <<push-the-image,push it>> if the gateway needs it from a registry, and start with the third step.
 
 . Set a new tag in the manifest, for example `tag: "2"` below `image`, so that the gateway does not use an old copy of the image.
 If you have used this tag before, take another one, also in the commands below.
 
-. Build the image, and push it if all checks pass.
-With a local gateway that uses the image directly, leave out the push:
+. Log in to the registry with `podman login quay.io` if necessary, and then build the image, verify it, and push it.
+With a local gateway that uses the image directly, you need no login: use `--push=false` instead of `--push`, and `pushed:` shows `no`.
++
+Check: the output contains `pushed:` with `yes`, and the last line reports `0 failed`.
 +
 [source,bash]
 ----
-sandcast build --verify --push=false && podman push quay.io/<user>/greeter:2
+sandcast build --verify --push
 ----
+// expect: exit 0 and matches /pushed:\s+yes/ and contains " 0 failed"
 
 . Download your results, delete the old sandbox, and wait until it is gone, as described under <<bring-the-results-back>> and <<clean-up>>.
 
