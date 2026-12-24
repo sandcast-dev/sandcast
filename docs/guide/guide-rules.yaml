@@ -453,14 +453,6 @@ rules:
     require:
       - pattern: '^include::ROOT:partial\$baseline-note\.adoc\[\]'
         message: "include the baseline note"
-      - pattern: 'issues/22\['
-        message: "link sandcast issue 22"
-      - pattern: 'issues/23\['
-        message: "link sandcast issue 23"
-      - pattern: 'issues/24\['
-        message: "link sandcast issue 24"
-      - pattern: 'issues/32\['
-        message: "link sandcast issue 32"
       - pattern: 'not published'
         message: "say that the component registry is not published"
     forbid:

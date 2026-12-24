@@ -1,43 +1,48 @@
 = Status and known limits
 
 // Sources:
-// sandcast:CHANGELOG.md:6-15,97-109,212
+// sandcast:CHANGELOG.md:6-17,97-109,212
 // sandcast:.github/workflows/ci.yml:41-77
-// sandcast:docs/guides/build.md:223
+// sandcast:.github/workflows/mise-latest.yml:1-12,37-59
+// sandcast:docs/guides/build.md:223,238-249
 // sandcast:base-images.yaml:13-16
 // sandcast:components/node.yaml:10-18
 // sandcast:components/pnpm.yaml:13-14
 // sandcast:components/rust.yaml:30-32
 // sandcast:profiles/overlay/npm.yaml:29-38
 // sandcast:profiles/overlay/claude-code-subscription.yaml:11-34
-// sandcast:skills/build/SKILL.md:209-216
 // sandcast:internal/version/version.go:9-21
-// sandcast:internal/mise/lock.go:12-14,94-108
-// sandcast:internal/cli/lock.go:32-53
+// sandcast:internal/cli/lock.go:34-57,114-129
 // sandcast:internal/cli/manifest.go:17-24,102-116
 // sandcast:go.mod:1
 // sandcast:internal/cli/plan.go:83-94
-// sandcast:internal/cli/build.go:237-239,255-269
+// sandcast:internal/cli/build.go:236-238,255-269
 // sandcast:internal/cli/components.go:139-149
 // sandcast:internal/engine/detect.go:36-65
-// sandcast:internal/engine/exec.go:181-193,247-276
+// sandcast:internal/engine/exec.go:181-193,246-270
 // sandcast:internal/build/sections.go:45-63
-// sandcast:internal/pipeline/build.go:65-88
+// sandcast:internal/pipeline/build.go:68-121
+// sandcast:internal/pipeline/platform.go:36-50,86-113
 // sandcast:internal/pipeline/validate.go:15-77
 // sandcast:internal/pipeline/harness.go:30-47
 // sandcast:internal/pipeline/pipeline.go:397-422,462-465
 // sandcast:internal/pipeline/profiles.go:311-341,425-444
 // sandcast:internal/probe/probe.go:224-267
-// sandcast:internal/probe/script.go:335-348
 // sandcast:internal/plan/user.go:17-37
-// sandcast:internal/plan/delta.go:40-52,95-109
-// sandcast:internal/plan/plan.go:592-606
-// sandcast:internal/plan/encode.go:94-157
+// sandcast:internal/plan/delta.go:43-134
+// sandcast:internal/plan/links.go:12-19
+// sandcast:internal/plan/plan.go:205-227,326-490,692-780,999-1034
+// sandcast:internal/plan/encode.go:94-140
 // sandcast:internal/plan/relocation.go:224
-// sandcast:internal/plan/fragments.go:28-54
-// sandcast:internal/build/build.go:204-225,289-305
+// sandcast:internal/plan/fragments.go:29-75
+// sandcast:internal/archive/archive.go:38-65,75-91
+// sandcast:internal/build/redactpass.go:31-52
+// sandcast:internal/build/context.go:17-37
+// sandcast:internal/build/links.go:252-335
+// sandcast:internal/build/adapt.go:50-60
+// sandcast:internal/build/push.go:16-41
 // sandcast:internal/build/promote.go:85-107,219-242
-// sandcast:internal/build/resolve.go:41-72,171-215
+// sandcast:internal/build/resolve.go:42-76,171-215
 // sandcast:internal/profile/lint.go:399-453
 // sandcast:internal/redact/redact.go:46-48
 // sandcast:internal/harness/claudecode/scaffold.go:108-116
@@ -58,13 +63,9 @@
 // mise:src/toolset/tool_request.rs:104-120
 // url:https://github.com/sandcast-dev/sandcast/issues
 // url:https://github.com/sandcast-dev/sandcast/issues/9
-// url:https://github.com/sandcast-dev/sandcast/issues/22
-// url:https://github.com/sandcast-dev/sandcast/issues/23
-// url:https://github.com/sandcast-dev/sandcast/issues/24
 // url:https://github.com/sandcast-dev/sandcast/issues/29
 // url:https://github.com/sandcast-dev/sandcast/issues/30
 // url:https://github.com/sandcast-dev/sandcast/issues/31
-// url:https://github.com/sandcast-dev/sandcast/issues/32
 
 If something does not work, look under <<known-problems>> first.
 <<tested>> shows which steps of this guide were run and which were only read in the source code.
@@ -92,7 +93,9 @@ For macOS, the matrix lists Docker Desktop on Apple silicon.
 == What was tested
 
 The commands were run on an arm64 Mac with podman 6.2.1, mise 2026.12.6, and sandcast built from the commit above.
-No step was run against an OpenShell gateway, and no image was pushed to a registry.
+Some smaller trials, for example with a registry file and with a plan for another platform, were run with an earlier commit, and the changes since then were checked in the source code.
+No step was run against an OpenShell gateway, and no image reached a registry.
+Two failures with `--push` were run: a failed check, after which sandcast did not push, and a push to a closed port.
 Linux as the host and docker as the engine were not tested either.
 
 [cols="2,3,3"]
@@ -100,7 +103,7 @@ Linux as the host and docker as the engine were not tested either.
 |Page |Run for this guide |Checked only against the source
 
 |xref:developer/install.adoc[Install sandcast]
-|Build, version checks, installation of the skills, lockfile for a newer mise
+|Build, version checks, installation of the skills, first lockfile
 |Installation on Linux, `podman machine init` and `start`, the complete command that installs mise
 
 |xref:developer/capture.adoc[Capture your first project]
@@ -109,7 +112,7 @@ Linux as the host and docker as the engine were not tested either.
 
 |xref:developer/without-agent.adoc[Build without an agent]
 |The complete example, for both targets
-|
+|The command that shows the current phase of a build
 
 |xref:developer/run-sandbox.adoc[Start a sandbox]
 |Nothing
@@ -121,7 +124,7 @@ Linux as the host and docker as the engine were not tested either.
 
 |xref:developer/claude-code.adoc[Claude Code and secrets]
 |Checks of the manifest and the build, with made-up servers and credentials
-|Installation of plugins, steps with `openshell`
+|Installation of plugins, login to a registry, push, steps with `openshell`
 
 |xref:developer/unknown-tools.adoc[Add a tool sandcast does not know]
 |Component, fragment, promotion, builds with checks
@@ -132,8 +135,8 @@ Linux as the host and docker as the engine were not tested either.
 |Rebuild with new versions, options that skip a cache
 
 |xref:developer/fix-builds.adoc[Fix a failed build]
-|Most messages, from builds that were made to fail
-|Failures of pass 2 and of a push, timeouts, older podman releases
+|Most messages, from builds that were made to fail, including a failed push
+|Failures of pass 2, messages about `/sandbox` after pass 1, files that the build refuses, a push that another build has overtaken, interrupts, timeouts, older podman releases
 
 |xref:platform/gateway.adoc[Prepare the gateway and deliver images]
 |Nothing
@@ -164,6 +167,7 @@ The overview and reference pages describe the source code, and parts of them wer
 
 sandcast has tests of its own.
 Its link:{sandcast-blob}/.github/workflows/ci.yml[CI] runs integration tests on Ubuntu with podman 5 and the mise release that sandcast expects.
+A weekly run uses the newest mise release instead.
 Its tests with a gateway last ran against an older OpenShell release, because the gateway image of the release in this guide contains no compute driver.
 
 [#known-problems]
@@ -184,12 +188,8 @@ To search for others, see the https://github.com/sandcast-dev/sandcast/issues[is
 |===
 |Problem |What to do |Basis
 
-|`sandcast lock` fails in a new project with `unsupported mise lockfile format version`, because a recent mise writes a newer format ({sandcast-repo}/issues/32[sandcast#32]).
-|xref:developer/install.adoc#newer-mise[Create a lockfile with the older format] before the first lock.
-|Run
-
-|After `sandcast lock` for one platform, a new or changed tool has no entry for the other one, without a message.
-The next plan for that platform fails.
+|`sandcast plan` and `sandcast build` stop if the lockfile covers only another platform.
+After `sandcast lock` for one platform, a new or changed tool also has no entry for the other one, without a message.
 |xref:developer/update-tools.adoc#lock-all-platforms-in-one-command[Lock all platforms in one command].
 |Run
 
@@ -204,12 +204,6 @@ The advice of `sandcast plan` to lock again does not help.
 [cols="5,5,1"]
 |===
 |Problem |What to do |Basis
-
-|`sandcast build --verify` pushes the image before the checks if you add `--push` or the manifest contains `push: true`.
-`/sandcast-build` does the same with `push: true`.
-|Build with `--push=false`, and xref:developer/run-sandbox.adoc#push-the-image[push after the checks].
-For the skill, xref:developer/unknown-tools.adoc#let-claude-code-write-the-fragment[change the manifest first].
-|Source
 
 |`sandcast manifest validate` accepts some manifests that `plan` or `build` refuses, for example with a value under 12 characters or `env:NAME` as the token in an MCP entry.
 |Run `sandcast plan` too.
@@ -231,6 +225,10 @@ sandcast prints a notice and continues.
 
 |sandcast does not check the version of podman, and a release before 5 fails only during the build.
 |xref:developer/install.adoc#check-podman[Check podman] before the first build.
+|Source
+
+|The build stops after pass 1 if files in the sandbox directory could still replace a tool of the manifest, for example because a `PATH` directory of the base image is a link into `/sandbox`.
+|xref:developer/fix-builds.adoc#messages-about-sandbox-after-pass-1[Look up the message], and correct the fragment or use another base image.
 |Source
 
 |If the base image of an OpenShell image runs as root and has no user `sandbox`, sandcast creates this user with uid 1000 and deletes another account that has this uid.
@@ -262,22 +260,20 @@ No notice says so, but the plan shows `sandbox (created)` as the final user.
 |===
 |Problem |What to do |Basis
 
-|If the base image has a link such as `/usr/local/bin/pip3` that leads into `/sandbox`, a session can run the file from the sandbox directory, which can come from your project ({sandcast-repo}/issues/22[sandcast#22]).
-Tools from mise with a lockfile entry are not affected.
-The plan prints a `workspace-path` notice with the words `still comes first on PATH, so the mounted workspace provides it`.
-Other notices of this kind, such as those for the default base image, are not about this problem.
-|For a tool from mise, run `sandcast lock`.
-For others, use a base image with xref:platform/base-images.adoc#tools-below-sandbox[tools outside `/sandbox`].
+|A link in the base image that leads into `/sandbox` stays if it belongs to no component of your manifest, for example `python3` in the default base image.
+A session can then run a file from the sandbox directory, which can come from your project.
+|xref:platform/base-images.adoc#tools-below-sandbox[Add a component] for every tool that you rely on.
 |Source
 
-|uv can pick up a Python interpreter that a project contains under `.local/share/uv/python` in the sandbox directory ({sandcast-repo}/issues/23[sandcast#23]).
+|Some programs use files from your project themselves, whatever the image sets.
+uv, for example, takes the Python interpreter from the `.venv` directory of a project.
+The documentation of sandcast also names `uvx`, Java, and Lua.
 |This guide knows no workaround.
-|Source
+Do not use these programs in a project that you do not trust.
+|Run for uv, otherwise Source
 
 |Variables of the base image that sandcast clears are empty instead of unset for a main process that is not a shell, such as `claude`.
-Some search paths, such as `CLASSPATH`, keep relative entries, which can lead into the sandbox directory ({sandcast-repo}/issues/24[sandcast#24]).
 |Start the program from a shell in the sandbox, where these variables are unset, see xref:reference/image.adoc#cleared-variables[Cleared variables].
-For the search paths, this guide knows no workaround.
 |Source
 
 |Variables that a fragment sets with `ENV`, except `PATH`, are missing in sessions of `openshell sandbox exec`.
@@ -376,6 +372,11 @@ The profile passes `sandcast profiles lint`, but it was not tested in a sandbox.
 
 |The credential scan misses some values, for example short passwords and a password after `curl -u`.
 |Read xref:developer/claude-code.adoc#what-the-checks-miss[What the checks miss], and look through your files yourself.
+|Run
+
+|An archive that sandcast cannot check completely, for example an encrypted zip file in a skill, goes into the image if the scan finds nothing in the readable part.
+Only a notice that starts with `unscanned-archive` says so.
+|Look for this notice in the output of the build, and pack the files again as zip without a password or as `tar.gz`.
 |Run
 
 |sandcast replaces a credential that it recognizes in a dotfile with a placeholder, without a notice, and the setting no longer works.
