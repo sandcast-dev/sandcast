@@ -20,20 +20,21 @@
 // openshell:crates/openshell-cli/src/run.rs:201-215,5322-5326,5522-5528,5621-5626
 // openshell:crates/openshell-driver-kubernetes/src/config.rs:765-769
 // openshell:deploy/helm/openshell/values.yaml:248-249,560-562
-// sandcast:internal/gateway/openshell.go:33-52,101-163,175-235
+// sandcast:internal/gateway/openshell.go:32-50,101-163,175-235
 // sandcast:internal/pipeline/profiles.go:275-286,311-341,425-444
 // sandcast:internal/profile/adapt.go:98-104
 // sandcast:skills/capture/SKILL.md:91-97
 // sandcast:internal/cli/profiles.go:210-216,244-251,255-258
-// sandcast:internal/cli/build.go:90-95,132-138,179-183,255-269
-// sandcast:internal/cli/lock.go:37-43,105
+// sandcast:internal/cli/build.go:90-99,133-141,179-183,212-269
+// sandcast:internal/cli/lock.go:39-57,109
 // sandcast:internal/cli/version.go:34-52
 // sandcast:internal/mise/lock.go:257-302
 // sandcast:internal/cli/root.go:174
-// sandcast:internal/pipeline/pipeline.go:156-169
-// sandcast:internal/pipeline/build.go:65-88,114-121
+// sandcast:internal/pipeline/platform.go:36-50,87-113
+// sandcast:internal/pipeline/build.go:71-121
+// sandcast:internal/build/push.go:16-64
 // sandcast:internal/engine/detect.go:36-62
-// sandcast:internal/engine/exec.go:315-318
+// sandcast:internal/engine/exec.go:315-318,346-404
 // sandcast:internal/imageref/imageref.go:127-132
 // sandcast:internal/manifest/manifest.go:37-44,116-133,409-420,618-621
 // sandcast:CHANGELOG.md:15
@@ -196,7 +197,8 @@ openshell status --gateway <gateway>
 A registry works for every gateway that can pull from it, and a remote gateway or one on Kubernetes needs one.
 
 The image must also match the architecture of the machines that run the sandboxes.
-sandcast builds for the architecture of your own machine unless you say otherwise, so an arm64 laptop produces an image that does not fit an amd64 cluster.
+Without a platform in the command or in the manifest, sandcast uses the one of the machine on which podman runs the containers, normally your own.
+An arm64 laptop then produces an image that does not fit an amd64 cluster.
 
 You need a project with a manifest.
 To create one for a test, see xref:developer/without-agent.adoc[Build without an agent].
@@ -221,30 +223,34 @@ Name every platform you build for, because the lockfile must cover each of them:
 sandcast lock --platform linux/arm64,linux/amd64
 ----
 
-. Build and verify the image.
-`--push=false` prevents a push before the checks, even if the manifest contains `push: true` from a capture:
-+
-[source,bash]
-----
-sandcast build --verify --push=false
-----
-+
-Continue only if all checks pass.
-Building for another architecture can be slow or fail for some tools.
-xref:platform/other-architectures.adoc[Build for another architecture] shows the alternatives.
-
-. Log in to the registry and push the image:
+. Log in to the registry, because the next step pushes the image:
 +
 [source,bash]
 ----
 podman login quay.io
-podman push quay.io/<user>/greeter:1
 ----
 +
-If sandcast built the image with Docker, run the same two commands with `docker`.
+If sandcast uses Docker, log in with `docker login` instead, because sandcast pushes with the engine that built the image.
 
-`sandcast build --push` and `push: true` in the manifest push the image as part of the build.
-This happens before the checks of `--verify`, so an image that fails them is already in the registry.
+. Build, verify, and push the image.
+With `--verify`, sandcast pushes the image only after all checks have passed.
++
+Check: the line `pushed:` says `yes`, and the last line reports `0 failed`.
++
+[source,bash]
+----
+sandcast build --verify --push
+----
+// expect: exit 0 and matches /pushed:\s+yes/ and contains " 0 failed"
++
+If a check or the push fails, the report says `pushed: no`, and the command ends with exit code 1.
+The image then stays on your machine, and xref:developer/fix-builds.adoc[Fix a failed build] helps with the message.
++
+Building for another architecture can be slow or fail for some tools.
+xref:platform/other-architectures.adoc[Build for another architecture] shows the alternatives.
+
+With `push: true` below `openshell` in the manifest, every build pushes the image, unless you use `--push=false`.
+Without `--verify`, sandcast pushes an image that nobody has checked.
 
 Use a new tag for each build that you deliver.
 With its default settings, Kubernetes pulls an image again only if the tag is `latest`; for any other tag, a node keeps the copy it has.
@@ -289,7 +295,8 @@ The default image name `localhost/<name>` works only in this case.
 sandcast uses the engine from `--engine`, then the one from the manifest field `engine`, then podman if it is installed, and otherwise docker.
 The gateway uses the engine in its `compute_driver` setting, or detects one.
 
-For this way, leave the image name in the manifest at `localhost/greeter` and build the image again.
+For this way, leave the image name in the manifest at `localhost/greeter`, and build the image again with `sandcast build --verify --push=false`.
+`--push=false` keeps the image on your machine, even if the manifest contains `push: true`.
 If the manifest has a `tag`, use it instead of `latest` below.
 
 Check: the engine that the gateway uses, here podman, has the image.
