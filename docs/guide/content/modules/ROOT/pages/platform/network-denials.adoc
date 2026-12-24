@@ -6,11 +6,11 @@
 // sandcast:internal/profile/tiers.go:73-110
 // sandcast:internal/pipeline/pipeline.go:280-283
 // sandcast:internal/cli/profiles.go:73-103
-// sandcast:internal/build/build.go:188-201
+// sandcast:internal/build/adapt.go:72-92
 // sandcast:internal/gateway/openshell.go:27-30,75-91,107-131
 // sandcast:internal/cli/profiles.go:203-216,236-240,254-272
 // sandcast:internal/pipeline/profiles.go:275-286,423-444
-// sandcast:internal/cli/build.go:162-182,235-238
+// sandcast:internal/cli/build.go:163-188,235-238
 // sandcast:internal/build/resolve.go:142-171
 // sandcast:components/claude-code.yaml:1-14
 // sandcast:components/go.yaml:24-28
@@ -18,7 +18,7 @@
 // sandcast:components/python.yaml:17-19
 // sandcast:components/uv.yaml:15-17
 // sandcast:components/rust.yaml:28-33
-// sandcast:internal/profile/adapt.go:60-105
+// sandcast:internal/profile/adapt.go:59-107
 // sandcast:internal/policy/policy.go:148-158,237-239
 // sandcast:profiles/upstream/v0.1.13/claude-code.yaml:26-55
 // sandcast:profiles/upstream/v0.1.13/github.yaml:22-61
