@@ -135,7 +135,7 @@ Commands that use no container engine ignore it.
 
 `lock`, `probe`, `plan`, and `build` use the platform in `--platform`, else `platform` in the manifest.
 Without both, they use the architecture of the machine on which the container engine runs.
-If the engine does not report it within 15 seconds, they use the platform of the `sandcast` binary and print a message to stderr.
+If the engine does not report it within 15 seconds, they use `linux/` with the architecture of the `sandcast` binary and print a message to stderr.
 
 [#exit-codes]
 == Exit codes
@@ -210,7 +210,7 @@ These lines are less obvious:
 
 A terminal therefore shows most notices of `build` twice.
 
-Control characters in the text of an image or a build appear in an escaped form, such as `\x1b`, except in the build output of `--verbose`.
+Control characters in the text of an image or a build appear in an escaped form, such as `\x1b`, except in the build output of `--verbose` and in the values of `--json`, where the escaping of JSON applies.
 
 [#json-output]
 == JSON output
@@ -237,7 +237,8 @@ Optional keys are missing if they have no value.
 * A mistyped subcommand, such as `sandcast manifest vaildate`, prints the help text and exits with 0.
 * A mistyped command, such as `sandcast bild`, exits with 1.
 * An unknown flag, such as `sandcast lock --bmp`, exits with 2.
-* `sandcast plan` exits with 0 if a component is unresolved, but `sandcast build` then exits with 2 unless the component is optional.
+* `sandcast plan` exits with 0 if a component is unresolved, but `sandcast build` then exits with 2 unless the plan reports the component as optional.
+An entry with `optional: true` loses this mark if a link of the tool leads into the sandbox directory and sandcast cannot remove it safely.
 Look at `unresolved` in the JSON output of `plan`, an array of objects with `key` and `reason`, and the optional keys `optional` and `path_bins`.
 * `sandcast promote` waits for an answer unless you use `--yes`.
 
@@ -515,7 +516,7 @@ Repeat the flag or separate the values with commas.
 
 Reads:: The manifest, the component definitions, and the existing lockfile.
 It runs the mise of your machine.
-It asks the container engine only for the <<default-platform,default platform>>, and also works without an engine.
+It asks the container engine only for the <<default-platform,default platform>>, and also works without an engine or with a wrong value of `--engine`.
 Writes:: `.sandcast/mise.lock`, if something changed.
 A tool that fails keeps its old entry.
 If the version of a tool changes, platforms that you did not name can lose their entry, without a message, so name all of them.
@@ -645,17 +646,17 @@ With `--verify`, sandcast pushes only after all checks have passed.
 |===
 
 * The command always makes a new plan, so you do not need to run `plan` first, and changes that you make to `plan.yaml` are lost.
-* For the target `openshell`, the report contains a line `sandbox create: openshell sandbox create --from <image>`.
+* For the target `openshell`, the report of a successful build contains a line `sandbox create: openshell sandbox create --from <image>`.
 This command attaches no provider, see xref:developer/run-sandbox.adoc[Start a sandbox].
 
 Reads:: The same as <<sandcast-plan,`plan`>>.
 If the `openshell` CLI is installed, a build for `openshell` can also ask it for its gateways and checks the selected one, to warn about an image name that starts with `localhost/`.
 Writes:: The image, and in `.sandcast/build/<target>/`, among others, the files of the plan, `Containerfile`, `Containerfile.final`, `build.log`, and `profiles/`; with `--verify` also `verify.yaml`, and for the target `container` the list of allowed domains.
 If a step between the first pass and the end of the second fails or is interrupted, the image of the first pass stays as `<image>:sandcast-debug`.
-Exit codes:: 1 if the build, the push, or a check fails; 2 if a component is unresolved and not optional, or for the same reasons as `plan`.
+Exit codes:: 1 if the build, the push, or a check fails; 2 if the plan reports a component as unresolved and not optional, or for the same reasons as `plan`.
 The build also fails if the sandbox directory could still provide a tool after the installation, and the push if another build has replaced the image.
 JSON:: `image`, `pushed`, `containerfile`, `build_log`, `flagged`, `resolutions`, `notices`; optional `image_ref`, `sandbox_create`, `digest`, `stage_image`, `profiles`, `allowed_domains`, `verify`, `error`.
-`build_log` is empty if there is no log, for example because sandcast had to remove it after the push.
+`build_log` is empty if the build stops before the credential scan of its files, or if sandcast had to remove the log after the push.
 See also:: xref:developer/fix-builds.adoc[Fix a failed build], xref:platform/ci.adoc[Build in CI], xref:reference/image.adoc[Image contents]
 
 [#sandcast-verify]
