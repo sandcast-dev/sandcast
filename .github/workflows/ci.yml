@@ -9,13 +9,10 @@ permissions:
   contents: read
 
 jobs:
-  verify:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
+  verify-linux:
+    name: verify (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps: &verify-steps
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
@@ -38,11 +35,18 @@ jobs:
       - run: make verify
       - run: make build
 
+  # A job of its own, because GitHub cancels it when no macOS runner is free
+  # for 15 minutes. That must not skip the integration tests.
+  verify-macos:
+    name: verify (macos-latest)
+    runs-on: macos-latest
+    steps: *verify-steps
+
   integration:
     # sandcast needs podman 5 (heredoc RUN instructions); Ubuntu 24.04 ships
     # podman 4.9, Ubuntu 26.04 ships podman 5.
     runs-on: ubuntu-26.04
-    needs: verify
+    needs: verify-linux
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
