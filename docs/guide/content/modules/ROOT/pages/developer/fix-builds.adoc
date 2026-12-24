@@ -126,7 +126,7 @@ An old `<image>` stays too.
 After an interrupt, the message ends with `was not scanned for credentials to the end`.
 
 |`verify` or `push`
-|The new image under its normal name, but only on your machine.
+|The new image under its normal name, but only on your machine, unless another build has taken over the name.
 |===
 
 If the output contains `stage image kept as <image>:sandcast-debug`, you can look around in that image:
@@ -221,7 +221,7 @@ xref:reference/manifest.adoc[Manifest] lists all fields.
 |Look for the path in `.sandcast/components/` and `.sandcast/recipes/`, and replace it with one such as `/opt/just`.
 `sandcast manifest validate` does not report this problem.
 
-|`harness claude-code: stage <directory>: <file> is a symlink to a directory, which is not supported`, or `... is not a regular file`
+|`harness claude-code: stage <directory>: <file> is a symlink to a directory, which is not supported`, `... is not a regular file`, or `... path escapes from parent`
 |In this skill or marketplace, replace links to directories, and links that lead out of it, with the files.
 Remove named pipes, sockets, and devices.
 Only `sandcast build` reports these problems.
@@ -261,7 +261,7 @@ sandcast lock --platform linux/arm64,linux/amd64
 
 If this command prints a `failed:` line, see <<lock-failed>>.
 
-The message can end with `the platform linux/arm64 was taken from the engine host, because neither --platform nor the manifest names one`.
+The message can also contain `the platform linux/arm64 was taken from the engine host, because neither --platform nor the manifest names one`.
 sandcast then used the platform of the machine on which podman runs the containers, normally your own.
 To build for another one, set `platform` in the manifest or use `--platform`.
 
@@ -393,14 +393,14 @@ Run `podman version`, and install release 5 or newer as described in xref:develo
 === Messages about `/sandbox` after pass 1
 
 After pass 1, sandcast looks up the tools of the manifest in the new image.
-It stops if the files in the sandbox directory could replace one of them, see xref:platform/base-images.adoc#tools-below-sandbox[Tools below /sandbox].
+It stops if the files in the sandbox directory could replace one of them, or if a tool that the base image has only there is not on the `PATH`, see xref:platform/base-images.adoc#tools-below-sandbox[Tools below /sandbox].
 You can look around in the <<debug-image,debug image>>.
 
 `<command> leads into the overmount home /sandbox after the installation`:: Change the fragment, recipe, or component so that it installs the tool outside `/sandbox`, for example into `/usr/local/bin`.
-`<command> is not on the PATH after the installation, and the workspace hides the copy of the base image`:: Let the fragment create a link to the command in `/usr/local/bin`.
-If the command has another name, correct `bins` in the manifest entry.
+`<command> is not on the PATH after the installation, and the workspace hides the copy of the base image`:: Install the tool outside `/sandbox`, and if its directory is not on the `PATH`, create a link in `/usr/local/bin`.
+If the command has another name, correct `bins`: in the manifest entry for a tool with a fragment, otherwise in the definition.
 `the PATH directory <directory> leads into the overmount home /sandbox`:: Use a base image without this directory in its `PATH`.
-`a stored fragment must not add it`:: Correct the `ENV PATH` line of the fragment.
+`the entry <entry> of the image PATH <value> lies in the overmount home /sandbox, ...`, or `... resolves from the working directory, the mounted workspace, ...`:: Correct the `ENV PATH` line of the fragment.
 Directories below `/sandbox`, relative paths, and empty entries are not allowed.
 
 === `image build failed (pass 2)` and `push <image>: ...`
@@ -449,7 +449,7 @@ The comment above the line in `Containerfile` names it.
 |The profile in `.sandcast/profiles/`
 
 |`build.log`
-|A command that printed the value in pass 1 or pass 2
+|A command that printed the value in pass 1
 |===
 
 Remove the value, or replace it with a variable such as `$DEPLOY_TOKEN`, and build again.
@@ -469,6 +469,7 @@ The build continues, but sandcast could not check a file completely and copies i
 For an archive, the reason is after its name, for example `encrypted`.
 Decide whether the archive belongs in the image.
 To have it checked, pack the files again as zip without a password or as `tar.gz`.
+Split an archive that is over a limit, and leave out directories such as `.git`.
 `yaml-as-text` names a YAML file, or an archive with YAML files, that is too large for the complete check, for example a file above 1 MiB.
 Look there yourself for secrets that are on the line after their key.
 
@@ -526,7 +527,8 @@ If you have pushed the image before, podman can pull that one, and `sandcast ver
 == Messages that need no action
 
 * Lines that start with `notice: added`, `notice: lockfile-shadow`, or `notice: workspace-path`, with the default base image.
-A `workspace-path` line that ends with `is not on the PATH after the installation` is an exception: the image does not have this command.
+A `workspace-path` line that ends with `is not on the PATH after the installation` is an exception: this command of the tool is not on the `PATH`.
+If you need it, create a link in `/usr/local/bin`.
 * `(eval):1: can't change option: zle` in a row with the result `ok`
 * `note: nftables: nft does not resolve in the image environment; not checked in the session`
 * `probe cache hit: no container started`
