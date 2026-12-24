@@ -15,15 +15,15 @@
 // sandcast:CHANGELOG.md:15
 // sandcast:skills/capture/SKILL.md:9-20
 // sandcast:internal/capture/match.go:95-196
-// sandcast:internal/plan/delta.go:73-178
-// sandcast:internal/plan/plan.go:848-862,934-956
+// sandcast:internal/plan/delta.go:43-173
+// sandcast:internal/plan/plan.go:848-862,1036-1052
 // sandcast:components/opencode.yaml:1-12
 // sandcast:profiles/upstream/v0.1.13/claude-code.yaml:20-55
-// sandcast:internal/build/resolve.go:38-72
+// sandcast:internal/build/resolve.go:39-76
 // sandcast:internal/profile/adapt.go:92-112
 // sandcast:internal/fsutil/layout.go:12-23
-// sandcast:internal/pipeline/pipeline.go:156-169
-// sandcast:internal/pipeline/profiles.go:264-361
+// sandcast:internal/pipeline/platform.go:36-50,86-113
+// sandcast:internal/pipeline/profiles.go:262-361
 // mise:docs/dev-tools/index.md:7-9
 // mise:docs/dev-tools/mise-lock.md:8-11
 
