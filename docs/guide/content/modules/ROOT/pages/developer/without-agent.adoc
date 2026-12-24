@@ -7,10 +7,10 @@
 // sandcast:internal/cli/capture.go:67-101
 // sandcast:internal/capture/match.go:108-139,141-196
 // sandcast:internal/capture/pins.go:198-222
-// sandcast:internal/manifest/manifest.go:30-48,120-133,155-173,267-288,623-646
+// sandcast:internal/manifest/manifest.go:30-48,120-133,155-173,267-288,609-642
 // sandcast:internal/cli/manifest.go:34-80
 // sandcast:internal/pipeline/validate.go:15-77
-// sandcast:internal/cli/lock.go:26-56,98,105
+// sandcast:internal/cli/lock.go:27-57,98,109
 // sandcast:internal/mise/platform.go:8-12,35-39
 // sandcast:internal/plan/select.go:44-128,149-174
 // sandcast:components/go.yaml:1-28
@@ -21,24 +21,28 @@
 // sandcast:components/iproute2.yaml:20
 // sandcast:components/nftables.yaml:14-19
 // sandcast:base-images.yaml:13-35
-// sandcast:internal/probe/probe.go:57-91,224-267
+// sandcast:internal/probe/probe.go:61-117,224-267
 // sandcast:internal/probe/types.go:151-158,190-215
 // sandcast:internal/engine/exec.go:92-104
-// sandcast:internal/pipeline/probe.go:65-85
-// sandcast:internal/pipeline/pipeline.go:156-228,250-259
-// sandcast:internal/plan/delta.go:53-178
+// sandcast:internal/pipeline/probe.go:69-90
+// sandcast:internal/pipeline/platform.go:36-50,87-113
+// sandcast:internal/pipeline/pipeline.go:159-216,240-255
+// sandcast:internal/plan/delta.go:43-173
+// sandcast:internal/plan/links.go:12-19,146-175
 // sandcast:internal/cli/plan.go:44-75,79-122
 // sandcast:internal/cli/probe.go:101-107
 // sandcast:internal/component/types.go:203-213
-// sandcast:internal/plan/plan.go:105-120,203-215,592-620,819-844
+// sandcast:internal/plan/plan.go:105-120,205-227,692-780,819-844
+// sandcast:internal/plan/uv.go:11-66
 // sandcast:internal/plan/encode.go:78-91
-// sandcast:internal/cli/build.go:64-103,132-138,162-182,207-248
-// sandcast:internal/pipeline/build.go:37-91,154-177
+// sandcast:internal/cli/build.go:64-103,133-139,163-187,212-253
+// sandcast:internal/pipeline/build.go:37-121,154-177
+// sandcast:internal/build/log.go:14-28,80-116
 // sandcast:internal/plan/user.go:17-37
 // sandcast:internal/build/assemble.go:69-78,154-166
 // sandcast:internal/build/sections.go:507-516
 // sandcast:internal/verify/verify.go:65-71,121-150,206-239,320-324
-// sandcast:internal/cli/verify.go:104-142,151-162
+// sandcast:internal/cli/verify.go:105-143,152-160
 // sandcast:profiles/upstream/v0.1.13/claude-code.yaml:39-54
 // sandcast:profiles/overlay/go-proxy.yaml:32-38
 // sandcast:docs/guides/build.md:599,628
@@ -199,8 +203,6 @@ xref:reference/manifest.adoc[Manifest] describes all fields, and xref:developer/
 == Lock the versions
 
 `sandcast lock` asks mise for the exact version and the download of each tool and writes them to `.sandcast/mise.lock`.
-If your mise is newer than the release in `sandcast version`, it may write a lockfile format that sandcast cannot read.
-In that case, xref:developer/install.adoc#newer-mise[prepare the project] first.
 
 . Lock the tools.
 +
@@ -247,7 +249,8 @@ The first plan downloads the base image, which has 2.85 GB on disk in the record
 sandcast shows no progress during the download, so the command can stay at the `probing` line for a while.
 
 ----
-probing ghcr.io/nvidia/openshell-community/sandboxes/base:latest for linux/arm64
+planning greeter for the openshell target
+probing ghcr.io/nvidia/openshell-community/sandboxes/base:latest for linux/arm64 (pulling the image if needed)
 probed 9 component(s): [ca-certificates claude-code curl fzf go iproute2 nftables starship zsh]
 target:           openshell
 platform:         linux/arm64 (from host)
@@ -280,7 +283,8 @@ wrote .sandcast/build/openshell/plan.yaml
 The columns compare the base image with your manifest:
 
 `STATUS`:: Whether the base image has the component.
-A tool that is only under `/sandbox` counts as `missing`, and one in another version than the required one is `incompatible`.
+A tool that is only under `/sandbox` counts as `missing`, and normally also one that the shell finds through xref:platform/base-images.adoc#tools-below-sandbox[a link that leads there].
+A tool in another version than the required one is `incompatible`.
 `INSTALLED`:: The version in the base image.
 A dash next to `present` means that the check reports no version, as for `ca-certificates`.
 `REQUIRED`:: The version from the manifest or, if it names none, from the component definition.
@@ -317,19 +321,19 @@ notice: added ca-certificates implicitly: needed by the mise installer
 These six components are in the table although they are not under `components` in the manifest.
 
 ----
-notice: lockfile-shadow: claude-code: base image has 2.1.156, mise.lock pins 2.1.356 for linux/arm64; installing 2.1.356
+notice: lockfile-shadow: claude-code: base image has 2.1.156, mise.lock pins 2.1.357 for linux/arm64; installing 2.1.357
 ----
 
 This is the `shadow` line of the table, with both versions.
 
 ----
 notice: workspace-path: image: base image PATH directory /sandbox/.venv/bin lies under the overmount home /sandbox and is left out of the image PATH and the session PATH; ...
-notice: workspace-path: image: base image variable UV_PYTHON_INSTALL_DIR=/sandbox/.uv/python points under the overmount home /sandbox and is cleared in the image environment and unset in sessions; ...
+notice: workspace-path: image: base image variable UV_PYTHON_INSTALL_DIR=/sandbox/.uv/python points under the overmount home /sandbox and is replaced by /opt/sandcast/uv/python, so uv never uses an interpreter of the mounted workspace
 notice: workspace-path: image: base image variable VIRTUAL_ENV=/sandbox/.venv points under the overmount home /sandbox and is cleared in the image environment and unset in sessions; ...
 ----
 
 The base image has a Python environment under `/sandbox`, where OpenShell mounts the sandbox directory.
-sandcast therefore removes the settings that point there.
+sandcast therefore removes the settings that point there, and it gives uv another directory for its Python interpreters.
 If your project needs Python, add the `python` component instead of relying on that environment.
 
 == Build and verify
@@ -339,7 +343,7 @@ If you gave `--platform` to `sandcast plan`, repeat it here, or set `platform: l
 The lockfile must cover this platform, otherwise both commands stop.
 
 . Build the image and check it.
-In the recorded run this took about 65 seconds, with the base image already downloaded.
+In the recorded run this took about 60 seconds, with the base image already downloaded.
 +
 Check: the last line reports `0 failed`.
 +
@@ -351,6 +355,14 @@ sandcast build --verify
 +
 After the `building` line, the command prints nothing until the build and the checks are done.
 Add `--verbose` to see the output of podman.
+To see only the current phase, such as `pass 1` or `verify`, run this command in the project directory in another terminal:
++
+[source,bash]
+----
+grep '^### sandcast ' .sandcast/build/openshell/build.log | tail -n 1
+----
++
+The build of the recorded run printed:
 +
 ----
 ...
@@ -366,7 +378,7 @@ sandbox create: openshell sandbox create --from quay.io/example/greeter:latest
 ...
 COMPONENT        RESULT  VERSION  OUTPUT
 ca-certificates  ok      -        -
-claude-code      ok      2.1.356  2.1.356 (Claude Code)
+claude-code      ok      2.1.357  2.1.357 (Claude Code)
 curl             ok      8.5.0    curl 8.5.0 (aarch64-unknown-linux-gnu) libcurl/8.5.0 Open...
 fzf              ok      0.76.0   0.76.0 (96b2a980)
 go               ok      1.27.5   go version go1.27.5 linux/arm64
@@ -393,7 +405,7 @@ podman images quay.io/<user>/greeter
 +
 ----
 REPOSITORY               TAG         IMAGE ID      CREATED         SIZE
-quay.io/example/greeter  latest      9ef463212be9  21 seconds ago  3.63 GB
+quay.io/example/greeter  latest      62f3c28e0dad  24 seconds ago  3.63 GB
 ----
 
 === What the output means
