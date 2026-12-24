@@ -49,7 +49,7 @@
 A sandbox image must fit the processor of the machines that run the sandboxes.
 You need this page if their architecture differs from that of your own machine.
 A common case is an arm64 laptop and a gateway that starts its sandboxes on amd64 servers.
-If both are the same, `sandcast build` already creates the right image.
+If both are the same and podman runs on your own machine, `sandcast build` already creates the right image.
 
 [NOTE]
 ====
@@ -135,7 +135,8 @@ sandcast lock --platform linux/arm64,linux/amd64
 
 If a tool has no entry for the platform, the plan and the build stop with `the lockfile does not cover linux-x64`.
 This also happens if the platform comes from a remote podman host and the lockfile covers only your own machine.
-The message then ends with a line that says so:
+If you set no platform, the message ends with a line that says where the platform came from.
+`engine host` means the machine on which podman runs the containers, also if that is your own:
 
 ----
 the platform linux/amd64 was taken from the engine host, because neither --platform nor the manifest names one; run "sandcast lock --platform linux/amd64" to add it to the lockfile
