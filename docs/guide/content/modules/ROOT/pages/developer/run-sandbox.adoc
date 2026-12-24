@@ -27,7 +27,7 @@
 // sandcast:internal/profile/adapt.go:98-104
 // sandcast:internal/profile/index.go:40-52
 // sandcast:internal/cli/build.go:86-141,163-182,212-253
-// sandcast:internal/build/push.go:23-64
+// sandcast:internal/build/push.go:23-85
 // sandcast:internal/pipeline/build.go:71-121
 // sandcast:internal/pipeline/platform.go:36-50,78-113
 // sandcast:internal/cli/lock.go:27-57,109
@@ -479,10 +479,11 @@ The imported profiles stay on the gateway; xref:platform/profiles.adoc[Manage pr
 
 An existing sandbox keeps its image, and it also keeps the policy that it saved at its first start.
 To use a new image, create a new sandbox.
-If you have already built and verified the image with a new tag, for example in xref:developer/update-tools.adoc[Update tools and rebuild], <<push-the-image,push it>> if the gateway needs it from a registry, and start with the third step.
+If you have already built and verified the image with a new tag, for example in xref:developer/update-tools.adoc[Update tools and rebuild], start with the third step.
+If the gateway needs the image from a registry and the build did not report `pushed:` with `yes`, <<push-the-image,push it>> first, and then return here.
 
 . Set a new tag in the manifest, for example `tag: "2"` below `image`, so that the gateway does not use an old copy of the image.
-If you have used this tag before, take another one, also in the commands below.
+If you have used this tag before, take another one.
 
 . Log in to the registry with `podman login quay.io` if necessary, and then build the image, verify it, and push it.
 With a local gateway that uses the image directly, you need no login: use `--push=false` instead of `--push`, and `pushed:` shows `no`.
@@ -494,6 +495,8 @@ Check: the output contains `pushed:` with `yes`, and the last line reports `0 fa
 sandcast build --verify --push
 ----
 // expect: exit 0 and matches /pushed:\s+yes/ and contains " 0 failed"
++
+If the output contains `build failed: push`, proceed as described under <<build-for-the-gateway>>.
 
 . Download your results, delete the old sandbox, and wait until it is gone, as described under <<bring-the-results-back>> and <<clean-up>>.
 
