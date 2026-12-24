@@ -1,4 +1,4 @@
-= sandcast Guide
+= sandcast: Your tools, cast into a sandbox
 
 // Sources:
 // why:problem@924ad4cd
