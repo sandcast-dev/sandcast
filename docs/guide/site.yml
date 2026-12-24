@@ -5,6 +5,8 @@
 site:
   title: "sandcast Guide"
   start_page: guide::index.adoc
+  # The website (sandcast-dev/sandcast-dev.github.io) builds this guide and serves it here.
+  url: https://sandcast-dev.github.io/docs
 content:
   sources:
   - url: .
