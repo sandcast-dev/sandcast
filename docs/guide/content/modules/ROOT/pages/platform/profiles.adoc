@@ -207,6 +207,7 @@ Commit the two files under `.sandcast/profiles/` and `.sandcast/components/`.
 
 MCP servers started by `npx`::
 The programs behind `npx` run in Node.js, so copy the component `node` and add the id of your profile to its `profiles`, next to `npm`.
+If `node` is new in your manifest, also run `sandcast lock` for your platforms.
 Every Node.js program in the sandbox then has the access.
 If the package has a scope, such as `@example/server`, also xref:reference/status.adoc#npm-scopes[extend the `npm` profile].
 
