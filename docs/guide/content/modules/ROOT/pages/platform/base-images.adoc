@@ -85,12 +85,14 @@ In an OpenShell image, sandcast does not use tools that the base image stores be
 Depending on the runtime, this hides what the image stores at that path.
 A link such as `/usr/local/bin/pip3` that leads to a file below `/sandbox` is a problem too, because the files in the sandbox directory then decide which program runs.
 
-A component counts as missing if the base image has it only below `/sandbox`, or if the shell finds it through a link that leads there.
-The build removes such a link and installs the component in another place.
-If sandcast has no way to install it, it reports the component as unresolved.
+sandcast does not use a tool of the base image for a component if it exists only below `/sandbox`, or if the shell finds it through a link that leads there.
+The build removes such links and installs the component in another place.
+If sandcast has no way to install it, the component is unresolved and the build stops.
+If the component is `optional`, the build continues without the tool.
 sandcast also removes `PATH` entries that are below `/sandbox`, relative, or empty, and it clears or replaces variables that point to `/sandbox`, such as `VIRTUAL_ENV`.
 xref:reference/image.adoc#cleared-variables[Cleared variables] has the details.
-`sandcast plan` prints a notice for each of these changes.
+`sandcast plan` prints a notice for each component, `PATH` entry, and variable concerned.
+The complete list of the links that the build removes is under `image.removed_links` in `.sandcast/build/openshell/plan.yaml`.
 
 For your base image, this means:
 
@@ -98,9 +100,9 @@ For your base image, this means:
 The policy in the image allows sandbox processes to read `/usr`, but it does not cover `/opt` in general.
 * Do not add a directory to `PATH` that is itself a link into `/sandbox`.
 If it comes before the directory of a component, the build stops after the installation, because the sandbox directory could provide the tool.
-* Tell the projects which tools they must name as components in their manifests.
-sandcast looks for such links only for these components.
-A link of another tool stays in the image, and the sandbox directory decides what it runs.
+* If your image must keep such links, tell the projects to name these tools as components.
+sandcast looks for links only for the components of a project, and a tool without a shipped definition also needs a definition or a fragment.
+The link of any other tool stays in the image, and the sandbox directory decides what it runs.
 
 == Use the image in a project
 
