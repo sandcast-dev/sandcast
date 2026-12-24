@@ -221,6 +221,7 @@ A line that contains only `SANDCAST_EOF` is refused.
 |Environment variables of the image.
 In a value for `PATH`, the entry `$PATH` stands for the `PATH` of the base image, but only for the target `openshell`.
 For `container`, write all directories.
+The script for OpenShell sessions does not restore a directory that you add here, and `sandcast verify` then does not find a tool in it, so create a link in `/usr/local/bin` instead.
 
 |`image.dirs[].path`
 |Path
@@ -315,7 +316,7 @@ The result in the base image decides what the plan does:
 |`present`
 |The exit code, the text, and the version are as expected.
 |`skip`.
-`shadow` for a mise tool if the lockfile has another version, or if the shell finds a link into the sandbox directory before the copy of the base image: the build installs the version from the lockfile in addition.
+`shadow` for a mise tool if the lockfile has another version, if sandcast cannot tell the version of the copy, or, for `openshell`, if the shell finds a link into the sandbox directory before the copy of the base image: the build installs the version from the lockfile in addition.
 
 |`missing`
 |The exit code or the text is different, or the check takes longer than 120 seconds.
@@ -330,8 +331,8 @@ This includes an output without a version if a version is expected.
 `unresolvable` for a package or a script.
 |===
 
-For `openshell`, the build removes the links of its components into the sandbox directory before it installs anything, see xref:platform/base-images.adoc#tools-below-sandbox[Tools below /sandbox].
-After the installation, it looks up all commands of the components again, and it fails if one still leads into the sandbox directory.
+For `openshell`, if the base image has a command of a component only below the sandbox directory, or if the shell finds it first through a link that leads there, the build removes all links of the component's commands into that directory before it installs anything, see xref:platform/base-images.adoc#tools-below-sandbox[Tools below /sandbox].
+After the installation, it looks up all commands of the components again, and it fails if one still leads into the sandbox directory, or if the first command of such a component is not on the `PATH`.
 sandcast cannot remove a link safely if its path contains characters other than letters, digits, and `. _ @ + / -`.
 
 In the finished image, the verification fails for every result other than `present`.
