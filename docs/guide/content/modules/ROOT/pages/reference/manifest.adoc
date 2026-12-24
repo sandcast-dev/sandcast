@@ -1,7 +1,7 @@
 = Manifest
 
 // Sources:
-// sandcast:internal/manifest/manifest.go:22-155,154-173,194-218,251-410,409-464,476-557
+// sandcast:internal/manifest/manifest.go:24-173,194-218,248-407,409-464,476-557
 // sandcast:internal/manifest/version.go:18-48
 // sandcast:internal/manifest/dotfiles.go:17-51,69-161
 // sandcast:internal/version/version.go:44
@@ -11,7 +11,7 @@
 // sandcast:internal/cli/manifest.go:34-161
 // sandcast:internal/cli/init.go:40-73
 // sandcast:internal/cli/fragments.go:140-185
-// sandcast:internal/cli/lock.go:32-53
+// sandcast:internal/cli/lock.go:34-57,114-129
 // sandcast:internal/cli/plan.go:27-67
 // sandcast:internal/cli/build.go:64-99
 // sandcast:internal/cli/root.go:234-264
@@ -22,26 +22,32 @@
 // sandcast:internal/probe/probe.go:224-267
 // sandcast:internal/pipeline/validate.go:15-77
 // sandcast:internal/pipeline/harness.go:14-70
-// sandcast:internal/pipeline/pipeline.go:156-209,252-329,397-544,590-601
-// sandcast:internal/pipeline/build.go:37-151
+// sandcast:internal/pipeline/pipeline.go:183-216,240-325,397-544,590-601
+// sandcast:internal/pipeline/platform.go:36-113
+// sandcast:internal/pipeline/build.go:37-152
 // sandcast:internal/plan/select.go:29-174
-// sandcast:internal/plan/delta.go:131-179
-// sandcast:internal/plan/plan.go:30-48,305-319,337-364,492-494,845-912,1168-1182
+// sandcast:internal/plan/delta.go:43-173
+// sandcast:internal/plan/links.go:286-296
+// sandcast:internal/plan/plan.go:30-48,327-347,355-442,492-494,845-912,1168-1182
 // sandcast:internal/plan/references.go:27-49
 // sandcast:internal/component/types.go:203-213
 // sandcast:internal/component/version.go:22-64
 // sandcast:internal/harness/claudecode/scaffold.go:44-66,70-118,210-402,404-524
 // sandcast:internal/profile/mcp.go:26-105,144-185
 // sandcast:internal/profile/adapt.go:251-258
-// sandcast:internal/build/build.go:115-187,240-245,289-305,395-435,470-481,494-546
+// sandcast:internal/build/build.go:120-162
+// sandcast:internal/build/context.go:39-53,88-98,104-176
+// sandcast:internal/build/adapt.go:16-92,117-157
+// sandcast:internal/build/final.go:28-33
+// sandcast:internal/build/push.go:16-64
 // sandcast:internal/build/assemble.go:66-68
-// sandcast:internal/component/conflicts.go:11-38
+// sandcast:internal/component/conflicts.go:9-37
 // sandcast:internal/redact/redact.go:411-428
 // sandcast:components/go.yaml:6-9
 // sandcast:components/iproute2.yaml:20
 // sandcast:components/nftables.yaml:19
 // sandcast:internal/harness/claudecode/component.go:11-27
-// sandcast:internal/mise/lockcmd.go:134-147
+// sandcast:internal/mise/lockcmd.go:138-155
 // mise:src/toolset/tool_request.rs:104-120
 // mise:src/toolset/tool_version.rs:936-973
 // mise:docs/dev-tools/mise-lock.md:86-90
@@ -127,7 +133,7 @@ Both need a container engine.
 
 |(build)
 |Only `sandcast build` reports it.
-Links that are not allowed in a skill or plugin directory stop it before the first pass of the image build, and mistakes in the `url` or `name` of an MCP server after this pass.
+Links and special files that are not allowed in a skill or plugin directory stop it before the first pass of the image build, and mistakes in the `url` or `name` of an MCP server after this pass.
 |===
 
 Most violations stop the command.
@@ -173,7 +179,7 @@ If you name an engine, it must be on the `PATH` (plan), and sandcast does not sw
 |`platform`
 |String
 |No
-|The platform of your machine
+|The architecture of the machine on which the container engine runs, see xref:reference/commands.adoc#default-platform[Default platform]
 |`linux/amd64` or `linux/arm64` (validate).
 The option `--platform` wins over this field.
 `sandcast lock` without `--platform` locks only this platform.
@@ -237,6 +243,7 @@ Two components must not provide the same command, also if sandcast added one of 
 |No
 |`false`
 |With `true`, the build leaves out the component if sandcast has no way to install it.
+The build still stops if the base image has a link for the component that leads into the sandbox directory and that sandcast cannot remove safely, see xref:reference/components.adoc#check[Check].
 
 |`bins`
 |List of strings
@@ -401,7 +408,7 @@ A GitHub repository as `<owner>/<repository>`, a git URL, or a directory.
 Must not contain a credential or a placeholder (plan).
 A directory in the project starts with `./`, because sandcast reads `plugins/mine` as a repository.
 Outside the project, only directories below `~/.claude/skills` and `~/.claude/plugins` are accepted (plan).
-The rule for links in a skill applies to this directory too (build).
+The rule for links and special files in a skill applies to this directory too (build).
 |===
 
 [#skills]
@@ -426,6 +433,7 @@ Letters, digits, `.`, `_`, and `-`, with a letter or digit at the start, and onl
 Must not be empty (validate).
 Must exist in the project or below `~/.claude/skills` or `~/.claude/plugins`, also after symbolic links are resolved (plan).
 Must not contain a symbolic link to a directory or to a place outside the skill (build).
+Must not contain a named pipe, a socket, or a device (build).
 |===
 
 [#shell]
@@ -509,7 +517,8 @@ Put a tag such as `"1.10"` in quotes, because YAML otherwise reads the number `1
 |Boolean
 |No
 |`false`
-|With `true`, every `sandcast build` pushes the image, also with `--verify`, and the push happens before the checks.
+|With `true`, every `sandcast build` pushes the image.
+With `--verify`, it does so only after all checks have passed.
 The options `--push` and `--push=false` win over this field.
 
 |`allowed_domains_file`
