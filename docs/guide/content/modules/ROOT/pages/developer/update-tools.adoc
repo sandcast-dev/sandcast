@@ -1,25 +1,29 @@
 = Update tools and rebuild
 
 // Sources:
-// sandcast:internal/cli/lock.go:26-54,66-106,105-106
-// sandcast:internal/mise/lockcmd.go:71-76,137-147,220-299
-// sandcast:internal/mise/lock.go:12-14,94-108,262-331
+// sandcast:internal/cli/lock.go:27-57,66-106,109-110,114-129
+// sandcast:internal/mise/lockcmd.go:71-76,138-155,201-213,226-309,388-392
+// sandcast:internal/mise/lock.go:262-331
 // sandcast:internal/mise/config.go:27-38,80-83
-// sandcast:internal/component/types.go:189-212
+// sandcast:internal/component/types.go:203-225
 // sandcast:internal/plan/select.go:149-174
-// sandcast:internal/plan/delta.go:131-179
-// sandcast:internal/plan/plan.go:295-301,474-495,507-510,895-913,900-935
+// sandcast:internal/plan/delta.go:125-173
+// sandcast:internal/plan/plan.go:205-227,295-301,474-495,507-510,895-913,999-1034
 // sandcast:internal/verify/verify.go:91-109
 // sandcast:internal/probe/types.go:204-214
-// sandcast:internal/plan/fragments.go:56-74,111-136
+// sandcast:internal/plan/fragments.go:77-96,188-215
 // sandcast:internal/pipeline/validate.go:15-77
-// sandcast:internal/probe/probe.go:57-127,224-267
+// sandcast:internal/probe/probe.go:61-144,224-267
+// sandcast:internal/probe/prune.go:11-15,34-62
 // sandcast:internal/cli/plan.go:87-95,119-121
-// sandcast:internal/cli/build.go:69,97-99,132-138
-// sandcast:internal/build/build.go:153-156,237-239
+// sandcast:internal/cli/build.go:69,97-99,133-139
+// sandcast:internal/build/stage.go:24-27
+// sandcast:internal/build/final.go:25-27
 // sandcast:internal/fsutil/layout.go:203-226
 // sandcast:internal/manifest/manifest.go:116-136
-// sandcast:internal/pipeline/build.go:73-102
+// sandcast:internal/pipeline/build.go:71-121
+// sandcast:internal/pipeline/pipeline.go:314-322
+// sandcast:internal/pipeline/platform.go:36-50,87-113
 // sandcast:internal/profile/adapt.go:98-104
 // sandcast:internal/cli/profiles.go:186-252
 // sandcast:components/claude-code.yaml:6-9
@@ -28,13 +32,11 @@
 // sandcast:components/zsh.yaml:6-13
 // sandcast:base-images.yaml:13-19
 // mise:docs/dev-tools/mise-lock.md:86-90,778-792
-// mise:src/lockfile.rs:82,454-457,1435-1450
 // mise:src/toolset/tool_request.rs:104-120
 // mise:src/toolset/tool_version.rs:936-973
 // openshell:crates/openshell-supervisor/src/lib.rs:3137-3170
 // openshell:docs/how-it-works/sandboxes/overview.mdx:1095-1103
 // openshell:docs/how-it-works/gateways/configuration.mdx:1348,2076,2201
-// url:https://github.com/sandcast-dev/sandcast/issues/32
 
 A rebuild alone does not give you newer tools.
 The lockfile, `.sandcast/mise.lock`, holds the exact version of every tool that mise installs, and the build installs these versions.
@@ -50,18 +52,13 @@ The rebuild with new versions and the options that skip a cache were checked aga
 See xref:reference/status.adoc#tested[What was tested].
 ====
 
-[WARNING]
-====
-Do not delete the lockfile to get newer versions.
-A new lockfile from a recent mise can have a format that sandcast cannot read, while an existing one keeps its format.
-If the file is lost, follow xref:developer/install.adoc#newer-mise[Prepare a new project for a newer mise].
-====
-
 == Get newer versions of tools without a fixed version
 
 A tool has no fixed version if its manifest entry has no `version`, or if the version is `latest` or a prefix such as `"1.28"`.
 This also applies to Claude Code when you only named it under `harnesses`.
 `sandcast lock` keeps the locked versions of these tools, and `--bump` replaces them with the newest matching ones.
+You do not have to delete the lockfile for this.
+A new lockfile covers only the platforms that you name, and it has no entry for a tool that `sandcast lock` cannot resolve, while `--bump` keeps the old entry of such a tool.
 
 . Update the lockfile, and name all platforms that you build for.
 +
@@ -133,8 +130,10 @@ If you forget the second step, `sandcast manifest validate` still reports a vali
 ----
 sandcast: the lockfile does not cover linux-arm64:
   component starship (mise tool starship): mise.lock has no entry for starship matching "1.28.0" (locked: 1.28.1); run "sandcast lock --platform linux/arm64"
+the platform linux/arm64 was taken from the engine host, because neither --platform nor the manifest names one; run "sandcast lock --platform linux/arm64" to add it to the lockfile
 ----
 
+The last line is missing if the manifest or the command names a platform.
 Lock all your platforms, and not only the one in this message.
 
 [WARNING]
@@ -159,7 +158,7 @@ Only a component that mise installs needs `sandcast lock` afterwards.
 
 == Lock all platforms in one command
 
-Without `--platform`, `sandcast lock` covers one platform: the one in the `platform` field of the manifest, or else the platform of your machine.
+Without `--platform`, `sandcast lock` covers one platform: the one in the `platform` field of the manifest, or else that of the machine on which podman runs the containers, normally your own.
 This is a problem when you add a tool or when a version changes, with or without `--bump`.
 The tool then has an entry for this platform only, and the output does not mention that the other one is missing:
 
@@ -214,7 +213,7 @@ Look at the `ACTION` column of `sandcast plan`:
 You get a newer one with a newer base image.
 * `install` means that the build installs the version that the package manager offers.
 A rebuild on the same machine can reuse an older result.
-To install the packages again, use `sandcast build --verify --push=false --no-cache-layers` as the build step under <<rebuild>>.
+To install the packages again, use `sandcast build --verify --no-cache-layers` as the build step under <<rebuild>>.
 
 [#rebuild]
 == Rebuild
@@ -232,13 +231,14 @@ sandcast plan
 // expect: exit 0 and contains "wrote .sandcast/build/openshell/plan.yaml"
 
 . Build the image and verify it.
-`--push=false` prevents a push before the checks, even if the manifest contains `push: true`.
+If the manifest contains `push: true`, or if you add `--push`, sandcast also pushes the image after all checks have passed.
+In this case, log in to the registry first, for example with `podman login quay.io`.
 +
 Check: the last line reports `0 failed`, and the `VERSION` column shows the new versions.
 +
 [source,bash]
 ----
-sandcast build --verify --push=false
+sandcast build --verify
 ----
 // expect: exit 0 and contains " 0 failed"
 +
@@ -269,13 +269,14 @@ An update of the lockfile or a new base image does not require one of these opti
 
 |Probe cache of sandcast
 |What the probe found in a base image, for each digest and platform.
+sandcast keeps a result for 30 days.
 |If a check gave a wrong result, for example because of a temporary problem.
 Run `sandcast plan --no-cache` and then build, because `sandcast build` does not have this option.
 
 |Layer cache of podman
 |The results of the installation steps.
 |For newer system packages, or if a fragment downloads something without a fixed version.
-Build with `sandcast build --verify --push=false --no-cache-layers`, which downloads all tools again.
+Build with `sandcast build --verify --no-cache-layers`, which downloads all tools again.
 |===
 
 The message `probe cache hit: no container started` refers only to the probe.
@@ -285,6 +286,7 @@ sandcast pulls the base image before it looks into this cache.
 
 A rebuild changes neither the image nor the policy of an existing sandbox, and the `openshell` CLI has no command to replace the image.
 To use the new tools, create a new sandbox.
-Before that, push the image with its new tag, unless a local gateway uses it directly, and import the provider profiles again, for the workspace `greeter` with `sandcast profiles import --workspace greeter --update`.
-The profiles contain the paths of the programs, and these paths can include the version, as in `/opt/mise/installs/claude/2.1.356/claude`.
+Before that, the image with its new tag must be in the registry, unless a local gateway uses it directly.
+Also import the provider profiles again, for the workspace `greeter` with `sandcast profiles import --workspace greeter --update`.
+The profiles contain the paths of the programs, and these paths can include the version, as in `/opt/mise/installs/claude/<version>/claude`.
 xref:developer/run-sandbox.adoc#after-a-new-build[After a new build] has the steps and says what `--update` means for sandboxes that are still running.
