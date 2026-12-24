@@ -437,7 +437,7 @@ rules:
         message: "link to the capture"
       - pattern: 'xref:developer/run-sandbox\.adoc'
         message: "link to the page that starts a sandbox"
-  # Platform overview: use case 3 of the Why card, then what to provide.
+  # Platform overview: use case 4 of the Why card, then what to provide.
   - glob: content/modules/ROOT/pages/platform/index.adoc
     require:
       - pattern: 'why:use-cases@'

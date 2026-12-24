@@ -1,9 +1,9 @@
-= sandcast Guide
+= sandcast: Your tools, cast into a sandbox
 
 // Sources:
-// why:problem@068f30d0
-// why:outcome@4b5fc80b
-// why:use-cases@2a43920e
+// why:problem@924ad4cd
+// why:outcome@a3a736e8
+// why:use-cases@d3721aeb
 // sandcast:README.md:3-5,9-15,41,54-58,78-80
 // sandcast:CHANGELOG.md:6-15,97-103
 // sandcast:skills/capture/SKILL.md:9-20
@@ -27,18 +27,32 @@
 // openshell:docs/how-it-works/gateways/overview.mdx:11-19
 // openshell:docs/how-it-works/policies/network-rules.mdx:64-70
 // openshell:docs/how-it-works/providers/overview.mdx:26-32,149-150
-// openshell:docs/how-it-works/sandboxes/overview.mdx:201-216
+// openshell:docs/how-it-works/sandboxes/overview.mdx:188-216
+// openshell:docs/how-it-works/policies/overview.mdx:40-42
+// sandcast:skills/capture/SKILL.md:37-73,132-143,287-302
+// sandcast:skills/build/SKILL.md:10,23,209-238
+// sandcast:internal/build/assemble.go:14-75
 // openshell:deploy/docker/Dockerfile.gateway:18
 // openshell:tasks/scripts/release.py:295-316
 // mise:docs/dev-tools/index.md:7-9
 // mise:docs/dev-tools/mise-lock.md:8-11
 
-You want to run a coding agent in a sandbox, so that it cannot reach everything on your machine.
-But the generic sandbox image does not have your languages, your tools, or your shell, so you either work without them or maintain an image by hand.
-And when you add a tool yourself, the sandbox still blocks its network access until somebody writes a matching rule for it.
+https://docs.nvidia.com/openshell/latest/index.html[OpenShell] runs AI agents in sandboxes, and you decide which files, credentials, and servers an agent can reach there.
+It starts each sandbox from a container image, but it does not build this image for you.
+The default image is a plain Ubuntu without the tools of your project, your shell setup, or anything that you have added to your coding agent.
 
-sandcast builds a sandbox image that contains your project's tools and your own shell setup, and writes the network rules that fit exactly this image.
-A handful of files in your repository describe the image, so you and your CI can build it again without an agent.
+*sandcast builds an image that fits your work.*
+Its purpose is to bring your local development environment into the sandbox, so that an agent works there with what you use on your own machine:
+
+* the languages and tools of your project, in the versions that you choose
+* your shell with its prompt and aliases, and dotfiles such as your git configuration
+* your Claude Code setup, with the MCP servers, plugins, and skills that you choose
+
+A guided setup looks at your project and your machine and proposes what to take along, and you select what goes into the image.
+Credentials do not belong there: OpenShell supplies them when the sandbox runs.
+
+OpenShell blocks every connection that no rule allows, so sandcast also writes the network rules for the tools it knows, with the paths that they have in your image.
+A handful of files in your repository describe the result, and you or your CI can build it again without an agent.
 
 *Start here if you are a developer* who wants an agent to work on your project in a sandbox: xref:developer/index.adoc[Developer overview].
 
@@ -48,6 +62,11 @@ The developer guide leads from the installation to a sandbox in which an agent w
 The platform guide covers what a team needs around it, and a reference describes the commands and file formats.
 
 == When sandcast helps
+
+Your agent knows your MCP servers, plugins, and skills on your machine, but not in the sandbox::
+The guided setup lists what Claude Code uses on your machine, and you choose what to take along.
+It replaces the credentials that it recognizes with placeholders.
+See xref:developer/claude-code.adoc[Claude Code and secrets].
 
 You start an agent on a Go project, and the sandbox image has no Go toolchain::
 sandcast finds `go.mod` in your project and proposes Go, along with other tools that it recognizes in your project or on your machine.
@@ -72,9 +91,9 @@ See xref:developer/unknown-tools.adoc[Add a tool sandcast does not know].
 == The parts and what they do for you
 
 sandcast is a command-line program that turns a project directory into a sandbox image, the container image from which a sandbox starts.
-It begins with an existing image, the _base image_, and adds what your project needs.
+It begins with an existing image, the _base image_, and adds what is missing for your project and your way of working.
 
-The sandbox itself comes from https://docs.nvidia.com/openshell/latest/index.html[OpenShell], an open-source runtime that runs AI agents in isolated environments and limits which files, credentials, and servers they can reach.
+OpenShell is the open-source runtime that starts the sandbox from this image and keeps the agent within its limits.
 Its central service, the _gateway_, creates the sandboxes, stores the credentials, and hands each sandbox its rules.
 
 sandcast relies on three more tools:
@@ -87,7 +106,7 @@ sandcast inspects the base image and builds yours with it, or with docker if pod
 
 == From your project to a sandbox
 
-image::capture-to-sandbox.svg["Flow from your project files, tools and shell through the capture, the manifest and the lockfile to sandcast build, which produces the sandbox image and the provider profiles for the OpenShell gateway. The gateway starts the sandbox that runs your agent.",role=expand]
+image::capture-to-sandbox.svg["Flow from your project files, tools and shell through the capture, the manifest and the lockfile to sandcast build, which produces the sandbox image and the provider profiles for the OpenShell gateway. The gateway starts the sandbox that runs your agent. If needed, the skill /sandcast-build in Claude Code writes missing install steps for the build.",role=expand]
 
 Everything starts with the _manifest_, a text file that names the base image, the tools, and your shell configuration.
 There are two ways to create it:
@@ -99,7 +118,11 @@ See xref:developer/capture.adoc[Capture your first project].
 * *Without an agent*, `sandcast init` creates a manifest that you complete in an editor.
 See xref:developer/without-agent.adoc[Build without an agent].
 
-The other steps are the same: `sandcast lock` adds the lockfile, you commit both files, and the build produces the image and the _provider profiles_.
+The other steps are the same: `sandcast lock` adds the lockfile, you commit both files, and `sandcast build` produces the image and the _provider profiles_.
+The build needs no agent, not even the first time, because sandcast writes the Containerfile itself.
+An agent helps if sandcast cannot install one of your tools: the second skill, `/sandcast-build`, writes the missing installation step in Claude Code and repairs it if the build fails.
+The step is then stored in your project, so later builds need no agent either.
+
 A profile names the servers of a service and the programs in your image that can connect to them.
 sandcast writes the profiles that its definitions of your tools name.
 

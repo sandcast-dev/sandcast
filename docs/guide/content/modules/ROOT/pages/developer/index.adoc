@@ -1,8 +1,8 @@
 = Developer overview
 
 // Sources:
-// why:problem@068f30d0
-// why:outcome@4b5fc80b
+// why:problem@924ad4cd
+// why:outcome@a3a736e8
 // openshell:docs/about/overview.mdx:11
 // openshell:docs/how-it-works/gateways/overview.mdx:11-19
 // openshell:docs/how-it-works/workspaces.mdx:11-14,28-32,49-68
@@ -27,10 +27,10 @@
 // mise:docs/dev-tools/index.md:7-9
 // mise:docs/dev-tools/mise-lock.md:8-11
 
-You want to run a coding agent in a sandbox, so that it cannot reach everything on your machine.
-But the generic sandbox image does not have your languages, your tools, or your shell.
+You want your coding agent to work in a sandbox as it does on your own machine.
+But the image from which a sandbox starts does not have the tools of your project, your shell, or your MCP servers, plugins, and skills.
 A tool that you add yourself also has no network access until somebody writes a rule for it.
-In this section you build an image with your project's tools and your own shell setup, together with the network rules that fit exactly this image.
+In this section you bring your local setup into an image of your own, together with the network rules that fit exactly this image.
 A handful of files in your repository describe the image, so you and your CI can build it again without an agent.
 
 *Start with xref:developer/install.adoc[Install sandcast].*
