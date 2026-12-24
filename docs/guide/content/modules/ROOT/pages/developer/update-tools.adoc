@@ -14,6 +14,7 @@
 // sandcast:internal/plan/fragments.go:77-96,188-215
 // sandcast:internal/pipeline/validate.go:15-77
 // sandcast:internal/probe/probe.go:61-144,224-267
+// sandcast:internal/probe/cache.go:65-100
 // sandcast:internal/probe/prune.go:11-15,34-62
 // sandcast:internal/cli/plan.go:87-95,119-121
 // sandcast:internal/cli/build.go:69,97-99,133-139
@@ -233,6 +234,7 @@ sandcast plan
 . Build the image and verify it.
 If the manifest contains `push: true`, or if you add `--push`, sandcast also pushes the image after all checks have passed.
 In this case, log in to the registry first, for example with `podman login quay.io`.
+If you have no registry, or if a local gateway uses the image directly, add `--push=false`, which keeps the image on your machine.
 +
 Check: the last line reports `0 failed`, and the `VERSION` column shows the new versions.
 +
@@ -243,7 +245,7 @@ sandcast build --verify
 // expect: exit 0 and contains " 0 failed"
 +
 This builds the image for one platform.
-Every other platform needs its own build with `--platform`, see xref:platform/other-architectures.adoc[Build for another architecture].
+Every other platform needs its own build with `--platform` and its own tag, see xref:platform/other-architectures.adoc[Build for another architecture].
 
 . Commit the manifest and the lockfile together, so that other machines build with the same versions of the tools that mise installs:
 +
@@ -269,7 +271,7 @@ An update of the lockfile or a new base image does not require one of these opti
 
 |Probe cache of sandcast
 |What the probe found in a base image, for each digest and platform.
-sandcast keeps a result for 30 days.
+When sandcast stores a new result, it deletes results that are older than 30 days.
 |If a check gave a wrong result, for example because of a temporary problem.
 Run `sandcast plan --no-cache` and then build, because `sandcast build` does not have this option.
 
