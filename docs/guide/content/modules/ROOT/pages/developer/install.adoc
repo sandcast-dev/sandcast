@@ -159,7 +159,7 @@ You need `curl` for this, and `~/.local/bin` must be on your `PATH`, because the
 curl -fsSL https://mise.run | MISE_VERSION="$(sandcast version | awk '/^mise:/ {print $2}')" sh
 ----
 
-. If your mise is too old, update it the way you installed it.
+. If your mise is older than 2026.9.16, as the next step shows, update it the way you installed it, and check again.
 
 . Print the version.
 +
