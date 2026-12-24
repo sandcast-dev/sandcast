@@ -240,7 +240,7 @@ Each phase starts with a marker line `+### sandcast <phase>: <detail>+`:
 |Pushes the image, only if the command or the manifest asks for it
 |===
 
-The last line is `+### sandcast done: succeeded+`, `+### sandcast done: failed in <phase>+`, or `+### sandcast done: interrupted in <phase>+`.
+When the build ends, it writes a last line: `+### sandcast done: succeeded+`, `+### sandcast done: failed in <phase>+`, or `+### sandcast done: interrupted in <phase>+`.
 Scripts should use the exit code, because a command in the image can print the same text.
 
 sandcast replaces credentials in the output of the push with placeholders.
@@ -383,7 +383,8 @@ The tag is `latest` if the manifest has none.
 The next successful build of the same image removes it, see xref:developer/fix-builds.adoc[Fix a failed build].
 
 |`<image>:sandcast-stage`
-|After a successful `build --keep-stage`
+|After both passes of `build --keep-stage`, also if a check or the push fails.
+A failed credential scan at the end removes it.
 
 |`<image>:sandcast-stage-<suffix>`
 |During a build.
