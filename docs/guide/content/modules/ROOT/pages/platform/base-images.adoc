@@ -5,26 +5,30 @@
 // sandcast:internal/registry/registry.go:36-87,105-129,148-210,212-260,291-317
 // sandcast:internal/fsutil/layout.go:150-164
 // sandcast:internal/pipeline/pipeline.go:69-84,159-181
-// sandcast:internal/pipeline/probe.go:41-52,125-147
+// sandcast:internal/pipeline/probe.go:43-94,116-147
 // sandcast:internal/cli/baseimages.go:9-53
 // sandcast:internal/cli/init.go:36-46,61-71,85
 // sandcast:internal/cli/plan.go:78-119
 // sandcast:internal/manifest/manifest.go:37-66,273-283,309-311
 // sandcast:skills/capture/SKILL.md:77-96
-// sandcast:internal/probe/probe.go:43-79,226-267,290-338
+// sandcast:internal/probe/probe.go:43-79,226-267,309-358
 // sandcast:internal/engine/exec.go:106-152
 // sandcast:internal/engine/engine.go:18-20
-// sandcast:internal/pipeline/build.go:65-88
-// sandcast:internal/cli/build.go:132-138
+// sandcast:internal/pipeline/build.go:71-121
+// sandcast:internal/cli/build.go:133-141
 // sandcast:internal/cli/root.go:174
 // sandcast:internal/plan/user.go:10-66
 // sandcast:internal/probe/script.go:270-302
 // sandcast:internal/cli/probe.go:75-86
 // url:https://github.com/containers/podman/blob/v6.2.1/libpod/container_internal_common.go
 // sandcast:internal/plan/select.go:38-42,105-120
-// sandcast:internal/plan/delta.go:73-141,240-255
-// sandcast:internal/plan/plan.go:105-149,278-283,340-362,455-465,592-606,821-825,1074-1102
-// sandcast:internal/plan/types.go:119-143,174-186
+// sandcast:internal/plan/delta.go:43-173,180-191
+// sandcast:internal/plan/links.go:12-19,137-175,207-284
+// sandcast:internal/plan/encode.go:170-195
+// sandcast:internal/probe/searchpath.go:36-61
+// sandcast:internal/build/links.go:16-79,142-152,252-305
+// sandcast:internal/plan/plan.go:105-149,278-283,322-354,408-443,540-557,692-780,821-825,1074-1102
+// sandcast:internal/plan/types.go:116-160,174-186
 // sandcast:internal/plan/validate.go:64-67
 // sandcast:internal/build/sections.go:44-65
 // sandcast:internal/build/assemble.go:87-94,154-166
@@ -52,6 +56,8 @@ For OpenShell images this includes `iproute2` and `nftables`, and for tools that
 A missing package is otherwise `unresolvable` and needs a fragment.
 Digest:: sandcast identifies the image by its digest.
 With docker, an image that was built locally and never pushed has none, and sandcast stops with `image has no registry digest`.
+Links:: An image for OpenShell should contain `readlink`.
+Without it, sandcast cannot see whether a tool is a link into `/sandbox`, as described in <<tools-below-sandbox>>, and `sandcast plan` prints a notice.
 User:: The image should run as a non-root user with an entry in `/etc/passwd`, because sandcast keeps such a user.
 
 === Images that run as root or as a numeric user
@@ -72,17 +78,29 @@ If such an OpenShell image has no user `sandbox` but another account with uid 10
 To keep your own user instead, add an entry for your user to `/etc/passwd` in the base image, and select that user with `USER`.
 ====
 
+[#tools-below-sandbox]
 === Tools below /sandbox
 
 In an OpenShell image, sandcast does not use tools that the base image stores below `/sandbox`, because OpenShell mounts the sandbox directory there.
 Depending on the runtime, this hides what the image stores at that path.
-A component that exists only at such a path counts as missing.
-sandcast installs it again in another place, or reports it as unresolved if it has no way to install it.
-It also removes `PATH` entries below `/sandbox` and clears variables that point there, such as `VIRTUAL_ENV`.
+A link such as `/usr/local/bin/pip3` that leads to a file below `/sandbox` is a problem too, because the files in the sandbox directory then decide which program runs.
+
+A component counts as missing if the base image has it only below `/sandbox`, or if the shell finds it through a link that leads there.
+The build removes such a link and installs the component in another place.
+If sandcast has no way to install it, it reports the component as unresolved.
+sandcast also removes `PATH` entries that are below `/sandbox`, relative, or empty, and it clears or replaces variables that point to `/sandbox`, such as `VIRTUAL_ENV`.
+xref:reference/image.adoc#cleared-variables[Cleared variables] has the details.
 `sandcast plan` prints a notice for each of these changes.
 
-Put shared tools below `/usr`, for example in `/usr/local/bin`.
+For your base image, this means:
+
+* Put shared tools below `/usr`, for example in `/usr/local/bin`, as files and not as links into `/sandbox`.
 The policy in the image allows sandbox processes to read `/usr`, but it does not cover `/opt` in general.
+* Do not add a directory to `PATH` that is itself a link into `/sandbox`.
+If it comes before the directory of a component, the build stops after the installation, because the sandbox directory could provide the tool.
+* Tell the projects which tools they must name as components in their manifests.
+sandcast looks for such links only for these components.
+A link of another tool stays in the image, and the sandbox directory decides what it runs.
 
 == Use the image in a project
 
