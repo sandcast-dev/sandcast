@@ -10,7 +10,7 @@
 // sandcast:internal/build/fragments.go:27-49
 // sandcast:internal/build/promote.go:85-107
 // sandcast:internal/plan/user.go:10-66
-// sandcast:internal/plan/plan.go:27-122,355-440,526-557,640-780,800-844,914-971,1072-1148
+// sandcast:internal/plan/plan.go:27-122,355-440,526-557,585-590,640-780,800-844,914-971,1072-1148
 // sandcast:internal/plan/encode.go:21-52,67-152,168-221,257-330
 // sandcast:internal/plan/uv.go:11-78
 // sandcast:internal/plan/searchpath.go:20-87
@@ -344,9 +344,10 @@ The script puts `/opt/mise/shims` first, adds missing directories from the base 
 |Variables that a fragment sets with `ENV`
 |Missing, except for `PATH`, which normally arrives.
 After `sandcast promote` and a new build, the script restores them.
+For a variable that the script sets itself, such as `UV_PYTHON_INSTALL_DIR`, a session gets the value from the script.
 |===
 
-Do not rely on a directory that a fragment adds with `ENV PATH=...`.
+Do not rely on a directory that a component or a fragment adds to `PATH`.
 A system profile that resets the `PATH` drops it, and the script does not add it again.
 `sandcast verify` tests with a minimal `PATH` and reports the tool with `does not resolve through the session PATH`.
 Create a link to the tool in `/usr/local/bin` instead, see xref:developer/fix-builds.adoc[Fix a failed build].
@@ -503,7 +504,7 @@ They differ in these points:
 
 |`UV_PYTHON_INSTALL_DIR` and `/opt/sandcast/uv/python`
 |Set and created by sandcast
-|Not set and not created
+|The variable keeps the value of the base image, if it has one, and the directory is not created
 
 |Login shell in `/etc/passwd`
 |The configured shell
