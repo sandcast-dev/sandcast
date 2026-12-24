@@ -1,22 +1,29 @@
 ---
 runbook_version: 1
 feature: 004-idea-inbox-hardening
-status: drafted
+status: passed
 mode: light
 steps_total: 7
-step_results: pending,pending,pending,pending,pending,pending,pending
+step_results: passed,passed,passed,passed,passed,passed,passed
 drafted_at: e209e5f
 drafted_fingerprint: 427fc26a985d7fce6f6105aef4ed1748fc1fe0c5c0ad827ee4e43315852fd622
-tested_at:
-tested_fingerprint:
-updated: 2026-12-22
+tested_at: d7500b1
+tested_fingerprint: 8a9cce04653d2be632750658596d99a3f0a7c72f2b2ca47568fc5fb2e73df819
+updated: 2026-12-24
 ---
 
 # Try it: Idea-inbox hardening batch
 
 <!-- runbook-status -->
-> **Status:** drafted · 0 of 7 steps · Mode: light · Drafted at e209e5f · 2026-12-22
+> **Status:** passed · 7 of 7 steps (7 passed) · Mode: light · Tested at d7500b1 · 2026-12-24
 <!-- /runbook-status -->
+
+
+
+
+
+
+
 
 ## What you're testing
 
@@ -51,7 +58,11 @@ make build && ./sandcast version
 
 **If you see something else:** Skill bundle 0.2.1 means the binary comes from another checkout.
 
-**Result:**
+**Result:** passed, run by the agent on `d7500b1` (macOS, podman 6.2.1). Expected and found:
+
+- "the version ends in the commit of this branch": `sandcast: v0.1.0-18-gd7500b1`
+- "`openshell` is `v0.1.13`": `openshell: v0.1.13 (18fae6bd)`
+- "the skill bundle is `0.3.0`": `skill bundle: 0.3.0`
 
 ### Step 2 of 7: Create a project (US4)
 
@@ -69,7 +80,10 @@ mkdir -p /tmp/sc-try/project && ./sandcast init --project /tmp/sc-try/project --
 
 **If you see something else:** "already exists" means that an earlier try is still there. Run step 7 first.
 
-**Result:**
+**Result:** passed, run by the agent on `d7500b1` (macOS, podman 6.2.1). Expected and found:
+
+- "the target `container`, the image `localhost/sc-try`": both are in the manifest
+- "no `platform` line": there is none
 
 ### Step 3 of 7: The platform follows the engine (US4)
 
@@ -87,7 +101,11 @@ podman info --format '{{.Host.Arch}}' && SANDCAST_CACHE_DIR=/tmp/sc-try/cache ./
 
 **If you see something else:** A message that the engine did not report its architecture means that podman did not answer, and the architecture of the binary was used.
 
-**Result:**
+**Result:** passed, run by the agent on `d7500b1` (macOS, podman 6.2.1). Expected and found:
+
+- "an architecture such as `arm64`": `arm64`
+- "`linux/` with the same architecture and the source `host`": `{"value":"linux/arm64","source":"host"}`
+- "lines announce the planning and the probe": `planning sc-try for the container target`, then `probing docker.io/library/ubuntu:24.04 for linux/arm64 (pulling the image if needed)`
 
 ### Step 4 of 7: Follow a build in its log (US1)
 
@@ -105,7 +123,10 @@ SANDCAST_CACHE_DIR=/tmp/sc-try/cache ./sandcast build --verify --project /tmp/sc
 
 **If you see something else:** A last line `done: failed in ...` names the phase to look at in the log.
 
-**Result:**
+**Result:** passed, run by the agent on `d7500b1` (macOS, podman 6.2.1). Expected and found:
+
+- "markers in this order": `scan context`, `pass 1`, `resolve`, `pass 2`, `scan outputs`, `verify`, `done: succeeded`
+- The project has no component, so verify had nothing to check: `0 passed, 0 failed`
 
 ### Step 5 of 7: Archives in the build context (US2)
 
@@ -123,7 +144,11 @@ python3 -c "import zipfile; zipfile.ZipFile('/tmp/sc-try/project/.sandcast/build
 
 **If you see something else:** A finished build means that the archive was not scanned.
 
-**Result:**
+**Result:** passed, run by the agent on `d7500b1` (macOS, podman 6.2.1). Expected and found:
+
+- "an `unscanned-archive` notice for `data.tar.xz`": `notice: unscanned-archive: data.tar.xz: unsupported format xz; its content was not checked completely for credentials`
+- "an error that names `notes.zip!/deploy/token.txt` with a masked value": `notes.zip!/deploy/token.txt (line 1): github-token [redacted]`, exit 1
+- "the log has only `scan context` and `done: failed in scan context`": exactly these two markers
 
 ### Step 6 of 7: No push after a failed check (US1)
 
@@ -141,7 +166,10 @@ mkdir -p /tmp/sc-try/broken && ./sandcast init --project /tmp/sc-try/broken --na
 
 **If you see something else:** A `push` marker or a connection error means that the push ran before the checks.
 
-**Result:**
+**Result:** passed, run by the agent on `d7500b1` (macOS, podman 6.2.1). Expected and found:
+
+- "`pushed` is `false` and `notthere` is in the list": `{"pushed":false,"failed":["notthere"]}`
+- "the log ends with `verify` and `done: failed in verify`, without a `push` marker": these are the last two markers, and there is no `push`
 
 ### Step 7 of 7: Clean up (US3)
 
@@ -157,7 +185,10 @@ podman rmi localhost/sc-try:latest localhost:9/sc-broken:latest; rm -rf /tmp/sc-
 
 **If you see something else:** "image not known" for one of them means that its step did not run.
 
-**Result:**
+**Result:** passed, run by the agent on `d7500b1` (macOS, podman 6.2.1). Expected and found:
+
+- "podman lists the removed images": `Untagged: localhost/sc-try:latest` and `Untagged: localhost:9/sc-broken:latest`
+- "`/tmp/sc-try` is gone": it is
 
 ## Not covered here
 
@@ -177,3 +208,7 @@ podman rmi localhost/sc-try:latest localhost:9/sc-broken:latest; rm -rf /tmp/sc-
 | US6 structure | step 1 uses the result; the rest is internal |
 
 ## Results
+
+All 7 steps passed on 2026-12-24 on commit `d7500b1`. An agent ran every step, no person repeated them. The platform follows the container engine, the build log names each phase and the outcome, a credential in a zip file stops the build before pass 1, and an image that fails its checks is not pushed.
+
+Workspace isolation is not part of these steps. `TestWorkspaceLinksDoNotRun` passed on the same commit.
