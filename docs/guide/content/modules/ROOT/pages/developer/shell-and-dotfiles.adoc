@@ -5,9 +5,9 @@
 // sandcast:tests/fixtures/reference-project/.zshrc:1-28
 // sandcast:tests/fixtures/reference-project/expected-manifest.yaml:13-44
 // sandcast:internal/cli/manifest.go:118-161
-// sandcast:internal/cli/lock.go:37-43
+// sandcast:internal/cli/lock.go:39-47
 // sandcast:internal/manifest/manifest.go:50-66,104-108,116-136,466-502
-// sandcast:internal/redact/redact.go:18-48,718-742
+// sandcast:internal/redact/redact.go:18-48,917-940
 // sandcast:internal/plan/select.go:72-104
 // sandcast:internal/pipeline/validate.go:49-64
 // sandcast:components/ripgrep.yaml:1-13
@@ -15,11 +15,11 @@
 // sandcast:internal/verify/verify.go:147-204
 // sandcast:internal/build/sections.go:315-349,369-386,507-516
 // sandcast:internal/manifest/dotfiles.go:14-51,69-84,95-161
-// sandcast:internal/pipeline/build.go:65-88
-// sandcast:internal/pipeline/pipeline.go:252-256,397-500,520-544
+// sandcast:internal/pipeline/build.go:83-107
+// sandcast:internal/pipeline/pipeline.go:242-246,397-500,520-544
 // sandcast:internal/plan/relocation.go:134-173,189-191,193-305
 // sandcast:internal/plan/plan.go:30-70,99-102,1168-1182
-// sandcast:internal/plan/types.go:129-143
+// sandcast:internal/plan/types.go:135-160
 // sandcast:internal/shell/hooks.go:5-18
 // sandcast:internal/shell/shell.go:50-72,122-133
 // sandcast:docs/guides/build.md:227,250,252
