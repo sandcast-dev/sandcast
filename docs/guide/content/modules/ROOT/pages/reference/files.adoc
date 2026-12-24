@@ -3,10 +3,10 @@
 // Sources:
 // sandcast:internal/fsutil/layout.go:11-32,57-95,97-125,137-164,203-226,228-279
 // sandcast:internal/cli/init.go:66-77,110-121
-// sandcast:internal/cli/plan.go:33-43,69-73
+// sandcast:internal/cli/plan.go:33-43,70-75
 // sandcast:internal/cli/fragments.go:32-87,96-185,187-212
 // sandcast:internal/cli/manifest.go:105-161
-// sandcast:internal/cli/lock.go:32-90
+// sandcast:internal/cli/lock.go:34-98,114-129
 // sandcast:internal/cli/verify.go:43-88
 // sandcast:internal/cli/profiles.go:30-65,103-109,183-250
 // sandcast:internal/cli/components.go:122-160
@@ -17,12 +17,19 @@
 // sandcast:internal/cli/build.go:253-269
 // sandcast:internal/cli/root.go:62-84,228-264
 // sandcast:internal/pipeline/pipeline.go:67-138,259-273,355-395,397-467
-// sandcast:internal/pipeline/build.go:37-114,137-177
+// sandcast:internal/pipeline/build.go:37-135,137-177
+// sandcast:internal/pipeline/platform.go:36-50,86-113
 // sandcast:internal/pipeline/probe.go:120-135
-// sandcast:internal/pipeline/profiles.go:103-168,249-299,349-398,422-444
+// sandcast:internal/pipeline/profiles.go:105-167,249-299,349-398,422-444
 // sandcast:internal/plan/encode.go:21-33,40-49,365-401
-// sandcast:internal/build/build.go:16-31,101-287,297-345,425-481,486-545
-// sandcast:internal/build/assemble.go:99-150
+// sandcast:internal/build/build.go:16-29,120-216
+// sandcast:internal/build/log.go:11-28,48-116
+// sandcast:internal/build/context.go:39-167
+// sandcast:internal/build/stage.go:13-85
+// sandcast:internal/build/adapt.go:16-68
+// sandcast:internal/build/final.go:15-70
+// sandcast:internal/build/push.go:16-64
+// sandcast:internal/build/assemble.go:102-143
 // sandcast:internal/build/sections.go:16-35
 // sandcast:internal/build/fragments.go:20-27,179-200
 // sandcast:internal/build/promote.go:38-140
@@ -33,16 +40,17 @@
 // sandcast:internal/capture/dotfiles.go:20-49
 // sandcast:internal/capture/match.go:90-142,157-177
 // sandcast:internal/registry/registry.go:150-170
-// sandcast:internal/probe/cache.go:15-50,108-129,162-175
-// sandcast:internal/probe/probe.go:56-122,224-239
+// sandcast:internal/probe/cache.go:15-52,108-129,162-175
+// sandcast:internal/probe/prune.go:11-78
+// sandcast:internal/probe/probe.go:57-139,224-239
 // sandcast:internal/component/remote.go:23-35,75-226
 // sandcast:internal/component/tiers.go:34-81
 // sandcast:internal/cli/version.go:20-50
-// sandcast:internal/mise/lockcmd.go:81-109,182-215,453-529
-// sandcast:internal/engine/exec.go:33-49,356-385
+// sandcast:internal/mise/lockcmd.go:81-109,187-209,453-529
+// sandcast:internal/engine/exec.go:34-47,346-374,389-404
 // sandcast:internal/engine/engine.go:106-111
 // sandcast:internal/engine/detect.go:36-65
-// sandcast:internal/gateway/openshell.go:32-52,152-163,180-235
+// sandcast:internal/gateway/openshell.go:32-50,152-163,180-235
 // sandcast:internal/harness/git.go:37-60
 // sandcast:internal/harness/claudecode/discover.go:21-29,94-115,298-315
 // sandcast:internal/harness/claudecode/scaffold.go:208-235,262-285,343-388
@@ -183,7 +191,7 @@ Each target has its own directory, `.sandcast/build/openshell/` or `.sandcast/bu
 |`build`
 
 |`build.log`
-|The output of podman or docker from the last build, including the push
+|The <<build-log,phases>> and the result of the last build, and the output of podman or docker, including the push
 |`build`
 
 |`verify.yaml`
@@ -197,6 +205,46 @@ The others stay as the last build left them.
 * You can delete `.sandcast/build/` while no sandcast command runs.
 Afterwards, `verify` needs a new plan or build.
 `profiles import`, and `profiles lint` without a path, need a new build or `profiles export`, which copies the profiles out of the image.
+
+[#build-log]
+=== Phases in the build log
+
+`build` starts `build.log` anew as soon as it holds the <<build-lock,lock>>.
+If it stops before that, for example with exit code 2, the file is missing or comes from an earlier build.
+
+Each phase starts with a marker line `+### sandcast <phase>: <detail>+`:
+
+[cols="2,8"]
+|===
+|Phase |What sandcast does
+
+|`scan context`
+|Writes the files for the first pass and scans them for credentials
+
+|`pass 1`
+|Builds the image without the profiles
+
+|`resolve`
+|Looks up the tools in this image and writes the profiles
+
+|`pass 2`
+|Adds the profiles and the image labels
+
+|`scan outputs`
+|Scans the build directory, including `build.log`, for credentials
+
+|`verify`
+|Runs the checks, only with `--verify`
+
+|`push`
+|Pushes the image, only if the command or the manifest asks for it
+|===
+
+The last line is `+### sandcast done: succeeded+`, `+### sandcast done: failed in <phase>+`, or `+### sandcast done: interrupted in <phase>+`.
+Scripts should use the exit code, because a command in the image can print the same text.
+
+sandcast replaces credentials in the output of the push with placeholders.
+If it cannot replace one, it removes `build.log`.
 
 [#build-lock]
 === One command at a time
@@ -242,12 +290,12 @@ You can delete each part of it:
 |===
 |Path |Content |Cost of deleting it |Command that clears it
 
-|`probe/facts-v4/<digest>_<os>-<arch>.json`
+|`probe/facts-v5/<digest>_<os>-<arch>.json`
 |What the probe found in a base image, for each digest and platform
 .2+|The next `probe`, `plan`, or `build` starts a container of the base image again.
 .2+|`plan --no-cache` or `probe --no-cache`, for one base image and platform
 
-|`probe/checks-v4/<digest>_<os>-<arch>/`
+|`probe/checks-v5/<digest>_<os>-<arch>/`
 |The result of the check of each component in this base image, except checks that ran into the time limit
 
 |`components/<tag>/`
@@ -263,8 +311,9 @@ A shipped definition with the same key applies instead.
 If the cache has no directory for that tag, no definitions from a registry apply.
 |===
 
-* The number in `facts-v4` and `checks-v4` is the version of the cache format.
-This version of sandcast does not read directories with another number, so you can delete them.
+* The number in `facts-v5` and `checks-v5` is the version of the cache format.
+* When sandcast stores a new probe result, it deletes the directories with a lower number, results that are older than 30 days, and leftover temporary files that are older than a day.
+Using a result does not extend its life.
 * The base images and the layers of a build are in the storage of podman or docker, not in this cache.
 xref:developer/update-tools.adoc[Update tools and rebuild] explains when to skip which cache.
 
@@ -325,12 +374,12 @@ xref:developer/update-tools.adoc[Update tools and rebuild] explains when to skip
 |Image |When it exists
 
 |`<image>:<tag>`
-|After both passes of a build, also if a check of `--verify` fails.
-If the credential scan at the end finds something, sandcast removes the image again.
+|After both passes of a build, also if a check of `--verify` or the push fails.
+If the credential scan at the end finds something or is interrupted, sandcast removes the image again.
 The tag is `latest` if the manifest has none.
 
 |`<image>:sandcast-debug`
-|After a build that failed between the first pass and the end of the second.
+|After a build that failed or was interrupted between the first pass and the end of the second.
 The next successful build of the same image removes it, see xref:developer/fix-builds.adoc[Fix a failed build].
 
 |`<image>:sandcast-stage`
@@ -498,6 +547,7 @@ Without both, it is `default`.
 |The parent of the `openshell` configuration directory, which contains the registered gateways.
 |===
 
+* `CONTAINER_CONNECTION`, `CONTAINER_HOST`, `DOCKER_CONTEXT`, and `DOCKER_HOST` also decide the xref:reference/commands.adoc#default-platform[default platform], which is that of the machine on which the engine runs.
 * The image exists only where the engine stores it, so use the same connection for `build`, `verify`, and `profiles export`.
 xref:platform/other-architectures.adoc[Build for another architecture] shows a remote podman host.
 * The two gateway variables have the opposite order in the <<variables-sandcast,check by sandcast>>.

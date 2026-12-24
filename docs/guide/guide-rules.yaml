@@ -9,7 +9,7 @@ rules:
       - pattern: '\bdocker (build|run|push|pull)\b'
         message: "use podman in commands, not docker"
       - pattern: 'facts/'
-        message: "the probe cache directory has a versioned name (facts-v4), not facts/"
+        message: "the probe cache directory has a versioned name (facts-v5), not facts/"
       - pattern: 'mise\.run installer'
         message: "the image gets mise as a pinned release binary from GitHub, not from the mise.run installer"
       - pattern: '[Nn]etwork profile'
@@ -409,9 +409,9 @@ rules:
         message: "list the lock file of the build directory"
       - pattern: '^\|`allowed-domains\.txt`'
         message: "list the domain list of the container target"
-      - pattern: '^\|`probe/facts-v4/'
+      - pattern: '^\|`probe/facts-v5/'
         message: "name the versioned directory of the probe results"
-      - pattern: '^\|`probe/checks-v4/'
+      - pattern: '^\|`probe/checks-v5/'
         message: "name the versioned directory of the check results"
       - pattern: '^\|`SANDCAST_CACHE_DIR`'
         message: "list SANDCAST_CACHE_DIR"
