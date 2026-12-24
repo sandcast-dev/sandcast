@@ -7,23 +7,27 @@
 // sandcast:components/claude-code.yaml:1-14
 // sandcast:internal/harness/claudecode/scaffold.go:26-56,70-118,138-143,212-233,238-299,338-369,404-524
 // sandcast:internal/harness/claudecode/discover.go:22-49,95-163,246-250,258-290,310-331
-// sandcast:internal/harness/discovery.go:62-74,150-173,224-279,380-395
+// sandcast:internal/redact/mcp.go:83-95,171-195,245-300,401-416
 // sandcast:internal/cli/harness.go:81-123
 // sandcast:internal/plan/plan.go:55
 // sandcast:internal/plan/relocation.go:143-173,224
 // sandcast:internal/manifest/manifest.go:80-101,116-133,267-294,494-557
-// sandcast:internal/profile/mcp.go:25-141
+// sandcast:internal/profile/mcp.go:26-142
 // sandcast:docs/guides/capture.md:222-224
-// sandcast:internal/build/build.go:126-158,223-225,267-305,395-430,470-546
-// sandcast:internal/build/redactpass.go:15-83
+// sandcast:internal/build/context.go:17-53,88-176
+// sandcast:internal/build/adapt.go:61-66,117-157
+// sandcast:internal/build/final.go:40-70
+// sandcast:internal/pipeline/build.go:71-121
+// sandcast:internal/build/redactpass.go:22-95,175-250,260-344,370-411
+// sandcast:internal/archive/archive.go:28-65,81-95,195-257
 // sandcast:internal/build/learnings.go:56-58
-// sandcast:internal/redact/redact.go:18-48,60-77,82-265,637-742
+// sandcast:internal/redact/redact.go:18-48,67-83,113-283,729-940
 // sandcast:internal/redact/calls.go:9-60
 // sandcast:internal/cli/manifest.go:34-116,141-144
 // sandcast:internal/cli/fragments.go:71-73,205-207
-// sandcast:internal/cli/build.go:121-130
+// sandcast:internal/cli/build.go:97-99,121-130,137,212-239
 // sandcast:internal/cli/exit.go:11-17
-// sandcast:internal/pipeline/pipeline.go:252-256,571-578
+// sandcast:internal/pipeline/pipeline.go:242-246,571-578
 // sandcast:skills/capture/SKILL.md:58-70
 // sandcast:components/node.yaml:1-18
 // sandcast:components/git.yaml:16-17
@@ -46,7 +50,7 @@ You need a project with a manifest, from xref:developer/capture.adoc[Capture you
 [NOTE]
 ====
 The checks of the manifest and the build were tried with made-up servers and credentials.
-The steps with `openshell` were not run against a gateway, but checked against the source code and documentation of sandcast and OpenShell.
+The login to a registry, the push, and the steps with `openshell` were not run, but checked against the source code and documentation of sandcast and OpenShell.
 ====
 
 == Use the entry under `harnesses`
@@ -158,13 +162,24 @@ sandcast plan
 ----
 // expect: exit 0 and contains "wrote .sandcast/build/openshell/plan.yaml"
 
-. Build the image and verify it:
+. Log in to the registry.
+If your gateway uses the image directly from your machine, skip this step and write `--push=false` instead of `--push` in the next one.
 +
 [source,bash]
 ----
-sandcast build --verify --push=false
+podman login quay.io
 ----
-// expect: exit 0 and contains " 0 failed"
+
+. Build the image, verify it, and push it.
+With `--verify`, sandcast pushes the image only after all checks have passed.
++
+Check: the output contains `pushed:` with `yes`, or with `no` for `--push=false`, and the last line reports `0 failed`.
++
+[source,bash]
+----
+sandcast build --verify --push
+----
+// expect: exit 0 and matches /pushed:\s+yes/ and contains " 0 failed"
 
 . Look at the provider profile that the build generated for the server.
 Its name is `mcp-` and the name of the server in lower case, in which each group of characters other than letters and digits becomes one dash.
@@ -178,13 +193,6 @@ Check: the profile names your variable and the host of the server.
 cat .sandcast/build/openshell/profiles/mcp-docs.yaml
 ----
 // expect: contains "env_vars: [MCP_DOCS_TOKEN]" and contains "host: mcp.example.com"
-
-. If your gateway pulls images from a registry, push the image:
-+
-[source,bash]
-----
-podman push quay.io/<user>/greeter:2
-----
 
 . Import the profiles.
 The import and the provider need the Workspace Admin role.
@@ -331,6 +339,9 @@ Copy the skill into the project instead.
 * If the skill contains a link to a directory, or a link that leads out of the skill, `sandcast build` fails.
 Replace the link with the files.
 
+`sandcast build` also fails if the skill contains a named pipe, a socket, or a device.
+For the files in a marketplace directory from your project, the build has the same rules.
+
 == Keep secrets out of the image
 
 Never write a credential into the manifest, the shell configuration, a fragment, a recipe, or a skill.
@@ -402,7 +413,7 @@ For a server with a URL, a value that is not a reference is refused under any na
 |2
 
 |`sandcast build`
-|The files for the image, including copied skills, and later the build log and the generated profiles
+|The files for the image, including copied skills and the content of zip, tar, gzip, and bzip2 files, and later the build log and the generated profiles
 |1
 |===
 
@@ -431,10 +442,17 @@ Outside MCP entries, values without a known format get through in the following 
 In MCP entries, short values count too, but `sandcast manifest validate` does not see them, only `plan` and `build` do.
 For a server with a command, a value that starts like a path, contains `+${+`, or is under a name that does not look like a secret still gets through.
 
-Some content is not scanned at all:
+Some content is not scanned, or not completely:
 
 * the base image, and plugins that the build installs from a remote marketplace.
 A marketplace directory that sandcast copies from your project is scanned.
+* an archive that sandcast cannot read completely, for example because it is encrypted or an `xz` file.
+It still goes into the image, and the build prints a notice that starts with `unscanned-archive`.
+Pack the files again as zip or `tar.gz`, or remove the archive.
+* packed files in a format that sandcast does not recognize, such as `.deb`.
+For these, there is no notice.
+* a YAML file above 1 MiB.
+sandcast can miss a secret there that is on the line after its key, and the build prints a notice that starts with `yaml-as-text`.
 * the log of a build that fails in podman or docker.
 Check `.sandcast/build/openshell/build.log` yourself before you share it.
 
@@ -450,6 +468,10 @@ In both cases the message names the file:
 sandcast: credential-shaped values in build outputs (constitution IV):
   harness/claude-code/skills/release-notes/config.sh (line 1): secret-key-value API_TOKEN=***
 ----
+
+For a file in an archive, the message names the archive and the file, for example `examples.zip!/examples/settings.yaml`.
+
+If you interrupt the scan after the build, sandcast removes the new image as well.
 
 sandcast cannot take back what you have already committed or pushed.
 Treat a credential in a commit or in a pushed image as known to others:
