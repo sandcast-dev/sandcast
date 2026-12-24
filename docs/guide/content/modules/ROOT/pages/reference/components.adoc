@@ -1,11 +1,12 @@
 = Components, fragments and recipes
 
 // Sources:
-// sandcast:internal/component/types.go:12-117,141-211
-// sandcast:internal/component/load.go:18-46,78-281
+// sandcast:internal/component/types.go:12-117,141-213
+// sandcast:internal/component/load.go:20-44,76-272
+// sandcast:internal/binname/binname.go:8-16
 // sandcast:internal/component/tiers.go:11-77
 // sandcast:internal/component/version.go:9-64
-// sandcast:internal/component/conflicts.go:11-38
+// sandcast:internal/component/conflicts.go:9-37
 // sandcast:internal/component/remote.go:24-48,68-74,89-320
 // sandcast:internal/capture/match.go:31-35,92-196,233-277
 // sandcast:internal/capture/pins.go:59-62
@@ -16,23 +17,26 @@
 // sandcast:internal/cli/fragments.go:57-235
 // sandcast:internal/cli/lock.go:59
 // sandcast:internal/version/version.go:22-27
-// sandcast:internal/pipeline/pipeline.go:86-113,321-346,546-588,609-636
-// sandcast:internal/pipeline/probe.go:149-166
+// sandcast:internal/pipeline/pipeline.go:86-113,326-343,546-588,606-638
+// sandcast:internal/pipeline/probe.go:96-114,149-166
 // sandcast:internal/pipeline/validate.go:31-75
 // sandcast:internal/plan/select.go:38-137
-// sandcast:internal/plan/delta.go:67-179,240-255
+// sandcast:internal/plan/delta.go:43-173,180-191
+// sandcast:internal/plan/links.go:12-19,146-175,207-234,286-296
+// sandcast:internal/plan/uv.go:11-78
 // sandcast:internal/verify/verify.go:336-365
-// sandcast:internal/plan/plan.go:275-409,744-838,1069-1102
-// sandcast:internal/plan/fragments.go:28-174
+// sandcast:internal/plan/plan.go:285-488,550-553,585-590,640-683,800-817,846-940,1069-1102
+// sandcast:internal/plan/fragments.go:29-252
 // sandcast:internal/plan/references.go:11-35
-// sandcast:internal/plan/relocation.go:345-411
+// sandcast:internal/plan/relocation.go:364-424
 // sandcast:internal/mise/config.go:10-38,107-128
-// sandcast:internal/probe/types.go:112-181
+// sandcast:internal/probe/types.go:110-215
 // sandcast:internal/probe/script.go:28-32,383-387
-// sandcast:internal/probe/probe.go:292-297
+// sandcast:internal/probe/probe.go:309-316
 // sandcast:internal/build/assemble.go:44-59
-// sandcast:internal/build/sections.go:64-74
-// sandcast:internal/build/build.go:153-156
+// sandcast:internal/build/sections.go:64-74,663-678
+// sandcast:internal/build/links.go:195-335
+// sandcast:internal/build/stage.go:24-29
 // sandcast:internal/build/resolve.go:142-169
 // sandcast:internal/build/fragments.go:16-229
 // sandcast:internal/build/promote.go:38-246
@@ -215,6 +219,8 @@ A line that contains only `SANDCAST_EOF` is refused.
 |Map
 |None
 |Environment variables of the image.
+In a value for `PATH`, the entry `$PATH` stands for the `PATH` of the base image, but only for the target `openshell`.
+For `container`, write all directories.
 
 |`image.dirs[].path`
 |Path
@@ -236,6 +242,7 @@ A line that contains only `SANDCAST_EOF` is refused.
 |`bins`, else the key
 |The commands that sandcast compares between components.
 If two components of one manifest provide the same command, `manifest validate`, `plan`, and `build` exit with code 2.
+For the target `openshell`, sandcast also checks these commands for links into the sandbox directory, see <<check>>.
 
 |`profiles`
 |List of ids
@@ -280,6 +287,7 @@ A range such as `>=1.2` does not work here, because `sandcast lock` fails.
 |`package`
 |Installs all packages in one step, as root.
 Cannot install a component without an entry for the package manager of the base image.
+If a component is `missing` because of the sandbox directory, see <<check>>, the build installs its packages again, even if they are current.
 |The one that the package manager offers, or the one in the package name.
 `version` in the manifest is only a condition for the check.
 
@@ -307,12 +315,13 @@ The result in the base image decides what the plan does:
 |`present`
 |The exit code, the text, and the version are as expected.
 |`skip`.
-If a mise tool has another version in the lockfile, `shadow`: the build installs that version in addition.
+`shadow` for a mise tool if the lockfile has another version, or if the shell finds a link into the sandbox directory before the copy of the base image: the build installs the version from the lockfile in addition.
 
 |`missing`
 |The exit code or the text is different, or the check takes longer than 120 seconds.
-For the target `openshell`, also if a command exists only below the sandbox directory.
-|`install`, or `unresolvable` if there is no package for the package manager.
+For the target `openshell`, also if a command exists only below the sandbox directory, or if the shell finds it through a link that leads there.
+Such a link does not count for a mise tool in the lockfile that the base image also has in another place.
+|`install`, or `unresolvable` if there is no package for the package manager or if sandcast cannot remove the link safely.
 
 |`incompatible`
 |The exit code and the text are as expected, but the version does not match.
@@ -320,6 +329,10 @@ This includes an output without a version if a version is expected.
 |`shadow` for a mise tool.
 `unresolvable` for a package or a script.
 |===
+
+For `openshell`, the build removes the links of its components into the sandbox directory before it installs anything, see xref:platform/base-images.adoc#tools-below-sandbox[Tools below /sandbox].
+After the installation, it looks up all commands of the components again, and it fails if one still leads into the sandbox directory.
+sandcast cannot remove a link safely if its path contains characters other than letters, digits, and `. _ @ + / -`.
 
 In the finished image, the verification fails for every result other than `present`.
 
@@ -356,11 +369,11 @@ Only for packages and scripts.
 === Image needs
 
 * `read_only` and `read_write` extend the policy in the image, which applies to the target `openshell`.
-sandcast adds `/opt/sandcast` itself, and `/opt/mise` if the build installs mise tools.
+sandcast adds `/opt/sandcast` itself, `/opt/mise` if the build installs mise tools, and the writable path `/opt/sandcast/uv` unless `UV_PYTHON_INSTALL_DIR` names another directory.
 * All paths must be absolute, and a path in `dirs` can contain only letters, digits, and `. _ @ + / -`.
 * A path below the sandbox directory in `read_only`, `read_write`, or `dirs` is refused for the target `openshell`, because the mounted directory hides it.
 `plan` and `build` then exit with code 1, but `manifest validate` does not notice it.
-The same applies to `BASH_ENV`, `ENV`, and `ZDOTDIR` in `env`, whose values must be absolute paths outside of it.
+The same applies to `BASH_ENV`, `ENV`, `UV_PYTHON_INSTALL_DIR`, and `ZDOTDIR` in `env`, whose values must be absolute paths outside of it.
 * `env` and `dirs` apply even if the base image already has the tool.
 If two components set the same variable, the value of the component whose key comes first in the alphabet applies.
 * `runtime_globs` can name writable paths, but the build then flags the profile, see xref:platform/profiles.adoc[Manage provider profiles].
@@ -494,6 +507,8 @@ If the key does not match or the status is unknown, `fragments list`, `manifest 
 
 |`RUN`, `ENV`, `WORKDIR`, `ARG`, `LABEL`
 |Allowed.
+For the target `openshell`, `ENV` must not add a directory below the sandbox directory, a relative path, or an empty entry to `PATH`, and it must not set `UV_PYTHON_INSTALL_DIR` to an empty value, a relative path, or a path below the sandbox directory.
+sandcast finds this only during the build, which then exits with code 1.
 
 |`USER`
 |Allowed.
@@ -521,7 +536,7 @@ sandcast does not check what the commands do.
 |Situation |Result
 
 |No definition for the key, fragment `active`
-|The build runs the fragment, without a check in the base image.
+|The build runs the fragment, even if the base image already has the tool.
 The verification looks for the commands under `bins` in the manifest entry, or for the key.
 The component has no profiles.
 
@@ -537,6 +552,7 @@ The check, the profiles, and the image needs come from the definition.
 |===
 
 In the first two cases, the policy in the image lets the sandbox read `/opt/<key>`.
+If the base image has a link for the component into the sandbox directory that sandcast cannot remove safely, see <<check>>, the component is unresolved in spite of the fragment.
 
 [#recipe-file]
 == Recipe file
