@@ -6,24 +6,24 @@
 // sandcast:internal/harness/claudecode/component.go:21
 // sandcast:internal/harness/claudecode/discover.go:297-340
 // sandcast:internal/harness/claudecode/scaffold.go:48-62,133-170,404-424
-// sandcast:internal/capture/match.go:93-194
-// sandcast:internal/capture/pins.go:58-79
+// sandcast:internal/capture/match.go:95-196
+// sandcast:internal/capture/pins.go:59-80
 // sandcast:internal/cli/capture.go:22-104
 // sandcast:internal/manifest/dotfiles.go:14-23
 // sandcast:base-images.yaml:13-19
 // sandcast:internal/cli/init.go:36-73,83-90
-// sandcast:internal/manifest/manifest.go:50-66,119-136,469-495,624-662
+// sandcast:internal/manifest/manifest.go:50-66,116-133,466-492,624-662
 // sandcast:internal/cli/manifest.go:34-80,103-155
-// sandcast:internal/redact/redact.go:17-47
+// sandcast:internal/redact/redact.go:18-48
 // sandcast:internal/fsutil/layout.go:12-23,203-226
 // sandcast:internal/plan/select.go:44-120
 // sandcast:components/go.yaml:4-10
 // sandcast:internal/cli/lock.go:26-56,77-105
 // sandcast:internal/cli/plan.go:44-122
-// sandcast:internal/cli/build.go:68-102,132-138
+// sandcast:internal/cli/build.go:69-103,132-138
 // sandcast:internal/pipeline/build.go:65-102
 // sandcast:internal/build/build.go:289-303
-// sandcast:skills/build/SKILL.md:205-212
+// sandcast:skills/build/SKILL.md:209-216
 // sandcast:README.md:106-121
 
 In this tutorial, Claude Code asks you a few questions about your project, and sandcast builds an image from your answers.

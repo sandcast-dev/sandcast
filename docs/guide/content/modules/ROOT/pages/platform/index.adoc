@@ -12,16 +12,16 @@
 // openshell:docs/how-it-works/sandboxes/overview.mdx:201-216
 // sandcast:README.md:3-5,13-15
 // sandcast:base-images.yaml:8-16
-// sandcast:internal/gateway/openshell.go:239-282
+// sandcast:internal/gateway/openshell.go:237-280
 // sandcast:internal/pipeline/profiles.go:264-361
 // sandcast:internal/pipeline/pipeline.go:156-169
 // sandcast:internal/build/resolve.go:38-72
 // sandcast:internal/plan/delta.go:73-178
-// sandcast:internal/plan/plan.go:746-760,934-956
+// sandcast:internal/plan/plan.go:848-862,934-956
 // sandcast:components/opencode.yaml:1-12
-// sandcast:internal/profile/adapt.go:93-113
+// sandcast:internal/profile/adapt.go:92-112
 // sandcast:internal/plan/fragments.go:111-136
-// sandcast:internal/profile/tiers.go:16-37
+// sandcast:internal/profile/tiers.go:17-38
 // mise:docs/dev-tools/index.md:7-9
 // mise:docs/dev-tools/mise-lock.md:8-11
 

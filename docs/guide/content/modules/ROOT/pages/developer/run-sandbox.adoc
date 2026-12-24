@@ -23,14 +23,14 @@
 // openshell:docs/how-it-works/policies/manage-policies.mdx:63-67
 // sandcast:internal/cli/profiles.go:33-43,136-174,186-252,254-272
 // sandcast:internal/pipeline/profiles.go:114-168,291-361
-// sandcast:internal/gateway/openshell.go:103-131
-// sandcast:internal/profile/adapt.go:99-105
+// sandcast:internal/gateway/openshell.go:101-129
+// sandcast:internal/profile/adapt.go:98-104
 // sandcast:internal/profile/index.go:40-52
 // sandcast:internal/cli/build.go:87-140,162-182,207-233
 // sandcast:internal/pipeline/build.go:73-102
 // sandcast:internal/pipeline/pipeline.go:156-169
 // sandcast:internal/cli/lock.go:26-56,105
-// sandcast:internal/manifest/manifest.go:37-44,119-139
+// sandcast:internal/manifest/manifest.go:37-44,116-136
 // sandcast:internal/harness/claudecode/scaffold.go:404-411
 // sandcast:internal/fsutil/layout.go:12-23,203-226
 // sandcast:internal/plan/plan.go:934-956

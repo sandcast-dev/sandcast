@@ -79,7 +79,7 @@ claims:
     kind: label
     elements: [profiles]
     text: The OpenShell provider profiles that the component definitions name, with the binaries rewritten to the paths inside this image.
-    sources: ["sandcast:README.md:13", "sandcast:internal/plan/plan.go:934-956", "sandcast:internal/profile/adapt.go:99-105"]
+    sources: ["sandcast:README.md:13", "sandcast:internal/plan/plan.go:934-956", "sandcast:internal/profile/adapt.go:98-104"]
   - id: image-to-gateway
     kind: connects
     elements: [a_pull, t_image]
@@ -89,7 +89,7 @@ claims:
     kind: connects
     elements: [a_import, t_import]
     text: sandcast profiles import sends the profiles to the gateway through the openshell CLI.
-    sources: ["sandcast:README.md:72-76", "sandcast:internal/gateway/openshell.go:264-269", "sandcast:internal/pipeline/profiles.go:343-351"]
+    sources: ["sandcast:README.md:72-76", "sandcast:internal/gateway/openshell.go:262-267", "sandcast:internal/pipeline/profiles.go:342-350"]
   - id: openshell
     kind: contains
     elements: [f_openshell, f_openshell_t, gateway, sandbox]

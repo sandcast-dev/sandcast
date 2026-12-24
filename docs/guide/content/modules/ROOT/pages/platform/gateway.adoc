@@ -20,24 +20,24 @@
 // openshell:crates/openshell-cli/src/run.rs:201-215,5322-5326,5522-5528,5621-5626
 // openshell:crates/openshell-driver-kubernetes/src/config.rs:765-769
 // openshell:deploy/helm/openshell/values.yaml:248-249,560-562
-// sandcast:internal/gateway/openshell.go:33-52,103-165,177-237
-// sandcast:internal/pipeline/profiles.go:276-287,312-342,426-445
-// sandcast:internal/profile/adapt.go:99-105
+// sandcast:internal/gateway/openshell.go:33-52,101-163,175-235
+// sandcast:internal/pipeline/profiles.go:275-286,311-341,425-444
+// sandcast:internal/profile/adapt.go:98-104
 // sandcast:skills/capture/SKILL.md:91-97
 // sandcast:internal/cli/profiles.go:210-216,244-251,255-258
-// sandcast:internal/cli/build.go:89-94,132-138,176-180,250-264
+// sandcast:internal/cli/build.go:90-95,132-138,179-183,255-269
 // sandcast:internal/cli/lock.go:37-43,105
 // sandcast:internal/cli/version.go:34-52
 // sandcast:internal/mise/lock.go:257-302
-// sandcast:internal/cli/root.go:172
+// sandcast:internal/cli/root.go:174
 // sandcast:internal/pipeline/pipeline.go:156-169
-// sandcast:internal/pipeline/build.go:65-88,93-100
+// sandcast:internal/pipeline/build.go:65-88,114-121
 // sandcast:internal/engine/detect.go:36-62
-// sandcast:internal/engine/exec.go:326-329
+// sandcast:internal/engine/exec.go:315-318
 // sandcast:internal/imageref/imageref.go:127-132
-// sandcast:internal/manifest/manifest.go:37-44,119-136,412-423,636-639
+// sandcast:internal/manifest/manifest.go:37-44,116-133,409-420,618-621
 // sandcast:CHANGELOG.md:15
-// sandcast:docs/guides/cross-arch.md:3-5,22-25,108-109
+// sandcast:docs/guides/cross-arch.md:3-5,24-27,114-115
 
 Before a developer can start a sandbox from a sandcast image, you prepare two things on the OpenShell gateway.
 It needs a workspace for the profiles and a way to get the image.

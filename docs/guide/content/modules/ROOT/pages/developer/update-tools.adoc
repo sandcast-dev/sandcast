@@ -1,26 +1,26 @@
 = Update tools and rebuild
 
 // Sources:
-// sandcast:internal/cli/lock.go:26-54,62-102,105-106
-// sandcast:internal/mise/lockcmd.go:73-78,137-147,220-299
+// sandcast:internal/cli/lock.go:26-54,66-106,105-106
+// sandcast:internal/mise/lockcmd.go:71-76,137-147,220-299
 // sandcast:internal/mise/lock.go:12-14,94-108,262-331
 // sandcast:internal/mise/config.go:27-38,80-83
 // sandcast:internal/component/types.go:189-212
 // sandcast:internal/plan/select.go:149-174
 // sandcast:internal/plan/delta.go:131-179
-// sandcast:internal/plan/plan.go:283-289,390-411,421-424,793-811,900-935
-// sandcast:internal/verify/verify.go:90-108
-// sandcast:internal/probe/types.go:170-180
+// sandcast:internal/plan/plan.go:295-301,474-495,507-510,895-913,900-935
+// sandcast:internal/verify/verify.go:91-109
+// sandcast:internal/probe/types.go:204-214
 // sandcast:internal/plan/fragments.go:56-74,111-136
 // sandcast:internal/pipeline/validate.go:15-77
-// sandcast:internal/probe/probe.go:57-127,207-250
+// sandcast:internal/probe/probe.go:57-127,224-267
 // sandcast:internal/cli/plan.go:87-95,119-121
-// sandcast:internal/cli/build.go:68,96-98,132-138
+// sandcast:internal/cli/build.go:69,97-99,132-138
 // sandcast:internal/build/build.go:153-156,237-239
 // sandcast:internal/fsutil/layout.go:203-226
-// sandcast:internal/manifest/manifest.go:119-139
+// sandcast:internal/manifest/manifest.go:116-136
 // sandcast:internal/pipeline/build.go:73-102
-// sandcast:internal/profile/adapt.go:99-105
+// sandcast:internal/profile/adapt.go:98-104
 // sandcast:internal/cli/profiles.go:186-252
 // sandcast:components/claude-code.yaml:6-9
 // sandcast:components/go.yaml:6-9,17-22

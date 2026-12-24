@@ -1,17 +1,17 @@
 = Fix import errors and network denials
 
 // Sources:
-// sandcast:internal/profile/lint.go:42-68,205-215,374-389,438-451,660-662
-// sandcast:internal/profile/load.go:69-95
-// sandcast:internal/profile/tiers.go:77-114
-// sandcast:internal/pipeline/pipeline.go:287-290
+// sandcast:internal/profile/lint.go:43-69,206-216,375-390,439-452,661-663
+// sandcast:internal/profile/load.go:71-97
+// sandcast:internal/profile/tiers.go:73-110
+// sandcast:internal/pipeline/pipeline.go:280-283
 // sandcast:internal/cli/profiles.go:73-103
 // sandcast:internal/build/build.go:188-201
-// sandcast:internal/gateway/openshell.go:28-31,77-93,109-133
+// sandcast:internal/gateway/openshell.go:27-30,75-91,107-131
 // sandcast:internal/cli/profiles.go:203-216,236-240,254-272
-// sandcast:internal/pipeline/profiles.go:276-287,424-445
-// sandcast:internal/cli/build.go:162-182,230-233
-// sandcast:internal/build/resolve.go:115-144
+// sandcast:internal/pipeline/profiles.go:275-286,423-444
+// sandcast:internal/cli/build.go:162-182,235-238
+// sandcast:internal/build/resolve.go:142-171
 // sandcast:components/claude-code.yaml:1-14
 // sandcast:components/go.yaml:24-28
 // sandcast:components/node.yaml:16-18

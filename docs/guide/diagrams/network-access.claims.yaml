@@ -29,7 +29,7 @@ claims:
     kind: label
     elements: [provider]
     text: The profile claude-code lists api.anthropic.com on port 443 (one of three hosts) and the claude executable. sandcast replaces the program paths with the paths inside the image, so the box shows only the end of the path.
-    sources: ["sandcast:profiles/upstream/v0.1.13/claude-code.yaml:25-55", "sandcast:internal/profile/adapt.go:99-105"]
+    sources: ["sandcast:profiles/upstream/v0.1.13/claude-code.yaml:25-55", "sandcast:internal/profile/adapt.go:98-104"]
   - id: provider-rule
     kind: connects
     elements: [a_adds, t_adds]

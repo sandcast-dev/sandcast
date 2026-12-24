@@ -33,16 +33,16 @@
 // sandcast:profiles/overlay/gitlab.yaml
 // sandcast:profiles/overlay/npm.yaml:11-38
 // openshell:docs/how-it-works/providers/profiles.mdx:300-316
-// sandcast:internal/profile/adapt.go:99-105
-// sandcast:internal/build/resolve.go:115-144
+// sandcast:internal/profile/adapt.go:98-104
+// sandcast:internal/build/resolve.go:142-171
 // sandcast:internal/build/sections.go:17,428-432
 // sandcast:internal/policy/policy.go:148-158,237-239
-// sandcast:internal/plan/plan.go:31,975-1005
-// sandcast:internal/plan/fragments.go:17
-// sandcast:internal/plan/encode.go:20-28,338-374
+// sandcast:internal/plan/plan.go:33,1073-1103
+// sandcast:internal/plan/fragments.go:18
+// sandcast:internal/plan/encode.go:21-29,365-401
 // sandcast:internal/fsutil/layout.go:122-125
 // sandcast:components/go.yaml:17-24
-// sandcast:internal/pipeline/profiles.go:256-262,325-351,401-421
+// sandcast:internal/pipeline/profiles.go:255-261,324-350,400-420
 
 In an OpenShell sandbox, a program can reach a server only if a rule allows this program to use this server.
 The image that sandcast builds contains no such rule, so without a provider, a new sandbox normally has no network access.

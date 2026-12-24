@@ -6,13 +6,13 @@
 // sandcast:Makefile:3-4,13-14
 // sandcast:internal/cli/version.go:34-52
 // sandcast:internal/version/version.go:9-21
-// sandcast:CHANGELOG.md:6-10,131-136,149
+// sandcast:CHANGELOG.md:6-10,194-199,212
 // sandcast:.github/workflows/ci.yml:42-44,51-57,58-77
 // sandcast:internal/build/sections.go:136-139,301-313
 // sandcast:internal/engine/detect.go:36-65
 // sandcast:internal/mise/lock.go:12-14,94-108
-// sandcast:internal/mise/lockcmd.go:22-26,82-111,173-181
-// sandcast:internal/cli/lock.go:28-30,71-77,94
+// sandcast:internal/mise/lockcmd.go:22-26,80-109,177-185
+// sandcast:internal/cli/lock.go:30-32,75-81,98
 // sandcast:internal/cli/init.go:47-49,65-73
 // sandcast:skills/capture/SKILL.md:19,24-35,77,364-372
 // sandcast:internal/skills/bundle.go:15-17,44-47
@@ -20,7 +20,7 @@
 // sandcast:internal/skills/install.go:32-68
 // sandcast:internal/cli/skills.go:17-100
 // sandcast:internal/harness/claudecode/skills.go:14-35
-// sandcast:internal/cli/build.go:250-264
+// sandcast:internal/cli/build.go:255-269
 // mise:src/lockfile.rs:82,454-457,1435-1450
 // mise:docs/installing-mise.md:11-13,29-31,82,127-128
 // url:https://github.com/sandcast-dev/sandcast/releases/tag/v0.1.0
