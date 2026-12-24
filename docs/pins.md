@@ -49,9 +49,11 @@ The OpenShell pin covers four things that must stay consistent with each other: 
 
 sandcast uses mise in two places. Inside images, the `30-mise` section installs mise at `MisePin` through the `mise.run` installer and runs `mise install --locked`. On the host, `sandcast lock` runs `mise lock` and refuses a mise older than `MiseMinHost`, the oldest release that writes lockfile version 3 with a checksum and a URL per platform.
 
+Since v2026.11.15, mise writes new lockfiles in format version 5, which the pinned mise and sandcast cannot read. mise keeps the format of a lockfile that already exists, so for a project without a lockfile `sandcast lock` starts from a seed that contains only `lockfile_version = 3`. Every supported host mise therefore writes version 3.
+
 1. **Read the mise changelog** between the two releases. Look for changes to the lockfile format (`lockfile_version`), `mise lock --platform`, `mise install --locked`, `mise which`, the settings sandcast writes into `mise.toml` (`lockfile`, `locked`, `lockfile_platforms`, `use_versions_host`, `trusted_config_paths`), and the environment variables the image sets (`MISE_DATA_DIR`, `MISE_CONFIG_DIR`, `MISE_CACHE_DIR`, `MISE_STATE_DIR`, `MISE_TRUSTED_CONFIG_PATHS`, `MISE_USE_VERSIONS_HOST`, `MISE_OVERRIDE_CONFIG_FILENAMES`, `MISE_OVERRIDE_TOOL_VERSIONS_FILENAMES`). The override variables rely on mise joining an absolute config file name to every directory it searches and on `none` turning off `.tool-versions`; the `session.mise.project-config` verify check fails when a new release changes either.
 
-2. **Update the constants.** Set `MisePin` in `internal/version/version.go`. Raise `MiseMinHost` only when the in-image release needs a lockfile that older host releases cannot write. When the lockfile format version changes, update `LockFormatVersion` and the parser in `internal/mise/lock.go`.
+2. **Update the constants.** Set `MisePin` in `internal/version/version.go`. Raise `MiseMinHost` only when the in-image release needs a lockfile that older host releases cannot write. When the lockfile format version changes, update `LockFormatVersion` and the parser in `internal/mise/lock.go`. The seed for new lockfiles follows `LockFormatVersion`.
 
 3. **Regenerate the golden files** with `UPDATE_GOLDEN=1 go test ./...`. The Containerfile goldens and the `30-mise` fragment golden contain the pin.
 
@@ -63,7 +65,7 @@ sandcast uses mise in two places. Inside images, the `30-mise` section installs 
 
    `mise --version` must report the new pin, `mise which` must return a path under `/opt/mise/installs/<tool>/<version>/`, `command -v` must find the shim in `/opt/mise/shims`, and `PATH` must start with `/opt/mise/shims` without any shell activation. Run the same command through a login shell (`sh -l -c '...'`) to check `/etc/profile.d/sandcast-env.sh`, and run `sandcast verify` to cover the session checks.
 
-5. **Check the host side** with the oldest supported host mise: `sandcast lock --platform linux/amd64 --platform linux/arm64` must write a lockfile that `sandcast plan` accepts for both platforms.
+5. **Check the host side** with the oldest supported host mise: `sandcast lock --platform linux/amd64 --platform linux/arm64` must write a lockfile that `sandcast plan` accepts for both platforms. The oldest release is still checked by hand. The `mise-latest` workflow runs the integration suite with the newest mise release every week and on pull requests that touch the mise code, the pins or the workflow itself.
 
 6. **Update the mentions** in the README, `docs/configuration.md`, `docs/guides/build.md` and this page, and **record the change** in CHANGELOG.md under Pins.
 

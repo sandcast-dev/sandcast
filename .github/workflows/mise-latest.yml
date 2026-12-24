@@ -1,0 +1,59 @@
+# Runs the integration suite with the newest mise release instead of
+# version.MisePin, to notice early when a mise change breaks sandcast lock.
+# Separate from ci.yml because a new mise release must not break unrelated
+# pull requests.
+name: mise-latest
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "internal/mise/**"
+      - "internal/version/**"
+      - ".github/workflows/mise-latest.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    # sandcast needs podman 5 (heredoc RUN instructions); Ubuntu 24.04 ships
+    # podman 4.9, Ubuntu 26.04 ships podman 5.
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install podman
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+          podman version
+          major=$(podman version --format '{{.Client.Version}}' | cut -d. -f1)
+          test "$major" -ge 5 || { echo "podman 5 or newer required"; exit 1; }
+      # sandcast lock needs a host mise; the integration tests fail instead of
+      # skipping without it because CI is set. The newest release is checked
+      # against SHASUMS256.txt.
+      - name: Install mise
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(gh release view -R jdx/mise --json tagName --jq .tagName)
+          test -n "$version"
+          asset="mise-${version}-linux-x64"
+          base="https://github.com/jdx/mise/releases/download/${version}"
+          dir="$RUNNER_TEMP/mise"
+          mkdir -p "$dir/bin"
+          curl -fsSL --retry 3 -o "$dir/$asset" "$base/$asset"
+          curl -fsSL --retry 3 -o "$dir/SHASUMS256.txt" "$base/SHASUMS256.txt"
+          want=$(grep -E "[ /*]${asset}\$" "$dir/SHASUMS256.txt" | awk '{print $1}')
+          got=$(sha256sum "$dir/$asset" | awk '{print $1}')
+          test -n "$want"
+          test "$want" = "$got"
+          install -m 0755 "$dir/$asset" "$dir/bin/mise"
+          echo "$dir/bin" >> "$GITHUB_PATH"
+          "$dir/bin/mise" --version
+      - run: make test-integration

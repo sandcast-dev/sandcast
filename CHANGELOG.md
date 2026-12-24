@@ -14,6 +14,10 @@ Changing a pin below requires an entry in this file.
 
 - `make test-gateway` does not start a v0.1.13 gateway: since v0.1.13 the gateway image contains only `openshell-gateway`, and the compute drivers live in the `ai-openshell/desktop` repository, which publishes no driver binaries. The gateway container exits with "compute driver binary openshell-driver-podman not found". The import and sandbox checks last ran against v0.1.3; for v0.1.13 they need a gateway image with a podman driver, set with `OPENSHELL_GATEWAY_IMAGE`. The harness now stops as soon as the container exits, shows its log and removes what it created.
 
+### New projects with a current host mise ([#32](https://github.com/sandcast-dev/sandcast/issues/32))
+
+- `sandcast lock` works again for a project without a lockfile when the host mise is 2026.11.15 or newer. Those releases write new lockfiles in format version 5, so the command failed with "unsupported mise lockfile format version 5". sandcast now starts a new lockfile in version 3, and mise keeps that format. Existing lockfiles are not affected.
+
 ### Changed defaults
 
 - `sandcast build --verify` with a requested push (`--push` or `push: true`) verifies first and pushes only when every check has passed. Before, the image was pushed and then verified. When verify fails or cannot run, the build exits 1, the report says `pushed: false`, and the image stays in local storage.
