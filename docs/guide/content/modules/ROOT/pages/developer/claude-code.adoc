@@ -52,7 +52,7 @@ You need a project with a manifest, from xref:developer/capture.adoc[Capture you
 [NOTE]
 ====
 The checks of the manifest and the build were tried with made-up servers and credentials.
-The login to a registry, the push, and the steps with `openshell` were not run, but checked against the source code and documentation of sandcast and OpenShell.
+The login to a registry, the push, the installation of plugins, and the steps with `openshell` were not run, but checked against the source code and documentation of sandcast and OpenShell.
 ====
 
 == Use the entry under `harnesses`

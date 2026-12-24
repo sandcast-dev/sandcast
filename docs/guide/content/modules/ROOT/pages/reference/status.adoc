@@ -4,7 +4,8 @@
 // sandcast:CHANGELOG.md:6-17,97-109,212
 // sandcast:.github/workflows/ci.yml:41-77
 // sandcast:.github/workflows/mise-latest.yml:1-12,37-59
-// sandcast:docs/guides/build.md:223,238-249
+// sandcast:docs/guides/build.md:223,238-249,455-470
+// sandcast:internal/skills/check.go:55-94
 // sandcast:base-images.yaml:13-16
 // sandcast:components/node.yaml:10-18
 // sandcast:components/pnpm.yaml:13-14
@@ -95,6 +96,7 @@ For macOS, the matrix lists Docker Desktop on Apple silicon.
 The commands were run on an arm64 Mac with podman 6.2.1, mise 2026.12.6, and sandcast built from the commit above.
 Some smaller trials, for example with a registry file and with a plan for another platform, were run with an earlier commit, and the changes since then were checked in the source code.
 No step was run against an OpenShell gateway, and no image reached a registry.
+The builds were run without the option `--push=false`, which was checked only in the source code.
 Two failures with `--push` were run: a failed check, after which sandcast did not push, and a push to a closed port.
 Linux as the host and docker as the engine were not tested either.
 
@@ -245,6 +247,15 @@ No notice says so, but the plan shows `sandbox (created)` as the final user.
 |Build the image first, or use `sandcast build --verify --push=false`, see xref:developer/fix-builds.adoc[Fix a failed build].
 |Source
 
+|On macOS, a program such as `podman build` can go on running if sandcast itself is killed, for example with `kill -9`.
+|Stop sandcast with Ctrl-C.
+Look for a program that is left with `ps -axo pid,ppid,command`: its parent process is 1.
+|Source
+
+|`sandcast skills check` fails for an outdated copy of the skills in the project, and the command that it suggests updates only the copy in the home directory.
+|Run `sandcast skills install --scope project`, see xref:developer/install.adoc#install-the-skills[Install the skills].
+|Source
+
 |`go install` does not work for sandcast, because the module path in its code is not the path of its repository.
 |xref:developer/install.adoc#build-sandcast-from-source[Build sandcast with `make build`].
 |Source
@@ -376,6 +387,7 @@ The profile passes `sandcast profiles lint`, but it was not tested in a sandbox.
 
 |An archive that sandcast cannot check completely, for example an encrypted zip file in a skill, goes into the image if the scan finds nothing in the readable part.
 Only a notice that starts with `unscanned-archive` says so.
+For a packed file in a format that sandcast does not recognize, such as `.deb`, there is no notice.
 |Look for this notice in the output of the build, and pack the files again as zip without a password or as `tar.gz`.
 |Run
 

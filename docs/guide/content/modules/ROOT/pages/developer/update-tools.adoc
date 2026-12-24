@@ -220,6 +220,7 @@ To install the packages again, use `sandcast build --verify --no-cache-layers` a
 == Rebuild
 
 . Set a new image tag in the manifest, for example `tag: "2"` below `image`, so that a gateway does not continue to use an old copy.
+If you have used this tag before, take another one.
 
 . Make a plan.
 +

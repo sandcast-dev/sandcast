@@ -402,6 +402,7 @@ If the command has another name, correct `bins`: in the manifest entry for a too
 `the PATH directory <directory> leads into the overmount home /sandbox`:: Use a base image without this directory in its `PATH`.
 `the entry <entry> of the image PATH <value> lies in the overmount home /sandbox, ...`, or `... resolves from the working directory, the mounted workspace, ...`:: Correct the `ENV PATH` line of the fragment.
 Directories below `/sandbox`, relative paths, and empty entries are not allowed.
+`UV_PYTHON_INSTALL_DIR=<value> ..., so uv would run an interpreter of the mounted workspace`:: Remove this variable from the `ENV` line of the fragment, or set it to an absolute path outside `/sandbox`.
 
 === `image build failed (pass 2)` and `push <image>: ...`
 
