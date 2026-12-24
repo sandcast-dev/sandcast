@@ -1,0 +1,258 @@
+= OpenShell and network access
+
+// Sources:
+// openshell:docs/about/architecture.mdx:16-24,30-36,41-49,81-92,111-120
+// openshell:docs/how-it-works/gateways/overview.mdx:11-16
+// openshell:docs/how-it-works/sandboxes/overview.mdx:11
+// openshell:docs/how-it-works/workspaces.mdx:11-18,28-32,47-68
+// openshell:docs/how-it-works/providers/overview.mdx:26-32,115-125,134-149,204-206,276-293
+// openshell:docs/how-it-works/providers/profiles.mdx:11,23-26,36,1216-1218,1344-1358
+// openshell:docs/how-it-works/policies/overview.mdx:11-14,35-42,52-88
+// openshell:docs/how-it-works/policies/manage-policies.mdx:33-67,99-103,332-337
+// openshell:docs/how-it-works/policies/default-policy.mdx:15-39,56-61
+// openshell:docs/how-it-works/policies/network-rules.mdx:18-30,56-85
+// openshell:docs/how-it-works/policies/schema.mdx:70-88,601-607
+// openshell:docs/how-it-works/policies/advisor.mdx:20-27,53-60,150-171
+// openshell:crates/openshell-cli/src/commands/provider.rs:511-543
+// openshell:crates/openshell-providers/src/profiles.rs:880-891
+// openshell:crates/openshell-supervisor/src/lib.rs:1241-1254,3137-3193
+// openshell:crates/openshell-server/src/grpc/policy.rs:3064-3085,3627-3692
+// openshell:crates/openshell-server/src/provider_profile_sources.rs:747-776
+// openshell:crates/openshell-policy/src/compose.rs:56-91
+// openshell:crates/openshell-policy/src/lib.rs:1226-1244
+// openshell:crates/openshell-supervisor-network/data/sandbox-policy.rego:91-99,107-115,144-172,180-185
+// openshell:crates/openshell-tui/src/lib.rs:1393-1411
+// sandcast:profiles/overlay/go-proxy.yaml:11,20-25,28-42
+// sandcast:profiles/upstream/v0.1.13/claude-code.yaml:17-55
+// sandcast:profiles/upstream/v0.1.13/copilot.yaml
+// sandcast:profiles/upstream/v0.1.13/openai.yaml
+// sandcast:profiles/upstream/v0.1.13/github.yaml:22-64
+// sandcast:profiles/upstream/v0.1.13/aws-s3.yaml
+// sandcast:profiles/upstream/v0.1.13/pypi.yaml
+// sandcast:profiles/upstream/v0.1.13/SOURCE.md:1-16
+// sandcast:profiles/overlay/gitlab.yaml
+// sandcast:profiles/overlay/npm.yaml:11-38
+// openshell:docs/how-it-works/providers/profiles.mdx:300-316
+// sandcast:internal/profile/adapt.go:98-104
+// sandcast:internal/build/resolve.go:142-171
+// sandcast:internal/build/sections.go:17,428-432
+// sandcast:internal/policy/policy.go:148-158,237-239
+// sandcast:internal/plan/plan.go:33,1073-1103
+// sandcast:internal/plan/fragments.go:18
+// sandcast:internal/plan/encode.go:21-29,365-401
+// sandcast:internal/fsutil/layout.go:122-125
+// sandcast:components/go.yaml:17-24
+// sandcast:internal/pipeline/profiles.go:255-261,324-350,400-420
+
+In an OpenShell sandbox, a program can reach a server only if a rule allows this program to use this server.
+The image that sandcast builds contains no such rule, so without a provider, a new sandbox normally has no network access.
+You create providers from the profiles that sandcast writes, and attach them to the sandbox.
+
+== The parts and their names
+
+Gateway:: The OpenShell service behind the `openshell` CLI.
+It creates and manages the sandboxes, and it stores their policies and the providers.
+Sandbox:: The isolated environment in which your agent and your tools run.
+Policy:: The rules for a sandbox: which files its processes can use, which user they run as, and which servers each program can reach.
+OpenShell denies everything that the policy does not allow.
+Provider profile, or _profile_ for short:: The type of a provider, described in a YAML file.
+It lists endpoints (a host and a port), the binaries that can reach them, and the credentials that the service asks for, but not their values.
+Provider:: An instance of a profile, which you create on the gateway under a name of its own.
+It stores the values of the credentials, if the profile asks for any, and you attach it to the sandboxes that need the access.
+Workspace:: A separate area on the gateway with its own members.
+Sandboxes, providers and profiles belong to a workspace, and members of other workspaces do not see them.
+Profiles have one exception: a gateway administrator can import them for all workspaces.
+The name does not refer to the sandbox directory, which is mounted at `/sandbox`.
+
+== The profile describes access, the provider grants it
+
+A profile and its providers are related like a class and its instances:
+
+[cols="1,2,2"]
+|===
+| |Profile |Provider
+
+|Example
+|`claude-code`
+|`greeter-claude`, created with `--type claude-code`
+
+|Contains
+|Endpoints such as `api.anthropic.com`, the binary `claude`, and the name of the credential, `ANTHROPIC_API_KEY`
+|The value of the key, and the name of its profile
+
+|Comes from
+|The build writes it, and `sandcast profiles import` copies it to the gateway
+|You create it with `openshell provider create`
+
+|Effect
+|None without a provider
+|Gives access to each sandbox that you attach it to
+|===
+
+You can create several providers from one profile, for example one for each API key.
+They stay connected to the profile: if you replace it, the access of all providers made from it changes.
+
+Programs in the sandbox never see the key.
+They get a placeholder, and OpenShell inserts the key into requests to the endpoints of the profile.
+
+Some profiles need no credential, such as `pypi` and `go-proxy` for public downloads.
+A sandbox still needs a provider made from them, because only providers can be attached.
+
+`sandcast profiles import` copies profiles to the gateway and creates no providers.
+Importing a new profile therefore normally grants nothing.
+An import can still change the access of existing providers, also in running sandboxes, in two cases: if `--update` replaces their profile, or if the workspace gets its own copy of a profile that they use from the whole gateway.
+
+OpenShell attaches only the providers that you name.
+If you name a profile instead, such as `claude-code`, the CLI can create the provider, by default after a prompt: from a credential on your machine, or without one if the profile requires none.
+On a shared gateway with user roles, only administrators create providers, and other members of the workspace attach them.
+On a local gateway without such roles, you are an administrator yourself.
+xref:platform/profiles.adoc[Manage provider profiles] covers the import and the choice of the workspace, and xref:developer/run-sandbox.adoc[Start a sandbox] shows how to create and attach a provider.
+
+=== Profiles that already exist
+
+OpenShell and sandcast have ready-made profiles for common services, for example:
+
+[cols="2,4,3,2"]
+|===
+|Profile |Access |Credential |Comes from
+
+|`claude-code`
+|Claude Code to the Anthropic API
+|`ANTHROPIC_API_KEY`
+|OpenShell
+
+|`copilot`
+|GitHub Copilot to its API
+|`COPILOT_GITHUB_TOKEN`
+|OpenShell
+
+|`openai`
+|The OpenAI API
+|`OPENAI_API_KEY`
+|OpenShell
+
+|`github`
+|`git` and `gh` to GitHub, without `git push` and with read-only API access
+|`GITHUB_TOKEN`
+|OpenShell
+
+|`gitlab`
+|`git` and `glab` to `gitlab.com`, with the same limits
+|`GITLAB_TOKEN`
+|sandcast
+
+|`aws-s3`
+|Amazon S3
+|`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`
+|OpenShell
+
+|`pypi`
+|Python packages
+|None
+|OpenShell
+
+|`npm`
+|Node.js packages
+|None
+|sandcast
+|===
+
+The complete lists are the link:{openshell-tree}/providers[example profiles of OpenShell] and the link:{sandcast-tree}/profiles/overlay[additional profiles of sandcast].
+sandcast contains a copy of the OpenShell examples, so you do not have to download them.
+A gateway has none of them until somebody imports them.
+
+The OpenShell documentation explains https://docs.nvidia.com/openshell/latest/how-it-works/providers/profiles[profiles] with all their fields, and https://docs.nvidia.com/openshell/latest/how-it-works/providers/overview[providers].
+
+== The gateway puts the policy together
+
+The diagram shows where the rules of a sandbox come from and how OpenShell applies them to a request of Claude Code.
+
+image::network-access.svg["Policy file from the image and one rule from the attached provider with the profile claude-code form the effective policy on the gateway, and the supervisor outside the sandbox uses it to allow or deny the request of Claude Code to api.anthropic.com",role=expand]
+
+The policy of a sandbox normally has two sources.
+The first is a policy file that sandcast writes into the image as `/etc/openshell/policy.yaml`.
+It contains the rules for files and processes, and its network section is empty.
+When the sandbox starts for the first time, OpenShell saves this file on the gateway as the _base policy_.
+From then on it uses the saved copy and no longer the file in the image.
+
+The attached providers are the second source.
+For each of them, the gateway adds one network rule with the endpoints and binaries of its profile.
+The base policy and these rules together are the _effective policy_, which applies to the sandbox.
+
+If the effective policy has no network rule, OpenShell denies every outbound connection.
+Besides the providers, there are other sources of rules.
+You can add network rules to the base policy yourself, and a global policy from an administrator can contain some.
+OpenShell also turns blocked connections into proposals for new rules, and an agent can submit proposals too if you enable that.
+By default, each proposal waits for your review, but in automatic approval mode OpenShell approves those that pass its risk checks.
+
+Network rules can change while a sandbox runs, so you can attach or detach a provider without creating the sandbox again.
+The rules for files and processes are fixed when it starts.
+
+== The supervisor checks every connection
+
+The gateway sends the effective policy to the _supervisor_, the part of OpenShell that makes the decisions.
+OpenShell creates it together with the sandbox but runs it outside, with Podman for example in a container of its own.
+The sandbox, where the untrusted agent runs, only reports which program wants to connect where, and the supervisor is its only way out.
+
+Suppose that Claude Code runs in a sandbox with a `claude-code` provider and sends a request to its model.
+The rule from this provider lists the `claude` binary with its path in your image, and three hosts on port 443:
+
+* `api.anthropic.com` for the model
+* `statsig.anthropic.com` and `sentry.io` for telemetry and error reports
+
+The supervisor looks for one rule that lists both the endpoint and the program.
+It finds the `claude-code` rule, replaces the placeholder in the request with your key, and passes the request on to `api.anthropic.com`.
+
+If you run `curl` in your shell with the same address, the supervisor denies the connection, because the rule lists the host but not `curl`.
+Two rules do not complement each other either.
+With a `go-proxy` provider attached as well, `go` in your shell still cannot reach `api.anthropic.com`, because no single rule contains both.
+
+A rule can also restrict the requests.
+The `github` rule allows `git clone` but not `git push`, for example, and only reading from the GitHub API.
+The `go-proxy` rule has no such restriction, so it covers everything that its hosts serve.
+One of them, `storage.googleapis.com`, serves every public Google Cloud Storage bucket and not only Go modules.
+
+== Programs pass their access on
+
+A rule also applies to all processes that a listed binary starts, directly or through other processes.
+If Claude Code opens a shell and runs `curl` there, this `curl` can reach the endpoints of Claude Code, although the profile does not list it.
+In the same way, a program that `go` starts can reach the hosts of the `go-proxy` profile.
+
+Access does not pass in the other direction: Claude Code can run `go` to download modules, but it cannot connect to `proxy.golang.org` itself.
+
+When you decide whether to attach a provider, consider what the listed programs can start.
+For an agent that runs shell commands, that is any program it can run, including one that it writes or downloads.
+
+== What replaces the policy of the image
+
+Four things take precedence over the policy file in the image:
+
+[cols="2,3,2"]
+|===
+|What you or an administrator do |Policy that applies instead |Rules from providers
+
+|Create the sandbox with `--policy <file>`
+|The file becomes the base policy.
+|Added
+
+|Set `OPENSHELL_SANDBOX_POLICY` to a file and create the sandbox without `--policy`
+|The file becomes the base policy.
+|Added
+
+|Create the sandbox from your image in the `openshell term` interface
+|The restrictive default policy of OpenShell becomes the base policy.
+|Added
+
+|Set a global policy on the gateway
+|The global policy replaces the policy of every sandbox.
+|Not added
+|===
+
+The policy in the image also gives sandbox processes access to the directories that sandcast uses under `/opt`.
+Examples are `/opt/mise` for tools, `/opt/sandcast` for the shell configuration, and `/opt/go` for Go modules.
+The default policy of OpenShell does not include them, so this policy, like any other that omits them, blocks the tools and the shell configuration there, unless OpenShell cannot apply the file rules and runs the sandbox without them (`best_effort`).
+To write a policy of your own, start from `.sandcast/build/openshell/policy.yaml`, the generated file that sandcast copies into the image.
+
+With a global policy, an attached provider adds no network access at all.
+Only an administrator of the gateway can set or delete such a policy.
+xref:platform/network-denials.adoc[Fix import errors and network denials] helps you find out why a connection is denied.

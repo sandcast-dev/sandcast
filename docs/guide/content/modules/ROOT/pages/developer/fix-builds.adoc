@@ -1,0 +1,563 @@
+= Fix a failed build
+
+// Sources:
+// sandcast:internal/cli/exit.go:11-17,59-80
+// sandcast:internal/cli/root.go:87-109,135-151,172-176,250-264
+// sandcast:internal/cli/build.go:64-131,143-161,212-253
+// sandcast:internal/build/build.go:16-29,39-44,120-200
+// sandcast:internal/build/log.go:14-28,48-60,80-116
+// sandcast:internal/build/context.go:39-53,88-176
+// sandcast:internal/build/stage.go:13-76
+// sandcast:internal/build/adapt.go:16-34
+// sandcast:internal/build/links.go:16-46,81-91,228-335
+// sandcast:internal/build/final.go:15-70
+// sandcast:internal/build/push.go:16-85
+// sandcast:internal/build/redactpass.go:22-84,110-112,276-323,370-385
+// sandcast:internal/build/assemble.go:18-85
+// sandcast:internal/archive/archive.go:1-56
+// sandcast:internal/redact/redact.go:18-65
+// sandcast:internal/cli/lock.go:34-57,75-106,114-129
+// sandcast:internal/mise/lockcmd.go:22-26,80-109,132-136,177-189,226-309,324-337
+// sandcast:internal/mise/lock.go:94-108,262-340
+// sandcast:internal/manifest/manifest.go:255-289,409-420,496-502
+// sandcast:internal/cli/manifest.go:34-116
+// sandcast:internal/pipeline/validate.go:15-77
+// sandcast:internal/pipeline/pipeline.go:183-197,242-325,356-395
+// sandcast:internal/pipeline/platform.go:36-50,78-113
+// sandcast:internal/pipeline/build.go:37-135
+// sandcast:internal/pipeline/probe.go:63-90
+// sandcast:internal/plan/plan.go:205-227,326-375,507-510,866-871,999-1034
+// sandcast:internal/plan/references.go:27-49
+// sandcast:internal/plan/delta.go:97-110,121-123,170-172
+// sandcast:internal/plan/relocation.go:348-386
+// sandcast:internal/plan/fragments.go:29-104,247-253
+// sandcast:internal/plan/types.go:24-28,135-160
+// sandcast:internal/engine/detect.go:17-18,36-65
+// sandcast:internal/probe/probe.go:226-267,335-352
+// sandcast:internal/probe/types.go:148-188
+// sandcast:internal/probe/script.go:28-32
+// sandcast:internal/verify/verify.go:147-239,297-302,325-365
+// sandcast:internal/cli/verify.go:40-84,105-160
+// sandcast:internal/cli/skills.go:92
+// sandcast:internal/cli/plan.go:44-66
+// sandcast:internal/cli/profiles.go:213-221
+// sandcast:internal/harness/claudecode/scaffold.go:40-41
+// sandcast:internal/engine/exec.go:181-193,246-270,354-368
+// sandcast:internal/version/version.go:15-21
+// sandcast:internal/fsutil/layout.go:203-226
+// openshell:crates/openshell-sandbox/src/boundary_exec.rs:142-201
+// sandcast:.github/workflows/ci.yml:42-44
+// sandcast:CHANGELOG.md:212
+
+Search this page for a part of your message that does not contain names, paths, or versions of your project.
+The entries follow the order of the steps: lock, manifest and plan, build, credential scan, and checks.
+
+The examples use the `greeter` project from xref:developer/without-agent.adoc[Build without an agent].
+`<...>` stands for a value that differs, `<image>` is the image name from your manifest, and `...` marks text that is left out.
+Most messages come from builds that were made to fail.
+Failures of pass 2, the messages about `/sandbox` after pass 1, files that the build refuses, a push that another build has overtaken, interrupts, timeouts, and older podman releases were checked only against the source, see xref:reference/status.adoc#tested[What was tested].
+
+== Where to look first
+
+=== The exit code
+
+Run `echo $?` directly after the failed command:
+
+[cols="1,5"]
+|===
+|Code |Meaning
+
+|0
+|The command succeeded.
+`sandcast plan` also ends with 0 if it reports an `unresolved` component, which stops the build later.
+
+|1
+|A step failed, for example the lock, a download, the image build, or a check.
+
+|2
+|The input is not valid: the manifest, the lockfile, an option, or a missing plan.
+
+|3
+|podman, docker, or mise is missing, or mise is too old.
+`sandcast profiles import` uses this code if `openshell` is missing or has an unsuitable version, and `sandcast skills check` if the skills are missing or outdated.
+
+|130
+|You interrupted the command.
+|===
+
+=== The last lines of the output
+
+Read the output from the end.
+The line that starts with `sandcast:` names the problem.
+Above it, a failed image build prints the last 25 lines of the build log, unless you used `--verbose` or `--json`.
+
+Some failures have no such line.
+Look for `FAIL` in the tables of the checks, `failed:` after `sandcast lock`, `conflict:` after `sandcast plan`, and `.sandcast/manifest.yaml:` after `sandcast manifest validate`.
+
+=== The build log
+
+The output of podman is in `.sandcast/build/<target>/build.log`, where `<target>` is `openshell` or `container`.
+To see it during the build, run `sandcast build --verbose`.
+
+Each phase of a build starts with a line such as `+### sandcast pass 1: ...+`, and the last line says how the build ended, for example `+### sandcast done: failed in pass 1+`.
+During a build, the last of these lines shows the current phase.
+Each build starts the log anew after its plan.
+If sandcast stops before that, for example with exit code 2, the file is missing or comes from an earlier build.
+
+[#debug-image]
+=== The image that is left
+
+The phase in which a build fails, or in which you interrupt it, decides what is left:
+
+[cols="2,3"]
+|===
+|Phase |What you find
+
+|Before the log starts, `scan context`, or `pass 1`
+|No new image.
+If an earlier build succeeded, `<image>` is still that old image.
+
+|`resolve` or `pass 2`
+|The result of pass 1 as `<image>:sandcast-debug`.
+An old `<image>` stays too.
+
+|`scan outputs`
+|No image, because sandcast removes it: `<image> was removed because it failed the credential scan`.
+After an interrupt, the message ends with `was not scanned for credentials to the end`.
+
+|`verify` or `push`
+|The new image under its normal name, but only on your machine, unless another build has taken over the name.
+|===
+
+If the output contains `stage image kept as <image>:sandcast-debug`, you can look around in that image:
+
+[source,bash]
+----
+podman run --rm -it --entrypoint /bin/sh quay.io/<user>/greeter:sandcast-debug
+----
+
+It contains the tools, but not yet the provider profiles.
+The next successful build removes it.
+
+== Lock the tools
+
+=== `unsupported mise lockfile format version`
+
+The lockfile in the project has a format that sandcast cannot read, for example because mise itself created the file.
+If git has an older version that sandcast could read, restore it.
+Otherwise delete the file, and lock again for all platforms that you build for:
+
+[source,bash]
+----
+rm .sandcast/mise.lock
+sandcast lock --platform linux/arm64,linux/amd64
+----
+// expect: exit 0 and contains "tool(s) locked" and not-contains "failed:"
+
+Tools without a fixed version in the manifest can then get a newer version.
+
+[#lock-failed]
+=== `failed: component <name> (mise tool <tool>): ...`
+
+mise could not lock this tool.
+The other tools are locked, and an old entry of the failed one stays in the lockfile.
+The end of the line contains the reason, if mise gave one.
+
+If the line contains `mise.lock has no linux-x64 entry for <tool>` or `has no checksum`, it suggests the command that you have just run.
+Look at the text in `(mise: ...)` at the end instead, because repeating the command helps only after a temporary network error.
+If mise has no checksum for the tool at all, replace its entry in the manifest with a key of your own and xref:developer/unknown-tools.adoc[store a fragment] under that key.
+sandcast ignores a fragment under the old key, because the component has a definition.
+
+A version range such as `>=1.25` causes a `404`, because mise uses it literally in the download address:
+
+----
+failed: component go (mise tool go): HTTP status client error (404 Not Found) for url (https://dl.google.com/go/go%3E=1.25.linux-arm64.tar.gz)
+----
+
+Write an exact version or a prefix such as `"1.27"` into the manifest and lock again.
+See xref:developer/update-tools.adoc[Update tools and rebuild] for the accepted values.
+
+If no tool could be locked and there was no lockfile before, the message is `mise lock produced no usable lockfile: ...`, followed by the reason for each tool.
+Check the network connection first, and then the reasons as described above.
+
+=== `mise not found on PATH` and `host mise is too old`
+
+Install or update mise as described in xref:developer/install.adoc[Install sandcast].
+
+== Manifest and plan
+
+[#manifest-messages]
+=== Messages about the manifest
+
+If the problem is in the text of the manifest, `sandcast manifest validate` puts the line number in front of the message, as in `.sandcast/manifest.yaml:12:`.
+
+[cols="3,3"]
+|===
+|Message |What to do
+
+|`no manifest at <path>: run "sandcast init" first`
+|Change to the project directory, or create the manifest.
+
+|`unknown field "bas_image"`
+|Correct the name of the field.
+xref:reference/manifest.adoc[Manifest] lists all fields.
+
+|`"quay.io/example/greeter:v1" carries a tag or digest; set the image name here and the tag in the tag field`
+|Write `image: quay.io/example/greeter` and, on its own line, `tag: v1`.
+
+|`component "hadolint" is not defined in any tier (...) and has no stored fragment`
+|Correct the key, or xref:developer/unknown-tools.adoc[add the tool].
+
+|`conflict: binary go is provided by [go othergo]; remove one of them from the manifest`
+|Remove one of the components in the brackets, because both install the same command.
+
+|`the manifest contains a credential-shaped value (github-token)`
+|Remove the value, and see xref:developer/claude-code.adoc[Claude Code and secrets].
+
+|`the manifest declares no container target; add targets.container.image`
+|Add the target to the manifest, or leave out `--target container`.
+
+|`<path> (...) lies under the overmount home /sandbox and would be hidden once the workspace is mounted; use a path outside it`
+|Look for the path in `.sandcast/components/` and `.sandcast/recipes/`, and replace it with one such as `/opt/just`.
+`sandcast manifest validate` does not report this problem.
+
+|`harness claude-code: stage <directory>: <file> is a symlink to a directory, which is not supported`, `... is not a regular file`, or `... path escapes from parent`
+|In this skill or marketplace, replace links to directories, and links that lead out of it, with the files.
+Remove named pipes, sockets, and devices.
+Only `sandcast build` reports these problems.
+|===
+
+=== `the lockfile does not cover linux-arm64`
+
+The manifest and `.sandcast/mise.lock` do not match.
+For each tool, the line below the message says why:
+
+[cols="3,3"]
+|===
+|Message |Cause
+
+|`no .sandcast/mise.lock`
+|You have not run `sandcast lock` yet, or the file is not committed.
+
+|`mise.lock has no entry for just`
+|The tool was added after the last lock.
+
+|`mise.lock has no entry for starship matching "1.28.0" (locked: 1.28.1)`
+|The version in the manifest was changed after the last lock.
+
+|`mise.lock has no linux-x64 entry for starship`
+|The tool was locked only for another platform.
+This happens if you change a version and run `sandcast lock` without `--platform`.
+|===
+
+The message suggests a command for one platform.
+Name all platforms that you build for instead, so that you do not lose the others:
+
+[source,bash]
+----
+sandcast lock --platform linux/arm64,linux/amd64
+----
+// expect: exit 0 and contains "tool(s) locked" and not-contains "failed:"
+
+If this command prints a `failed:` line, see <<lock-failed>>.
+
+The message can also contain `the platform linux/arm64 was taken from the engine host, because neither --platform nor the manifest names one`.
+sandcast then used the platform of the machine on which podman runs the containers, normally your own.
+To build for another one, set `platform` in the manifest or use `--platform`.
+
+=== `the plan cannot be built`
+
+The lines above this message name each problem and its reason:
+
+----
+unresolved: hadolint: no component definition in any tier and no stored fragment; store a fragment with "sandcast fragments write hadolint" or run the build skill
+sandcast: the plan cannot be built (1 problem(s)); see above
+----
+
+`no component definition in any tier and no stored fragment`:: xref:developer/unknown-tools.adoc[Add a tool sandcast does not know] shows how to define the tool.
+`the base image has <name> <version>, which does not satisfy "<version>"; a package installer cannot install a second version`:: Remove `version` from the manifest entry if the version in the base image is good enough.
+Otherwise use another base image or write a fragment.
+
+If you can do without the tool, add `optional: true` to its manifest entry, and the build skips it.
+A line that starts with `conflict:` is explained under <<manifest-messages>>.
+
+=== `probe base image <name>: pull ...`
+
+sandcast could not download the base image and has no usable local copy.
+The cause is in the middle of the message:
+
+`Cannot connect to Podman`:: On macOS, run `podman machine start`.
+`unauthorized: access to the requested resource is not authorized`:: Check the name in `base_image`, because quay.io gives this answer for an image that does not exist, too.
+For a private image, log in with `podman login <registry>`.
+
+If the message is `no container engine found: install podman (preferred) or docker`, install podman as described in xref:developer/install.adoc[Install sandcast].
+
+=== `another sandcast build is running for target openshell`
+
+Another `sandcast plan`, `build`, `verify`, `profiles export`, or `profiles import` for the same target and project is still running, perhaps in another terminal or in Claude Code.
+Wait until it ends and repeat your command.
+
+[#pass-1]
+== Build: `image build failed (pass 1)`
+
+In pass 1, podman installs everything into the image.
+This example comes from a fragment with a wrong checksum:
+
+----
+...
+last 25 line(s) of build.log:
+  ...
+  STEP 21/44: RUN set -eux;     case "$(uname -m)" in ...
+  ...
+  + sha256sum -c -
+  sha256sum: WARNING: 1 computed checksum did NOT match
+  /tmp/hadolint: FAILED
+  Error: building at STEP "RUN set -eux; ...": while running runtime: exit status 1
+
+  ### sandcast done: failed in pass 1
+sandcast: image build failed (pass 1): podman build: exit status 1; see ~/greeter/.sandcast/build/openshell/build.log
+----
+
+. Find the last `STEP` line in the output or in `build.log`.
+The lines between it and `Error: building at STEP` come from the failed command.
++
+If they show a network problem, such as a name that could not be resolved, do not change the project.
+Check the network connection and run the build again, because sandcast does not repeat a failed build itself.
+
+. For other errors, find out which part of your project the step belongs to.
+Search for the command in `.sandcast/build/openshell/Containerfile`, and look at the closest comment above it that starts with a number:
++
+[source,bash]
+----
+grep -n '^# [0-9][0-9]-' .sandcast/build/openshell/Containerfile
+----
+// expect: contains "# 90-footer"
++
+[cols="2,4"]
+|===
+|Section |Where to change it
+
+|`10-system-packages`
+|The components that the package manager installs, in the manifest or in `.sandcast/components/`
+
+|`30-mise`
+|The tools and versions in the manifest, followed by `sandcast lock`
+
+|`40-recipes`
+|The file that the comment names, for example in `.sandcast/recipes/`
+
+|`50-fragments`
+|The file that the comment names in `.sandcast/fragments/`
+
+|`70-harness`
+|The entry under `harnesses` in the manifest
+
+|Any other section
+|sandcast generates it, see <<nothing-fits>>.
+|===
+
+. Change that file and not the `Containerfile`, which the next build writes again.
+
+. Build again.
++
+Check: the last line reports `0 failed`.
++
+[source,bash]
+----
+sandcast build --verify --push=false
+----
+// expect: exit 0 and contains " 0 failed"
+
+=== Try the failed command by hand
+
+A failed pass 1 creates no debug image, but podman keeps the result of each finished step.
+Take the ID after the last `+-->+` in `build.log` and start a shell in the state before the failed step:
+
+[source,bash]
+----
+podman run --rm -it --entrypoint /bin/sh <id>
+----
+
+This worked in a test with podman 6.2.1.
+The ID can disappear when you remove images.
+
+=== Messages in the build log
+
+`sandcast: could not download mise <version> after 3 attempts: <url>`, as a line of its own and not inside a `RUN` command:: The build cannot reach `github.com`, from which it gets mise.
+Check the network connection of podman, and a proxy or firewall if you have one.
+
+An error at `+RUN <<'SANDCAST_EOF'+`, before any output of a command:: Your podman is probably too old.
+Version 4.9.3 rejects these multi-line steps, and sandcast does not check the version.
+Run `podman version`, and install release 5 or newer as described in xref:developer/install.adoc[Install sandcast].
+
+=== Messages about `/sandbox` after pass 1
+
+After pass 1, sandcast looks up the tools of the manifest in the new image.
+It stops if the files in the sandbox directory could replace one of them, or if a tool that the base image has only there is not on the `PATH`, see xref:platform/base-images.adoc#tools-below-sandbox[Tools below /sandbox].
+You can look around in the <<debug-image,debug image>>.
+
+`<command> leads into the overmount home /sandbox after the installation`:: Change the fragment, recipe, or component so that it installs the tool outside `/sandbox`, for example into `/usr/local/bin`.
+`<command> is not on the PATH after the installation, and the workspace hides the copy of the base image`:: Install the tool outside `/sandbox`, and if its directory is not on the `PATH`, create a link in `/usr/local/bin`.
+If the command has another name, correct `bins`: in the manifest entry for a tool with a fragment, otherwise in the definition.
+`the PATH directory <directory> leads into the overmount home /sandbox`:: Use a base image without this directory in its `PATH`.
+`the entry <entry> of the image PATH <value> lies in the overmount home /sandbox, ...`, or `... resolves from the working directory, the mounted workspace, ...`:: Correct the `ENV PATH` line of the fragment.
+Directories below `/sandbox`, relative paths, and empty entries are not allowed.
+`UV_PYTHON_INSTALL_DIR=<value> ..., so uv would run an interpreter of the mounted workspace`:: Remove this variable from the `ENV` line of the fragment, or set it to an absolute path outside `/sandbox`.
+
+=== `image build failed (pass 2)` and `push <image>: ...`
+
+Pass 2 adds the provider profiles to the result of pass 1.
+If it fails, read the part of `build.log` after `+### sandcast pass 2+` and use the <<debug-image,debug image>>.
+
+A message that starts with `push` means that the image is complete on your machine, but it is not in the registry.
+With `--verify`, all checks have passed.
+Without it, run `sandcast verify` first.
+The end of the message quotes podman, and the line that starts with `Error:` gives the reason, for example `connection refused`.
+Solve this problem, for example a missing login, and push the image as described in xref:developer/run-sandbox.adoc#push-the-image[Push the image].
+
+If the message contains `the tag names another image than the one this build made`, another build with the same image name ran at the same time, for example in a second copy of the project.
+`<image>` is then the image of that build.
+For this message and for `the ID of the built image is not known`, build again, because sandcast pushed nothing.
+
+== Credential scan: `credential-shaped values in build outputs`
+
+sandcast found something that looks like a token, a key, or a password in the files of the build:
+
+----
+sandcast: credential-shaped values in build outputs (constitution IV):
+  harness/claude-code/skills/deploy/SKILL.md (line 8): github-token ghp_***
+----
+
+For a file in an archive, the message names the archive and the file, as in `examples.zip!/examples/settings.yaml`.
+The file or archive is below `.sandcast/build/<target>/`.
+The build writes it again each time, so change the original:
+
+[cols="2,3"]
+|===
+|File in the message |Original
+
+|`harness/claude-code/skills/<name>/...`
+|The directory in `source` of this skill, in the manifest
+
+|`harness/claude-code/marketplaces/<name>/...`
+|The local marketplace directory in `source` of a plugin
+
+|`Containerfile`, `plan.yaml`
+|Usually a file in `.sandcast/components/` or `.sandcast/recipes/`.
+The comment above the line in `Containerfile` names it.
+
+|`profiles/<id>.yaml`
+|The profile in `.sandcast/profiles/`
+
+|`build.log`
+|A command that printed the value in pass 1
+|===
+
+Remove the value, or replace it with a variable such as `$DEPLOY_TOKEN`, and build again.
+This also applies to a made-up token in an example, because `sandcast build` has no option to skip the scan.
+
+[CAUTION]
+====
+Only the message masks the value.
+The file contains it in full, so do not share it.
+====
+
+If the value is a real credential, read xref:developer/claude-code.adoc[Claude Code and secrets].
+
+=== `notice: unscanned-archive` and `notice: yaml-as-text`
+
+The build continues, but sandcast could not check a file completely and copies it into the image.
+For an archive, the reason is after its name, for example `encrypted`.
+Decide whether the archive belongs in the image.
+To have it checked, pack the files again as zip without a password or as `tar.gz`.
+Split an archive that is over a limit, and leave out directories such as `.git`.
+`yaml-as-text` names a YAML file, or an archive with YAML files, that is too large for the complete check, for example a file above 1 MiB.
+Look there yourself for secrets that are on the line after their key.
+
+== Failed checks: `FAIL` in the output of `--verify`
+
+The image is built, but a tool or the shell does not work in it.
+The `RESULT` column gives the kind of failure:
+
+`FAIL (missing)`:: The command is not there, or it ended with an error.
+`FAIL (incompatible)`:: The command works, but its version does not match the one that the manifest or the component asks for.
+`FAIL (timeout)`:: The check did not finish within 120 seconds.
+
+The tables show only the first line of the output, and at most 60 characters of it.
+Read the rest in `.sandcast/build/<target>/verify.yaml`.
+
+=== `does not resolve through the session PATH`
+
+----
+session.bash-login.oddtool                session:bash-login        FAIL (missing)  sandcast: oddtool does not resolve through the session PATH
+----
+
+The image has the command, and the first table can even show it as `ok`.
+The check of the OpenShell session does not find it, because it starts with a minimal `PATH` and without the `ENV` settings of the image.
+A typical cause is a fragment that installs into its own directory and extends the path with `ENV PATH=...`.
+
+Replace the `ENV` line in the fragment with a link in `/usr/local/bin`, and build again:
+
+[source,dockerfile]
+----
+RUN ln -s /opt/oddtool/bin/oddtool /usr/local/bin/oddtool
+----
+
+=== `session.zsh.startup` or `session.bash.startup`
+
+----
+session.zsh.startup                       session:zsh               FAIL (missing)  /opt/sandcast/zdotdir/.zshrc:5: command not found: zoxide
+----
+
+The shell configuration from the manifest printed an error.
+The same text can appear in the other `session.zsh` rows, even in those with the result `ok`.
+
+For `command not found`, add the tool under `shell.components` in the manifest, run `sandcast lock` for all your platforms, and build again.
+For another error, correct the line in `shell.rc`.
+xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles] lists what often causes trouble.
+
+=== `sandcast verify` cannot start
+
+`no plan for the openshell target; run "sandcast build --target openshell" first`:: The directory `.sandcast/build/` is missing, for example in a fresh clone, because git ignores it.
+Run `sandcast build --verify --push=false`.
+
+`verify <image>: run probe container for <image>: ...`:: If the message continues with `unable to copy from source`, the image is not on your machine, for example because the last build failed, and podman could not pull it either.
+Build it first.
+If you have pushed the image before, podman can pull that one, and `sandcast verify` then checks it without a message.
+
+== Messages that need no action
+
+* Lines that start with `notice: added`, `notice: lockfile-shadow`, or `notice: workspace-path`, with the default base image.
+A `workspace-path` line that ends with `is not on the PATH after the installation` is an exception: this command of the tool is not on the `PATH`.
+If you need it, create a link in `/usr/local/bin`.
+* `(eval):1: can't change option: zle` in a row with the result `ok`
+* `note: nftables: nft does not resolve in the image environment; not checked in the session`
+* `probe cache hit: no container started`
+* `notice: pull of <image> failed, using the local image ...`
+* `notice: component <name> was found only under ...` or `is found through ...`, if the line ends with `instead`, because the build installs the tool in another place
+* `notice: slow-scan: ...`, because the credential scan of a large file takes time
+* `the container engine did not report its architecture (...); using linux/arm64 of the sandcast binary` from `sandcast lock`, if you build for this platform
+
+xref:developer/without-agent.adoc[Build without an agent] explains the first three, and xref:developer/update-tools.adoc[Update tools and rebuild] the probe cache.
+After a failed pull, sandcast continues with the base image on your machine, which can be outdated.
+
+Read a notice that contains `skipped`, because it names something that the build leaves out, such as a dotfile that does not exist.
+
+[#nothing-fits]
+== If nothing fits
+
+Search the https://github.com/sandcast-dev/sandcast/issues[issues of sandcast], and open a new one if you do not find your problem.
+Add the following:
+
+* the command and its complete output
+* the output of `sandcast version`, `podman version`, and, for a problem with `sandcast lock`, `mise --version`
+* `.sandcast/manifest.yaml` and `.sandcast/mise.lock`
+* `Containerfile` and `build.log` from `.sandcast/build/<target>/`, if the build started
+* `verify.yaml` from the same directory, if a check failed
+
+[CAUTION]
+====
+Issues are public, so read every file before you attach it.
+The messages and files can contain your user name in paths, names of internal registries and hosts, and your shell configuration.
+sandcast does not scan the log of a build that fails in podman, so `build.log` can also contain a credential.
+====

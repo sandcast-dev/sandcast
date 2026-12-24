@@ -1,0 +1,335 @@
+= Prepare the gateway and deliver images
+
+// Sources:
+// openshell:docs/about/installation.mdx:11-27,49-58
+// openshell:docs/kubernetes/setup.mdx:234-243,247-249,308,317,341-356
+// openshell:docs/kubernetes/workspaces.mdx:16-20,102-118
+// openshell:docs/extensibility/drivers.mdx:26-35
+// openshell:deploy/docker/Dockerfile.gateway:18
+// openshell:tasks/scripts/release.py:295-316
+// openshell:docs/how-it-works/gateways/configuration.mdx:1615-1623,1940-1943
+// openshell:crates/openshell-gateway/src/launcher.rs:128-130
+// openshell:docs/how-it-works/sandboxes/runtimes.mdx:28,40
+// openshell:docs/how-it-works/sandboxes/overview.mdx:201-216
+// openshell:docs/how-it-works/workspaces.mdx:11-18,28-68,72-116,123-124,173-195
+// openshell:proto/openshell.proto:38-45,357-364,377-396,919-926,957-964,977-983
+// openshell:crates/openshell-server/src/grpc/provider.rs:2886-2909,3111-3118,3198-3205
+// openshell:crates/openshell-server/src/auth/authz.rs:80-123
+// openshell:crates/openshell-cli/src/main.rs:87-150,483-526,2622-2682,2816-2863,2908-2914,3053-3072
+// openshell:crates/openshell-cli/src/commands/gateway.rs:64-96,172-216,230-306,650-656,932-938
+// openshell:crates/openshell-cli/src/run.rs:201-215,5322-5326,5522-5528,5621-5626
+// openshell:crates/openshell-driver-kubernetes/src/config.rs:765-769
+// openshell:deploy/helm/openshell/values.yaml:248-249,560-562
+// sandcast:internal/gateway/openshell.go:32-50,101-163,175-235
+// sandcast:internal/pipeline/profiles.go:275-286,311-341,425-444
+// sandcast:internal/profile/adapt.go:98-104
+// sandcast:skills/capture/SKILL.md:91-97
+// sandcast:internal/cli/profiles.go:210-216,244-251,255-258
+// sandcast:internal/cli/build.go:90-99,133-141,179-183,212-269
+// sandcast:internal/cli/lock.go:39-57,109
+// sandcast:internal/cli/version.go:34-52
+// sandcast:internal/mise/lock.go:257-302
+// sandcast:internal/cli/root.go:174
+// sandcast:internal/pipeline/platform.go:36-50,87-113
+// sandcast:internal/pipeline/build.go:71-121
+// sandcast:internal/build/push.go:16-64
+// sandcast:internal/engine/detect.go:36-62
+// sandcast:internal/engine/exec.go:315-318,346-404
+// sandcast:internal/imageref/imageref.go:127-132
+// sandcast:internal/manifest/manifest.go:37-44,116-133,409-420,618-621
+// sandcast:CHANGELOG.md:15
+// sandcast:docs/guides/cross-arch.md:3-5,24-27,114-115
+
+Before a developer can start a sandbox from a sandcast image, you prepare two things on the OpenShell gateway.
+It needs a workspace for the profiles and a way to get the image.
+This page starts with a gateway that is already running.
+If your `openshell` CLI does not know it yet, register it as shown in the link:{openshell-blob}/docs/kubernetes/setup.mdx#register-with-the-cli[OpenShell instructions].
+
+[NOTE]
+====
+The steps on this page were not run against a gateway, a registry, or a cluster.
+All commands, roles, and messages were checked against the source code and documentation of sandcast and OpenShell.
+====
+
+== Check the gateway and the CLI
+
+OpenShell documents the installation, both link:{openshell-blob}/docs/about/installation.mdx[on a workstation] and link:{openshell-blob}/docs/kubernetes/setup.mdx[on Kubernetes].
+sandcast talks to the gateway only through the `openshell` CLI, so the machine that imports the profiles needs this CLI on its `PATH`.
+You need the `sandcast` command too, see xref:developer/install.adoc[Install sandcast].
+
+. Compare the version of the CLI with the OpenShell release that sandcast expects:
++
+[source,bash]
+----
+openshell --version
+sandcast version
+----
++
+The first two numbers must be the same as in the `openshell` line of `sandcast version`.
+Otherwise the import stops.
+If only the patch release is older, the import continues with a warning, but the CLI may reject or drop newer profile fields.
+
+. Test the connection and the login.
++
+Check: the `Authentication` line says `Authenticated` or `Not required`.
++
+[source,bash]
+----
+openshell status
+----
+// expect: matches /Authentication:\s+(Authenticated|Not required)/
++
+With `Failed` or `Unverified`, the login does not work or could not be tested, even if `Status` says `Connected`.
+The addition `authorization denied` after `Authenticated` is normal if you are not a Platform Admin or if your token lacks the scope `config:read`.
+Compare the `Version` line with the expected release yourself, because sandcast checks only the CLI.
+
+=== Local gateways need a separate driver
+
+A gateway starts sandboxes through a compute driver.
+In the OpenShell release that this guide covers, the link:{openshell-blob}/deploy/docker/Dockerfile.gateway[gateway image] and the link:{openshell-blob}/tasks/scripts/release.py[Homebrew formula] do not include the drivers for Docker, Podman, and virtual machines.
+OpenShell link:{openshell-blob}/docs/extensibility/drivers.mdx[keeps them in the `ai-openshell/desktop` repository], and the gateway starts them as separate programs.
+Without the driver it needs, the gateway reports `compute driver binary openshell-driver-podman not found`, or the same message with the name of another driver.
+The changelog of sandcast says that this repository link:{sandcast-blob}/CHANGELOG.md[publishes no driver binaries], and this guide knows no tested way to get one.
+A gateway on Kubernetes does not need these drivers.
+
+== Create a workspace for each project
+
+Use one OpenShell workspace per project.
+Two projects often have profiles with the same id, such as `go-proxy`, but each profile contains the binary paths of its own image.
+In a shared workspace, the second import leaves the existing profile unchanged and ends with an error.
+With `--update`, it replaces the profile of the other project.
+
+The import needs the Workspace Admin role in the workspace.
+Only a Platform Admin can create a workspace and assign that role.
+
+On a gateway with OIDC, membership in the workspace is not enough: every member also needs the OIDC role that the gateway configures as `user_role`, or the Platform Admin role.
+If the gateway enforces token scopes, the import needs `provider:read` and `provider:write`, the commands that create a workspace or add members need `workspace:write`, and the list of members needs `workspace:read`.
+
+[NOTE]
+====
+A local gateway without OIDC roles treats every authenticated user as a Platform Admin.
+There you need only the first step.
+====
+
+. As a Platform Admin, create the workspace.
+The name can have up to 19 lowercase letters, digits, and hyphens:
++
+[source,bash]
+----
+openshell workspace create --name greeter
+----
+
+. Ask the person who will import the profiles to run this command and send you the `Subject` value:
++
+[source,bash]
+----
+openshell whoami
+----
+
+. Make this person a Workspace Admin, with the value from the previous step as `<subject>`:
++
+[source,bash]
+----
+openshell workspace member add --workspace greeter --subject '<subject>' --role admin
+----
+
+. Add the developers who only create and use sandboxes with the role `user`.
+A Workspace Admin can do this too:
++
+[source,bash]
+----
+openshell workspace member add --workspace greeter --subject '<subject>' --role user
+----
+
+. List the members.
++
+Check: each subject is listed with its role.
++
+[source,bash]
+----
+openshell workspace member list --workspace greeter
+----
+// expect: contains "admin"
+
+An import for all workspaces, with `--scope platform`, needs the Platform Admin role.
+xref:platform/profiles.adoc[Manage provider profiles] explains when to use it.
+
+== Select the gateway and the workspace
+
+The `openshell` CLI uses the first of these settings that it finds for the gateway:
+
+. The endpoint in `--gateway-endpoint` or `OPENSHELL_GATEWAY_ENDPOINT`
+. The name in `--gateway`
+. The name in `OPENSHELL_GATEWAY`
+. The active gateway, which you set with `openshell gateway select <name>`
+
+For the workspace, the order is:
+
+. The name in `--workspace`
+. The name in `OPENSHELL_WORKSPACE`
+. The workspace `default`
+
+`sandcast profiles import` passes its `--gateway` and `--workspace` options on to this CLI, which also sees your environment variables.
+
+[WARNING]
+====
+If `OPENSHELL_GATEWAY_ENDPOINT` is set, `sandcast profiles import --gateway <gateway>` uses that endpoint and ignores the gateway you named, without a message.
+====
+
+Here `<gateway>` is a name from `openshell gateway list`.
+Remove the variable from your shell before an import that uses `--gateway`:
+
+[source,bash]
+----
+unset OPENSHELL_GATEWAY_ENDPOINT
+----
+
+Check: `Server` shows the address of the gateway you want, and the login works.
+
+[source,bash]
+----
+openshell status --gateway <gateway>
+----
+// expect: matches /Authentication:\s+(Authenticated|Not required)/
+
+== Deliver the image through a registry
+
+A registry works for every gateway that can pull from it, and a remote gateway or one on Kubernetes needs one.
+
+The image must also match the architecture of the machines that run the sandboxes.
+Without a platform in the command or in the manifest, sandcast uses the one of the machine on which podman runs the containers, normally your own.
+An arm64 laptop then produces an image that does not fit an amd64 cluster.
+
+You need a project with a manifest.
+To create one for a test, see xref:developer/without-agent.adoc[Build without an agent].
+
+. Set the platform and the image name in `.sandcast/manifest.yaml`, with your registry account for `<user>`.
+The tag has its own field:
++
+[source,yaml]
+----
+platform: linux/amd64
+targets:
+  openshell:
+    image: quay.io/<user>/greeter
+    tag: "1"
+----
+
+. Lock the tools for this platform.
+Name every platform you build for, because the lockfile must cover each of them:
++
+[source,bash]
+----
+sandcast lock --platform linux/arm64,linux/amd64
+----
+
+. Log in to the registry, because the next step pushes the image:
++
+[source,bash]
+----
+podman login quay.io
+----
++
+If sandcast uses Docker, log in with `docker login` instead, because sandcast pushes with the engine that built the image.
+
+. Build, verify, and push the image.
+With `--verify`, sandcast pushes the image only after all checks have passed.
++
+Check: the line `pushed:` says `yes`, and the last line reports `0 failed`.
++
+[source,bash]
+----
+sandcast build --verify --push
+----
+// expect: exit 0 and matches /pushed:\s+yes/ and contains " 0 failed"
++
+If a check or the push fails, the report says `pushed: no`, and the command ends with exit code 1.
+The image then stays on your machine, and xref:developer/fix-builds.adoc[Fix a failed build] helps with the message.
++
+Building for another architecture can be slow or fail for some tools.
+xref:platform/other-architectures.adoc[Build for another architecture] shows the alternatives.
+
+With `push: true` below `openshell` in the manifest, every build pushes the image, unless you use `--push=false`.
+Without `--verify`, sandcast pushes an image that nobody has checked.
+
+Use a new tag for each build that you deliver.
+With its default settings, Kubernetes pulls an image again only if the tag is `latest`; for any other tag, a node keeps the copy it has.
+
+=== Give Kubernetes access to a private registry
+
+Sandbox pods need a pull secret if the registry requires a login.
+
+. Create the secret in the namespace of the sandboxes.
+This is the namespace of the Helm release, here `openshell`, unless `server.sandboxNamespace` names another one.
+First set `REGISTRY_USER` and `REGISTRY_TOKEN` in your shell to the credentials of an account that can pull the image:
++
+[source,bash]
+----
+kubectl -n openshell create secret docker-registry regcred \
+  --docker-server=quay.io \
+  --docker-username="$REGISTRY_USER" \
+  --docker-password="$REGISTRY_TOKEN"
+----
+
+. Add the secret to the Helm values of the gateway, and link:{openshell-blob}/docs/kubernetes/setup.mdx#upgrade-openshell[upgrade the release] with them:
++
+[source,yaml]
+----
+server:
+  sandboxImagePullSecrets:
+    - name: regcred
+----
++
+The similar value `imagePullSecrets` applies to the pods of the gateway and not to the sandboxes.
+
+If the gateway maps each workspace to a namespace of its own, the workspace mode decides where the secret belongs.
+In `managed` mode, the gateway copies it from the namespace above.
+In `operator` mode, you create it in the namespace of every workspace.
+See link:{openshell-blob}/docs/kubernetes/workspaces.mdx[Workspaces on Kubernetes].
+
+== Use the image storage of a local gateway
+
+A local gateway can start an image without a registry if it uses the same container engine, with the same image storage, as the build.
+The default image name `localhost/<name>` works only in this case.
+
+sandcast uses the engine from `--engine`, then the one from the manifest field `engine`, then podman if it is installed, and otherwise docker.
+The gateway uses the engine in its `compute_driver` setting, or detects one.
+
+For this way, leave the image name in the manifest at `localhost/greeter`, and build the image again with `sandcast build --verify --push=false`.
+`--push=false` keeps the image on your machine, even if the manifest contains `push: true`.
+If the manifest has a `tag`, use it instead of `latest` below.
+
+Check: the engine that the gateway uses, here podman, has the image.
+
+[source,bash]
+----
+podman image inspect localhost/greeter:latest
+----
+// expect: exit 0
+
+== When the localhost warning stays silent
+
+`sandcast build` and `sandcast profiles import` warn you if the image name starts with `localhost/` and the gateway is remote.
+The warning relies on the registration of the gateway in the `openshell` CLI, and it stays silent in these cases:
+
+* You registered a gateway on a cluster with `--local` through a port-forward, as the OpenShell instructions for Kubernetes show.
+* The gateway is local but uses another container engine than the build.
+* `OPENSHELL_GATEWAY_ENDPOINT` contains an address that is not registered, or that is written differently from the registered one.
+* `OPENSHELL_GATEWAY_ENDPOINT` points to a remote gateway, but `--gateway` or `OPENSHELL_GATEWAY` names a local one, which sandcast then checks instead.
+* The machine that runs `sandcast build` has no `openshell` CLI.
+
+The `sandbox create:` line at the end of a build does not help either, because sandcast prints it without asking the gateway.
+If in doubt, deliver the image through a registry.
+
+== Next steps
+
+After the build, import the profiles.
+Name the workspace, because without `--workspace` and `OPENSHELL_WORKSPACE` the import goes to `default`:
+
+[source,bash]
+----
+sandcast profiles import --gateway <gateway> --workspace greeter
+----
+
+xref:platform/profiles.adoc[Manage provider profiles] explains the import and its options.
+xref:developer/run-sandbox.adoc[Start a sandbox] shows how to create the providers and the sandbox.

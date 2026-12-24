@@ -1,0 +1,456 @@
+= Manage provider profiles
+
+// Sources:
+// sandcast:internal/profile/tiers.go:17-38,73-110
+// sandcast:internal/pipeline/pipeline.go:115-125,280-283,326-334
+// sandcast:internal/component/tiers.go:41-77
+// sandcast:internal/component/load.go:174-182,216-262
+// sandcast:internal/component/types.go:104-111,154-173
+// sandcast:internal/plan/references.go:15-28
+// sandcast:internal/build/resolve.go:42-76,142-215
+// sandcast:internal/build/adapt.go:16-157
+// sandcast:internal/build/final.go:15-38
+// sandcast:internal/profile/mcp.go:57-94
+// sandcast:internal/profile/adapt.go:19-21,92-134,181-258
+// sandcast:internal/profile/index.go:22-52
+// sandcast:internal/profile/load.go:15-19,71-131
+// sandcast:internal/profile/lint.go:99-171,399-407,437-453,597-599,701-723
+// sandcast:policy/default-v0.1.13.yaml:29-31
+// sandcast:internal/cli/profiles.go:45-134,136-181,183-279
+// sandcast:internal/pipeline/profiles.go:115-167,255-361,398-420
+// sandcast:internal/gateway/openshell.go:155-163,237-280
+// sandcast:internal/cli/build.go:242-244
+// sandcast:internal/cli/components.go:46-84,91-119
+// sandcast:internal/cli/plan.go:13-76
+// sandcast:internal/harness/claudecode/component.go:9-27
+// sandcast:profiles/overlay/claude-code-subscription.yaml:11-46
+// sandcast:profiles/upstream/v0.1.13/SOURCE.md
+// sandcast:components/claude-code.yaml:1-14
+// sandcast:components/curl.yaml:1-16
+// sandcast:components/git.yaml:16-17
+// sandcast:components/go.yaml:28
+// sandcast:components/node.yaml:1-18
+// openshell:crates/openshell-cli/src/main.rs:516-526,918-973,1174-1284,2011-2060,4240-4266
+// openshell:crates/openshell-cli/src/commands/provider.rs:1496-1600,1743-1789,1870-1905,2374-2402,2551-2585,2975-3012
+// openshell:crates/openshell-server/src/grpc/provider.rs:712-719,794-826,2386-2414,2886-2909,3105-3156,3198-3205,3286-3345,3452-3514,4222-4262,4298-4316
+// openshell:crates/openshell-server/src/grpc/policy.rs:3627-3652
+// openshell:crates/openshell-server/src/grpc/sandbox.rs:1606-1633
+// openshell:crates/openshell-server/src/provider_profile_sources.rs:712-776
+// openshell:docs/how-it-works/policies/network-rules.mdx:57-74,434-446
+// openshell:docs/how-it-works/policies/schema.mdx:135-165,265-274
+// openshell:docs/how-it-works/providers/profiles.mdx:531-568,1218,1344-1362
+
+A sandbox can reach only the servers that a provider profile or a policy rule allows, and each profile must name the programs of your image.
+sandcast ships profiles for common services and fills in the programs during the build.
+You write a profile yourself when a tool needs a server that none of them covers, and you decide where on the gateway the profiles go.
+
+[NOTE]
+====
+The commands that need a gateway were not run for this page.
+They were checked against the source code of sandcast and OpenShell.
+The build of the example profile, `sandcast profiles lint`, and `sandcast profiles export` were run.
+====
+
+xref:network-access.adoc[OpenShell and network access] explains profiles, providers, and policies.
+The commands use the project `greeter` and the workspace `greeter` from xref:platform/gateway.adoc[Prepare the gateway and deliver images].
+
+== Where a profile comes from
+
+sandcast looks for profiles in three places, called tiers.
+If two tiers have a profile with the same id, the later one in this table wins:
+
+[cols="1,2,3"]
+|===
+|Tier |Location |Content
+
+|`upstream`
+|link:{sandcast-tree}/profiles/upstream[In sandcast]
+|Unchanged copies of the example profiles of OpenShell, such as `claude-code`, `github`, `pypi`, and `openai`
+
+|`overlay`
+|link:{sandcast-tree}/profiles/overlay[In sandcast]
+|`npm`, `crates-io`, `go-proxy`, `gitlab`, and `claude-code-subscription`
+
+|`project`
+|`.sandcast/profiles/`
+|Your own profiles
+|===
+
+If a project profile replaces a shipped one that the build uses, `sandcast plan` prints a notice such as `profile github: .sandcast/profiles/github.yaml overrides ...`.
+To change a shipped profile, copy its file to `.sandcast/profiles/` and keep the id.
+
+A build includes the profiles that its components refer to.
+For example, `go` refers to `go-proxy`, and `git` to `github` and `gitlab`.
+`sandcast components list` shows the profiles of all components, and xref:reference/components.adoc[Components, fragments and recipes] describes the components.
+For Claude Code, the build also generates profiles for MCP servers with a URL, unless the profile `claude-code` already covers the host or the server is on a loopback address, see xref:developer/claude-code.adoc[Claude Code and secrets].
+
+== What the build changes
+
+The build replaces the `binaries` list of each profile with the real paths of the programs in your image, and it leaves the endpoints and credentials as they are.
+It writes the result to `.sandcast/build/openshell/profiles/`, with one file for each profile and an `index.yaml` that lists them.
+Do not edit these files, because the next build overwrites them.
+
+=== If a profile is flagged
+
+A flagged profile has a problem with its programs.
+The build prints a line that starts with `flagged:` but still succeeds, and neither `sandcast profiles lint` nor the import mentions the problem again.
+Before each import, look for `flagged: true` in `.sandcast/build/openshell/profiles/index.yaml`, above all if you did not run the build yourself.
+The field `flag_reason` contains one of two reasons:
+
+`no binary resolved in the built image`::
+None of the programs that the component names was found, so the profile gives access to nothing.
+Correct `installer.<kind>.bins` in the component, or install the missing program.
+If the component does not need the network, remove the id from its `profiles`.
+
+`binaries under paths the sandbox can write`::
+The message ends with the paths.
+Any process in the sandbox can put its own program there and use the network access of the profile.
+Install the tool in a directory that belongs to root, and not under `/sandbox` or `/tmp`, or narrow the pattern under `image.runtime_globs` in the component.
+Import the profile unchanged only if you accept that every process in the sandbox can get this access.
+
+== Write a project profile
+
+The example gives `curl` read-only access to a fictional ticket system at `tickets.example.com`, which expects a token.
+Every program that can run `curl` in the sandbox then has this access too.
+
+. Create `.sandcast/profiles/tickets.yaml`:
++
+[source,yaml]
+----
+id: tickets
+display_name: Ticket system
+description: Read tickets through the REST API
+category: knowledge
+credentials:
+  - name: api_token
+    description: API token of the ticket system
+    env_vars: [TICKETS_TOKEN]
+    required: true
+    auth_style: bearer
+    header_name: authorization
+endpoints:
+  - host: tickets.example.com
+    port: 443
+    protocol: rest
+    access: read-only
+    enforcement: enforce
+----
++
+Leave out `binaries`, because the build fills it in.
+`env_vars` contains the name of the variable, and the token itself never belongs in this file.
+For a service without a login, leave out `credentials`.
++
+`access: read-only` allows the methods `GET`, `HEAD`, and `OPTIONS`.
++
+[WARNING]
+====
+Write `enforcement: enforce` for every endpoint with the protocol `rest`, `websocket`, `graphql`, `mcp`, or `json-rpc`.
+Without it, OpenShell only logs forbidden requests and lets them through, and lint does not warn you.
+====
+
+. Check the file.
+`sandcast manifest validate` and `sandcast plan` do not include this check, and a build runs it only after its first pass, when the tools are already installed.
++
+Check: there are no diagnostics.
++
+[source,bash]
+----
+sandcast profiles lint .sandcast/profiles/tickets.yaml
+----
+// expect: exit 0 and contains "0 diagnostic(s)"
++
+Two mistakes are easy to make.
+With credentials, every endpoint needs a `protocol`, otherwise lint reports that it `uses L4-only`.
+A host with a wildcard needs quotes, as in `"*.example.com"`, otherwise the message is `could not find alias`.
+xref:platform/network-denials.adoc[Fix import errors and network denials] explains the other messages.
+
+. Refer to the profile from the component that needs it.
+For a component of your own, add the id under `profiles` in its file.
+`curl` is a shipped component, so copy its definition first:
++
+[source,bash]
+----
+mkdir -p .sandcast/components
+sandcast components show curl > curl.yaml
+mv curl.yaml .sandcast/components/
+----
++
+Your copy replaces the shipped definition completely, also after an update of sandcast.
++
+Then add these lines at the end of `.sandcast/components/curl.yaml`:
++
+[source,yaml]
+----
+profiles:
+  - tickets
+----
+
+. Build the image, and look at the profile that the build wrote.
++
+Check: the profile contains the path of `curl` in your image.
++
+[source,bash]
+----
+sandcast build --verify --push=false &&
+  cat .sandcast/build/openshell/profiles/tickets.yaml
+----
+// expect: contains " 0 failed" and contains "- /usr/bin/curl"
+
+. Import the profiles as described in <<import>>.
+
+. Create a provider with `--type tickets --credential TICKETS_TOKEN` and attach it to a sandbox.
+xref:developer/run-sandbox.adoc[Start a sandbox] shows this with the profile `claude-code`.
+
+Commit the two files under `.sandcast/profiles/` and `.sandcast/components/`.
+
+=== Special cases
+
+MCP servers started by `npx`::
+The programs behind `npx` run in Node.js, so copy the component `node` and add the id of your profile to its `profiles`, next to `npm`.
+If `node` is new in your manifest, also run `sandcast lock` for your platforms.
+Every Node.js program in the sandbox then has the access.
+If the package has a scope, such as `@example/server`, also xref:reference/status.adoc#npm-scopes[extend the `npm` profile].
+
+Private addresses::
+A host with its exact name can be on a private network.
+A host with a wildcard reaches private addresses only if you list them under `allowed_ips` in the endpoint, for example `10.20.0.0/16`.
+
+Tools that are scripts::
+OpenShell identifies a process by its executable, which for a Python script is the Python interpreter.
+If the component names only scripts, sandcast writes their paths into the profile, which then matches no process although it is not flagged.
+Add the real path of the interpreter, for example `/usr/bin/python3.12`, to `image.runtime_globs` in the component.
+The first line of the script names the interpreter, and `readlink -f` in the image shows its real path.
+For an interpreter that mise installed, apply it to the output of `mise which python3`.
+Every program that uses this interpreter then has the access too.
+
+[#import]
+== Import the profiles
+
+The import needs the `openshell` CLI and the Workspace Admin role, as described in xref:platform/gateway.adoc[Prepare the gateway and deliver images].
+Use one workspace for each project, and import with a suffix if projects have to share one.
+Name the workspace in the command, because the CLI otherwise uses `OPENSHELL_WORKSPACE` or the workspace `default`.
+
+[CAUTION]
+====
+An import can change the network access of running sandboxes in two cases:
+
+* `--update` replaces every profile of your build that exists already, for all providers of this type.
+* A workspace gets its own copy of a profile that exists for the whole gateway.
+Existing providers in this workspace then use the copy, unless they were created with `--global-profile`.
+
+If such a sandbox has another image, its programs can have other paths and lose their access.
+====
+
+. Preview the import.
+sandcast asks the gateway which ids exist and changes nothing:
++
+[source,bash]
+----
+sandcast profiles import --workspace greeter --dry-run
+----
+// expect: exit 0 and contains "would be"
++
+The exit code is 1 if an id exists already.
+The preview does not test whether you have the role for the import.
+
+. Import the profiles.
++
+Check: every profile is reported as imported.
++
+[source,bash]
+----
+sandcast profiles import --workspace greeter
+----
+// expect: exit 0 and contains "imported: go-proxy"
+
+If the import stops with an error, the profiles that it reported before stay on the gateway.
+Fix the cause and repeat the command with `--update`.
+xref:platform/network-denials.adoc[Fix import errors and network denials] explains the error messages.
+
+[#existing-ids]
+=== If an id already exists
+
+Without `--update`, sandcast leaves an existing profile unchanged, imports all others, and exits with code 1:
+
+----
+exists: go-proxy (left unchanged)
+1 profile id(s) already exist at workspace scope: go-proxy
+choose one: --update to replace them, --suffix for image-specific ids, or --scope platform
+----
+
+Run `openshell profile list --workspace greeter` to find out where the existing profile is.
+The `SCOPE` column decides what you can do:
+
+[cols="1,2,3"]
+|===
+|`SCOPE` |Meaning |What to do
+
+|`workspace`
+|From an earlier build of this project
+|Repeat the import with `--update`.
+
+|`workspace`
+|From another project
+|Use another workspace, or import with `--suffix`.
+
+|`platform`
+|Imported for the whole gateway
+|`--update` fails, see <<platform-copy>>.
+
+|`static`
+|Supplied by the gateway itself
+|Import with `--suffix`, because the gateway refuses to replace the profile.
+|===
+
+The profile does not say which project it comes from.
+If only this project uses the workspace, it is from an earlier build.
+Otherwise compare the output of `openshell profile export go-proxy --workspace greeter` with your file, and ask the other members of the workspace before you replace it.
+
+[#platform-copy]
+=== If the profile exists for the whole gateway
+
+sandcast says `already exist at workspace scope` for a profile with the scope `platform` too.
+The OpenShell CLI lists these profiles in every workspace, and sandcast compares only the ids.
+`--update` then stops with an error that contains `custom provider profile 'go-proxy' does not exist`, because the workspace has no copy to replace.
+This behavior is derived from the source code of both projects.
+
+There are two ways around it:
+
+* Import with `--suffix`, so that your profiles have ids of their own.
+* Import the one file, as the last build wrote it, with the `openshell` CLI, which accepts the same id in a workspace.
+This also changes the existing providers in the workspace, as described in the caution above:
++
+[source,bash]
+----
+openshell profile import --workspace greeter \
+  --file .sandcast/build/openshell/profiles/go-proxy.yaml
+----
+// expect: contains "Imported 1 provider profile."
++
+Later imports with `--update` work, because the workspace now has a copy.
+
+Import single files in this way and not the whole directory, because the CLI would try to read `index.yaml` as a profile and refuse the import.
+
+=== Import with a suffix
+
+`--suffix` adds the name from your manifest to each id:
+
+[source,bash]
+----
+sandcast profiles import --workspace greeter --suffix
+----
+// expect: exit 0 and contains "go-proxy-greeter"
+
+Existing providers keep using the profile without the suffix.
+Replace each of them in this order, because OpenShell refuses to attach two providers that supply the same credential variable:
+
+. Create a provider with a new name and the new id as its type.
+If the profile requires a credential, add it again with `--credential`.
+. Detach the old provider.
+The sandbox has no access through this profile until the next step.
+. Attach the new provider.
+
+[source,bash]
+----
+openshell provider create --name greeter-go-own --workspace greeter --type go-proxy-greeter
+openshell sandbox provider detach greeter greeter-go --workspace greeter --wait
+openshell sandbox provider attach greeter greeter-go-own --workspace greeter --wait
+----
+// expect: exit 0
+
+A successful import also replaces the local files in `.sandcast/build/openshell/profiles/`: their names contain the new ids, such as `go-proxy-greeter.yaml`, and `index.yaml` lists these ids as `adapted_id`.
+The image still contains the ids without the suffix, also in its label `io.sandcast.profiles-index`.
+The next build writes the plain ids again, so repeat `--suffix` with every import, and add `--update` to replace the profiles from the last one.
+
+=== Import for the whole gateway
+
+If several workspaces use the same image, a Platform Admin can import its profiles once for all of them:
+
+[source,bash]
+----
+sandcast profiles import --scope platform
+----
+// expect: exit 0 and contains "(platform scope)"
+
+This always adds the suffix, because the paths in the profiles belong to one image.
+`--workspace` has no effect here.
+After a new build, add `--update`, which changes the access in all workspaces that use these profiles.
+
+The providers still belong to a workspace.
+A Workspace Admin creates them with the suffixed id, for example `--type go-proxy-greeter`.
+The option `--global-profile` is not necessary, and it needs the Platform Admin role.
+
+== Export the profiles from an image
+
+`.sandcast/build/` is not in git, so a fresh checkout has no profiles to import.
+If you have the image, you do not need to build again, because the image contains a copy.
+Run these commands in the project directory, where the export replaces the profiles of the last build:
+
+[source,bash]
+----
+podman pull quay.io/<user>/greeter:latest
+sandcast profiles export --image quay.io/<user>/greeter:latest
+----
+// expect: exit 0 and contains "wrote .sandcast/build/openshell/profiles"
+
+Before you import them, look for `flagged: true` in `.sandcast/build/openshell/profiles/index.yaml`, because the export does not report flagged profiles.
+
+The export asks for the platform of the last plan in this directory.
+For an image with another platform, run `sandcast plan --platform <platform>` first.
+
+== Use the profile for a Claude subscription
+
+The shipped component `claude-code` refers to the profile `claude-code`, which expects an API key.
+For a login with a Claude subscription, refer to `claude-code-subscription` instead.
+
+[IMPORTANT]
+====
+With this profile, the login token is in the sandbox, and OpenShell does not replace it with a placeholder.
+Read xref:developer/claude-code.adoc[Claude Code and secrets] before you choose it.
+====
+
+Copy the component `claude-code` into the project in the same way as `curl` above.
+Then change the id under `profiles` to `claude-code-subscription`, and leave `match.harnesses` as it is.
+After the build and the import, create a provider with `--type claude-code-subscription`.
+It needs no credential.
+
+This guide has not tested the login itself.
+The comments in the link:{sandcast-blob}/profiles/overlay/claude-code-subscription.yaml[profile] advise you to compare its login hosts with the connections that OpenShell denies during your own login.
+
+== Remove profiles
+
+sandcast never deletes a profile from the gateway.
+OpenShell refuses to delete a provider that is attached to a sandbox, and a workspace profile that a provider uses, so work in this order.
+
+. Find the providers that use the profile.
+The `TYPE` column contains the profile id:
++
+[source,bash]
+----
+openshell provider list --workspace greeter
+----
+
+. Detach each of these providers from its sandboxes, then delete the provider with its credential, and then the profile:
++
+[source,bash]
+----
+openshell sandbox provider detach greeter greeter-tickets --workspace greeter --wait
+openshell provider delete greeter-tickets --workspace greeter
+openshell profile delete tickets --workspace greeter
+----
+// expect: contains "Deleted provider greeter-tickets" and contains "Deleted provider profile tickets"
++
+The message `Provider profile tickets not found` means that the workspace has no such profile.
+It can still exist for the whole gateway.
+
+. Remove the id from the component too.
+Otherwise the next build and import bring the profile back.
+
+[WARNING]
+====
+For a profile of the whole gateway, OpenShell checks only for providers that were created with `--global-profile`.
+Other providers do not prevent the deletion, and their sandboxes lose this network access.
+Look for them first with `openshell provider list --all-workspaces`.
+====
+
+A Platform Admin then deletes the profile with `openshell profile delete go-proxy-greeter --global`.

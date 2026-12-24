@@ -1,0 +1,537 @@
+= Image contents
+
+// Sources:
+// sandcast:internal/build/sections.go:16-35,37-75,77-134,239-352,354-409,420-443,482-592
+// sandcast:internal/build/assemble.go:15-85,101-128,154-191
+// sandcast:internal/build/links.go:20-81
+// sandcast:internal/build/build.go:31-37
+// sandcast:internal/build/final.go:15-38
+// sandcast:internal/build/adapt.go:94-115
+// sandcast:internal/build/fragments.go:27-49
+// sandcast:internal/build/promote.go:85-107
+// sandcast:internal/plan/user.go:10-66
+// sandcast:internal/plan/plan.go:27-122,355-440,526-557,585-590,640-780,800-844,914-971,1072-1148
+// sandcast:internal/plan/encode.go:21-52,67-152,168-221,257-330
+// sandcast:internal/plan/uv.go:11-78
+// sandcast:internal/plan/searchpath.go:20-87
+// sandcast:internal/plan/links.go:12-19
+// sandcast:internal/plan/relocation.go:31-104,134-173
+// sandcast:internal/plan/fragments.go:16-27,77-104,217-245
+// sandcast:internal/plan/types.go:22-29
+// sandcast:internal/plan/select.go:38-42,105-109
+// sandcast:internal/probe/script.go:332-342,383-387
+// sandcast:internal/probe/searchpath.go:3-73
+// sandcast:internal/shell/shell.go:46-120,122-164,196-220
+// sandcast:internal/shell/hooks.go:5-18,52-84,91-173,208-331
+// sandcast:internal/policy/policy.go:18-49,124-178,277-288
+// sandcast:internal/profile/adapt.go:98-117,208-228
+// sandcast:internal/pipeline/profiles.go:115-132,255-261
+// sandcast:internal/pipeline/build.go:37-48,137-177
+// sandcast:internal/verify/verify.go:121-150,206-239,297-302
+// sandcast:internal/manifest/manifest.go:33-34,116-141
+// sandcast:internal/harness/claudecode/scaffold.go:26-37,69-116,194-207
+// sandcast:components/bash.yaml:1-13
+// sandcast:components/go.yaml:13-24
+// sandcast:components/rust.yaml:13-25
+// sandcast:policy/default-v0.1.13.yaml:17-34
+// sandcast:docs/guides/build.md:87,227,248-250
+// openshell:crates/openshell-sandbox/src/boundary_exec.rs:142-221
+// openshell:crates/openshell-sandbox/src/process.rs:113-151,185-262,285-341
+// openshell:crates/openshell-sandbox/src/child_env.rs:167-183
+// openshell:crates/openshell-core/src/sandbox_env.rs:15
+// openshell:crates/openshell-core/src/shell.rs:16-28,64-78
+// openshell:crates/openshell-server/src/grpc/sandbox.rs:3899-3920
+// openshell:crates/openshell-cli/src/main.rs:1708-1713,1884-1898
+// openshell:docs/how-it-works/sandboxes/overview.mdx:23-31,279-291,386-425
+// openshell:docs/how-it-works/sandboxes/runtimes.mdx:384,421-423
+// openshell:docs/how-it-works/policies/schema.mdx:41-51,70-88
+// openshell:docs/how-it-works/providers/overview.mdx:119-121,276-280
+
+This page lists what a built image contains, and where.
+It describes images for the target `openshell`; <<targets>> says what is different for `container`.
+
+The examples come from the project `greeter` with zsh, Go, and Claude Code.
+Its base image has a user `sandbox` with the home directory `/sandbox`.
+Versions, user IDs, and the directories below `/opt` differ in your image, depending on the base image and the manifest.
+
+[#final-user]
+== Final user
+
+The image runs as one user, which sandcast calls the final user.
+
+[cols="2,3"]
+|===
+|User of the base image |Final user
+
+|A user with a name, other than root
+|The same user.
+In the example: `sandbox` with uid and gid 998.
+
+|root, or a numeric ID without a name
+|`sandbox` with uid and gid 1000 and the home directory `/home/sandbox`.
+If the base image already has a user `sandbox`, sandcast uses that one.
+|===
+
+xref:platform/base-images.adoc[Provide a base image] describes numeric users and an existing account with uid 1000.
+
+In a sandbox, `HOME` is the sandbox directory, even if `/etc/passwd` names another home directory for the user.
+
+[#directories]
+== Directories
+
+The last column applies to a sandbox with the policy of the image.
+
+[cols="3,4,1,2"]
+|===
+|Path |Content |Owner |Writable in the sandbox
+
+|`/sandbox`
+|The sandbox directory and the working directory of the image.
+OpenShell can hide what the image stores here, see xref:how-it-works.adoc[How sandcast works].
+A base image can use another path, see xref:platform/base-images.adoc[Provide a base image].
+|Final user
+|Yes
+
+|`/opt/mise`
+|The tools that mise installs, in `installs/<tool>/<version>`, and the directory `shims`, which is first on the `PATH`.
+|Final user
+|No
+
+|`/usr/local/bin/mise`, `/etc/mise`
+|mise, its configuration `mise.toml`, and the lockfile `mise.lock`.
+|root
+|No
+
+|`/opt/sandcast`
+|The configuration and the start scripts of the shell, see <<shells>>, and `inputrc` if you added this dotfile.
+|root
+|No
+
+|`/opt/sandcast/claude-code`
+|Settings, skills, and plugins of Claude Code.
+|Final user
+|Yes
+
+|`/opt/sandcast/uv/python`
+|The Python interpreters that uv installs in a session, see <<cleared-variables>>.
+|Final user
+|Yes
+
+|`/opt/sandcast/claude-code-marketplaces`
+|Plugin marketplaces that sandcast copied from a directory on your machine.
+|root
+|No
+
+|`/opt/go`
+|`GOPATH` of the component `go`, with the module cache.
+|Final user
+|Yes
+
+|`/opt/cargo`
+|`CARGO_HOME` of the component `rust`.
+|Final user
+|Yes
+
+|`/opt/rustup`
+|The Rust toolchains.
+|Final user
+|No
+
+|`/opt/<key>`
+|Files of a fragment or a promoted recipe, if it uses this directory.
+|Depends on the fragment
+|No
+
+|`/etc/gitconfig`, `/etc/tmux.conf`, `/etc/xdg`
+|Your dotfiles, see xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles].
+|root
+|No
+
+|`/etc/profile.d/sandcast-env.sh`
+|The script that sets up the environment of a session, see <<session-environment>>.
+|root
+|No
+
+|`/etc/openshell/policy.yaml`
+|The policy, see <<policy>>.
+|root
+|No
+
+|`/usr/share/sandcast/profiles`
+|The provider profiles for this image, with the list `index.yaml`.
+`sandcast profiles export` reads them from here.
+|root
+|No
+|===
+
+`/tmp` is writable too.
+A component file can declare more directories, see xref:reference/components.adoc[Components, fragments and recipes].
+
+The final user owns `/opt/mise` and `/opt/rustup`, and only the policy makes them read-only.
+In a container without OpenShell, that user can change them.
+
+[#layers]
+== Layers
+
+The build writes the image definition to `.sandcast/build/<target>/Containerfile`.
+Its sections have fixed names and this order, and a section without content is left out.
+
+[cols="1,3"]
+|===
+|Section |Content
+
+|`00-header`
+|The base image, with its digest.
+
+|`05-links`
+|Removes links in the base image through which a component would come from the sandbox directory, only for `openshell`.
+See xref:platform/base-images.adoc#tools-below-sandbox[Tools below /sandbox].
+
+|`10-system-packages`
+|Packages from the package manager of the base image.
+
+|`20-user`
+|The final user, directories, and environment variables.
+
+|`30-mise`
+|mise and the tools from the lockfile.
+
+|`40-recipes`
+|Components with a script as installer, such as promoted recipes, one section for each.
+
+|`50-fragments`
+|Your install fragments, one section for each.
+
+|`60-shell`
+|The shell configuration, the session script, and the login shell of the final user.
+
+|`62-dotfiles`
+|The dotfiles.
+
+|`70-harness`
+|The configuration, skills, and plugins of Claude Code.
+
+|`80-policy`
+|The policy, only for `openshell`.
+
+|`90-footer`
+|The working directory, the final user, an empty entry point, and the start command.
+|===
+
+A second file, `Containerfile.final`, adds the provider profiles on top, and this step also sets the labels.
+
+[#shells]
+== Shells and startup
+
+sandcast configures one shell for the image.
+It takes `shell.program` from the manifest.
+Without this field, it uses zsh if the component `zsh` is in the image, otherwise bash if the base image has it, otherwise `sh`.
+
+[cols="1,2,2"]
+|===
+|Shell |Configuration |Login shell and start command
+
+|zsh
+|`/opt/sandcast/zdotdir/.zshrc`
+|`/bin/zsh`, started with `-l`
+
+|bash
+|`/opt/sandcast/bashrc`
+|`/opt/sandcast/shell-login`, a script that starts bash with this configuration
+
+|`sh`
+|None of your own
+|`/opt/sandcast/sh-login`, a script that starts `/bin/sh`
+|===
+
+OpenShell uses neither the login shell nor the start command.
+It starts bash, and two startup files then switch to the configured shell:
+
+* `/etc/profile.d/zz-sandcast-shell.sh` for a login shell
+* a block at the start of `/etc/bash.bashrc` (Debian and Ubuntu) or `/etc/bash/bashrc` (Alpine) for any other interactive bash
+
+If the image has no bash, OpenShell starts `/bin/sh`, and nothing switches to zsh.
+To use zsh with such a base image, add the component `bash` too.
+To use bash with your configuration, set it as `shell.program`, because the component alone installs it without one.
+
+In an image with bash, you get the following:
+
+[cols="1,1"]
+|===
+|What starts in the sandbox |What you get
+
+|`bash -l` in a terminal, which is the main process of a sandbox that you create without a command
+|The configured shell
+
+|`bash` in a terminal, for example with `openshell sandbox exec --tty`
+|The configured shell
+
+|`bash -lc '<command>'`, which `openshell sandbox exec` uses for each command
+|bash runs the command with the session environment and without your shell configuration
+
+|`bash` inside the configured shell
+|With zsh, a bash without your configuration; with bash, the configured bash
+|===
+
+If the configured shell is missing or a policy blocks it, the terminal shows a line that starts with `sandcast: cannot execute`, and you get bash without configuration.
+
+=== Startup files in the sandbox directory
+
+The shells do not read `.zshrc`, `.bashrc`, or `.profile` from the sandbox directory.
+There are two exceptions:
+
+* bash on a base image whose bash has no system-wide `bashrc`, such as Fedora and RHEL.
+An interactive bash that OpenShell starts directly and not as a login shell reads `.bashrc` there.
+* A zsh that sandcast does not know about, because the recipe or fragment of another component installs it.
+It reads the zsh startup files there.
+To avoid this, add `zsh` as a component.
+
+[#no-shell-switch]
+=== Stay in bash
+
+In an image with zsh as the configured shell, the variable `SANDCAST_NO_SHELL_SWITCH` prevents the switch from bash to zsh.
+Any value that is not empty works.
+You then get a bash with the session environment but without a configuration of its own.
+
+Set the variable when you create the sandbox:
+
+[source,bash]
+----
+openshell sandbox create --name greeter --workspace greeter --env SANDCAST_NO_SHELL_SWITCH=1 \
+  --from quay.io/<user>/greeter:latest
+----
+
+`openshell sandbox exec` has the same option for a single command.
+
+[#session-environment]
+== Session environment
+
+The main process of a sandbox inherits the `ENV` variables of the image.
+A command that you start with `openshell sandbox exec` does not, because OpenShell clears the environment first and sets only its own variables.
+The script `/etc/profile.d/sandcast-env.sh` then restores the variables that the tools need.
+
+[cols="3,4"]
+|===
+|Variables |In a session of `openshell sandbox exec`
+
+|`HOME`, `USER`, `SHELL`, `TERM`, `OPENSHELL_SANDBOX`
+|Set by OpenShell.
+`SHELL` is `/bin/bash` if the image has it, and `/bin/zsh` after the switch to zsh.
+
+|Variables from `--env`, and credentials of the attached providers
+|Set by OpenShell.
+A credential has a placeholder as its value.
+
+|`SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, and similar ones
+|Set by OpenShell if it uses certificates of its own.
+
+|`PATH`
+|Normally the `PATH` of the image.
+The script puts `/opt/mise/shims` first, adds missing directories from the base image, and removes entries below the sandbox directory.
+
+|`MISE_*`
+|Restored by the script.
+
+|Variables of components, Claude Code, and the shell configuration, and `UV_PYTHON_INSTALL_DIR`; in the example also `GOPATH`, `GOTOOLCHAIN`, `CLAUDE_CONFIG_DIR`, and `ZDOTDIR`
+|Restored by the script.
+
+|Path lists of the base image that sandcast shortened, see <<cleared-variables>>
+|The shortened value, restored by the script.
+
+|Other variables of the base image; in the example `DEBIAN_FRONTEND`, `PYTHONDONTWRITEBYTECODE`, and `PYTHONUNBUFFERED`
+|Missing.
+
+|Variables that a fragment sets with `ENV`
+|Missing, except for `PATH`, which normally arrives.
+After `sandcast promote` and a new build, the script restores them.
+For a variable that the script sets itself, such as `UV_PYTHON_INSTALL_DIR`, a session gets the value from the script.
+|===
+
+Do not rely on a directory that a component or a fragment adds to `PATH`.
+A system profile that resets the `PATH` drops it, and the script does not add it again.
+`sandcast verify` tests with a minimal `PATH` and reports the tool with `does not resolve through the session PATH`.
+Create a link to the tool in `/usr/local/bin` instead, see xref:developer/fix-builds.adoc[Fix a failed build].
+
+More rules apply to the variables:
+
+* To set a missing variable, use `--env` when you create the sandbox.
+For a variable that the script restores, the value from the script replaces yours.
+* OpenShell removes proxy variables such as `HTTPS_PROXY` from the main process, and from sessions if you set them for the whole sandbox.
+* With `openshell sandbox exec --no-login-shell`, the script does not run, and the variables that it restores are missing.
+
+[#cleared-variables]
+== Cleared variables
+
+Some variables of a base image point below the sandbox directory, where the files of your project are.
+sandcast removes such paths, and `sandcast plan` prints a notice for each change:
+
+* A variable that contains no other path is empty in the image, and the session script unsets it.
+In the example, this is `VIRTUAL_ENV`.
+* A list of paths keeps its other entries.
+* `HOME` does not change.
+* `PATH` also loses empty and relative entries.
+So do the search paths `CLASSPATH`, `GEM_PATH`, `GUILE_LOAD_PATH`, `GUILE_LOAD_COMPILED_PATH`, `LD_LIBRARY_PATH`, `LUA_PATH`, `LUA_CPATH`, `NODE_PATH`, `PERL5LIB`, `PERLLIB`, `PYTHONPATH`, and `RUBYLIB`, and the Lua variables with a version, such as `LUA_PATH_5_4`.
+An entry that stands for the default path of the program stays, such as `;;` in `LUA_PATH`.
+* `BASH_ENV`, `ENV`, and `ZDOTDIR` are cleared unless they contain a plain absolute path outside the sandbox directory.
+* `UV_PYTHON_INSTALL_DIR`, the directory for the Python interpreters that uv installs, is replaced and not cleared.
+sandcast sets it to `/opt/sandcast/uv/python` in every image for `openshell`, unless a component or the base image names another directory outside the sandbox directory.
+
+A variable that sandcast or a component sets itself keeps this new value.
+A main process that is not a shell, such as `claude`, does not run the script and sees an empty value where a shell sees none.
+
+A Python interpreter that you install with uv in a session is outside the sandbox directory, so a new sandbox does not have it.
+Add the component `python` to have one in the image.
+
+Some programs look into the project themselves, whatever the image sets.
+uv, for example, uses the `.venv` directory of a project.
+
+[#policy]
+== Policy
+
+`/etc/openshell/policy.yaml` contains the rules for files and for the user of the processes.
+It has no network rules.
+The policy of the example:
+
+[source,yaml]
+----
+...
+version: 1
+filesystem_policy:
+  include_workdir: true
+  read_only:
+    - /bin
+    - /dev/urandom
+    - /etc
+    - /lib
+    - /opt/mise
+    - /opt/sandcast
+    - /proc
+    - /sys/fs/cgroup
+    - /usr
+    - /var/log
+  read_write:
+    - /dev/null
+    - /opt/go
+    - /opt/sandcast/claude-code
+    - /opt/sandcast/uv
+    - /tmp
+landlock:
+  compatibility: best_effort
+process:
+  run_as_user: sandbox
+  run_as_group: sandbox
+network_policies: {}
+----
+
+`include_workdir`:: Makes the sandbox directory writable.
+`read_only`, `read_write`:: The default paths of OpenShell, and the directories below `/opt` that sandcast and your components use.
+Other paths are not accessible, except for those that OpenShell adds itself.
+`compatibility`:: With `best_effort`, the sandbox also starts if OpenShell cannot apply the rules for files, and then runs without them.
+A kernel without Landlock ABI v3 prevents the start in any case.
+`run_as_user`, `run_as_group`:: `sandbox`, or a numeric ID if the user or group has another name.
+If the group ID is 0, sandcast writes the user ID instead, because OpenShell rejects 0.
+
+The same file is in `.sandcast/build/openshell/policy.yaml`.
+xref:network-access.adoc[OpenShell and network access] explains when another policy replaces it.
+
+[#labels]
+== Labels
+
+The build adds four labels to the image.
+Labels of the base image, such as `org.opencontainers.image.title`, stay.
+
+[cols="3,4,4"]
+|===
+|Label |Meaning |Example
+
+|`io.sandcast.version`
+|The sandcast version that built the image
+|`v0.1.0-5-g7da2eb1`
+
+|`io.sandcast.manifest-name`
+|`name` from the manifest
+|`greeter`
+
+|`io.sandcast.profiles-path`
+|The directory of the provider profiles in the image
+|`/usr/share/sandcast/profiles`
+
+|`io.sandcast.profiles-index`
+|The ids of these profiles as JSON; `flagged` lists those that have a problem with their programs
+|`+{"ids":["claude-code","go-proxy"],"flagged":[]}+`
+|===
+
+The label `io.sandcast.profiles-index` contains the ids from the build.
+If you import the profiles with a suffix, the label does not change, see xref:platform/profiles.adoc[Manage provider profiles].
+
+Show the labels of an image:
+
+[source,bash]
+----
+podman inspect --format '{{json .Config.Labels}}' quay.io/<user>/greeter:latest | jq
+----
+// expect: contains "io.sandcast.version"
+
+[#targets]
+== Differences between the targets
+
+Both targets contain the same tools, shell configuration, dotfiles, Claude Code settings, provider profiles, and labels.
+They differ in these points:
+
+[cols="2,3,3"]
+|===
+|Subject |`openshell` |`container`
+
+|Base image that runs as root, or as a numeric ID without a name
+|sandcast creates the user `sandbox`
+|The image keeps the user
+
+|Working directory
+|`/sandbox`, or the path from the base image registry
+|The home directory of the final user
+
+|`iproute2` and `nftables`
+|Added if the base image lacks them
+|Not added automatically
+
+|Components that the base image has only below `/sandbox`, or that the shell finds through a link that leads there
+|Installed in another place, and the link is removed
+|Treated like any other tool of the base image
+
+|Variables that point below `/sandbox`
+|Cleared or replaced, see <<cleared-variables>>
+|Kept
+
+|`UV_PYTHON_INSTALL_DIR` and `/opt/sandcast/uv/python`
+|Set and created by sandcast
+|The variable keeps the value of the base image, if it has one, and the directory is not created
+
+|Login shell in `/etc/passwd`
+|The configured shell
+|`/bin/zsh` if zsh is the configured shell, otherwise that of the base image
+
+|bash that you start directly
+|Switches to the configured shell
+|Reads the files in the home directory of the image and not your shell configuration
+
+|`/etc/profile.d/sandcast-env.sh`
+|Always present
+|Present if the image has tools from mise
+
+|`/etc/openshell/policy.yaml`
+|Written by sandcast
+|Not written, but a file from the base image stays
+
+|Verification
+|Checks of the components, repeated in the shells of a session
+|Checks of the components
+
+|List of the hosts in the profiles
+|None
+|`.sandcast/build/container/allowed-domains.txt`, outside the image.
+`allowed_domains_file` in the manifest changes the file name.
+|===
+
+In a container image, the base image can bring a `.bashrc` that resets the `PATH`.
+An interactive bash that is not a login shell reads this file and then does not find the tools that mise installed.
+The plan then prints a `home-rc-path` notice, see xref:developer/without-agent.adoc[Build without an agent], which also explains the list of hosts.

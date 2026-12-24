@@ -1,0 +1,481 @@
+# Per-page content rules, checked by `make check` (tools/guide/check.py).
+# Page tasks add the rules for their page before writing it.
+rules:
+  # Global rules for every page.
+  - glob: content/modules/ROOT/pages/**/*.adoc
+    forbid:
+      - pattern: '/Users/'
+        message: "path from a local machine; write ~/greeter or a relative path"
+      - pattern: '\bdocker (build|run|push|pull)\b'
+        message: "use podman in commands, not docker"
+      - pattern: 'facts/'
+        message: "the probe cache directory has a versioned name (facts-v5), not facts/"
+      - pattern: 'mise\.run installer'
+        message: "the image gets mise as a pinned release binary from GitHub, not from the mise.run installer"
+      - pattern: '[Nn]etwork profile'
+        message: "OpenShell calls it a provider profile; it also covers credentials"
+  # How sandcast works: the order of the build steps and the limits of a rebuild.
+  - glob: content/modules/ROOT/pages/how-it-works.adoc
+    require:
+      - pattern: 'image::capture-to-sandbox\.svg'
+        message: "embed the capture-to-sandbox diagram"
+      - pattern: 'mise\.lock'
+        message: "name the lockfile"
+      - pattern: 'not pinned|moving tag'
+        message: "say what a rebuild does not pin"
+    # Headings, because the source block and the introduction name the steps too.
+    require_order: ['^== .*[Pp]robe', '^== .*[Pp]lan', '^== .*[Vv]erif']
+  # OpenShell and network access: who decides, and what replaces the policy of the image.
+  - glob: content/modules/ROOT/pages/network-access.adoc
+    require:
+      - pattern: 'image::network-access\.svg'
+        message: "embed the network-access diagram"
+      - pattern: 'provider profile'
+        message: "name the provider profile"
+      - pattern: 'OPENSHELL_SANDBOX_POLICY'
+        message: "name the variable that replaces the policy of the image"
+    forbid:
+      - pattern: 'only the agent (may|can) reach'
+        message: "child processes share the access, so it does not belong to the agent alone"
+  # Prepare the gateway and deliver images: gateway selection, workspace, role, registry push.
+  - glob: content/modules/ROOT/pages/platform/gateway.adoc
+    require:
+      - pattern: 'OPENSHELL_GATEWAY_ENDPOINT'
+        message: "name the variable that wins over --gateway"
+      - pattern: 'openshell workspace create'
+        message: "show how to create the workspace of a project"
+      - pattern: 'Workspace Admin'
+        message: "name the role that the profile import needs"
+      - pattern: 'podman push|--push'
+        message: "show how the image gets into a registry"
+    forbid:
+      - pattern: '[Cc]urrent workspace'
+        message: "the CLI stores no current workspace; it uses --workspace, OPENSHELL_WORKSPACE or default"
+  # Provide a base image: the registry file, its variable, and what a committed manifest needs.
+  - glob: content/modules/ROOT/pages/platform/base-images.adoc
+    require:
+      - pattern: 'base-images\.yaml'
+        message: "name the user registry file"
+      - pattern: 'SANDCAST_CONFIG_DIR'
+        message: "name the variable that points a CI job at a checked-in registry file"
+      - pattern: 'overmount_home'
+        message: "cover overmount_home"
+      - pattern: 'full reference'
+        message: "say that a committed manifest contains the full reference"
+  # Install sandcast: the source build, the oldest podman and mise, and the skills.
+  - glob: content/modules/ROOT/pages/developer/install.adoc
+    require:
+      - pattern: 'make build'
+        message: "build sandcast from source with make build"
+      - pattern: '2026\.9\.16'
+        message: "name the oldest mise that sandcast lock accepts"
+      - pattern: 'sandcast skills (install|check)'
+        message: "show how to install and check the skills"
+      - pattern: 'podman version'
+        message: "show how to check the podman version"
+      - pattern: 'v0\.1\.3'
+        message: "say which OpenShell release the v0.1.0 binaries are pinned to"
+    forbid:
+      - pattern: 'go install github'
+        message: "go install does not work, because the module path differs from the repository"
+  # Build without an agent: the steps in their order, and the container target.
+  - glob: content/modules/ROOT/pages/developer/without-agent.adoc
+    require:
+      - pattern: 'sandcast init'
+        message: "start with sandcast init"
+      - pattern: 'manifest validate'
+        message: "validate the manifest"
+      - pattern: '--target container'
+        message: "show the plain container image from the same manifest"
+      - pattern: 'allowed-domains\.txt'
+        message: "name the domain list of the container target"
+    # Command listings, because the text can name a later step earlier.
+    require_order: ['^sandcast init', '^sandcast lock', '^sandcast plan', '^sandcast build']
+  # Capture your first project: the skill, the review of its result, and the way to an image.
+  - glob: content/modules/ROOT/pages/developer/capture.adoc
+    require:
+      - pattern: '/sandcast-capture'
+        message: "name the capture skill"
+      - pattern: 'sandcast lock'
+        message: "show the lock step"
+      - pattern: 'sandcast build --verify'
+        message: "end with a verified image"
+      - pattern: 'PINNED'
+        message: "show where the evidence and the pinned versions are"
+    forbid:
+      - pattern: '[Ss]ix steps'
+        message: "the capture skill has seven steps"
+  # Start a sandbox: from the image to an agent that works on the project.
+  - glob: content/modules/ROOT/pages/developer/run-sandbox.adoc
+    require:
+      - pattern: 'openshell provider create --name'
+        message: "create a provider for each profile"
+      - pattern: 'openshell sandbox create .*--from'
+        message: "create the sandbox from the image"
+      - pattern: '--provider'
+        message: "attach the providers to the sandbox"
+      - pattern: 'openshell sandbox upload'
+        message: "bring the project into the sandbox"
+      - pattern: 'openshell sandbox exec'
+        message: "open a shell with sandbox exec"
+      - pattern: '--platform'
+        message: "cover the platform of the gateway"
+    forbid:
+      - pattern: 'sandbox connect.*bash -i'
+        message: "sandbox connect attaches to the main process and does not start bash -i"
+  # Bring your shell and dotfiles: who cleans up, where the files land, and what another machine changes.
+  - glob: content/modules/ROOT/pages/developer/shell-and-dotfiles.adoc
+    require:
+      - pattern: 'shell\.components'
+        message: "name the field for the tools that the shell configuration uses"
+      - pattern: '^sandcast manifest set-shell'
+        message: "show the command that stores the shell configuration"
+      - pattern: '^\|`/etc/gitconfig`'
+        message: "say in the table where the git settings land"
+      - pattern: '\bskipped\b'
+        message: "say that a missing file or an unknown component is skipped"
+      - pattern: '^== .*\bCI\b'
+        message: "have a section on another machine and CI"
+  # Add a tool sandcast does not know: component file, fragment, build skill, promotion.
+  - glob: content/modules/ROOT/pages/developer/unknown-tools.adoc
+    require:
+      - pattern: '\.sandcast/components/'
+        message: "show where a component file goes"
+      - pattern: 'sandcast fragments write'
+        message: "store a fragment with the command that validates it"
+      - pattern: 'sandcast promote'
+        message: "show how a fragment becomes a recipe"
+      - pattern: '/sandcast-build'
+        message: "name the build skill"
+      - pattern: 'sha256'
+        message: "check the downloads of a fragment against a sha256"
+      - pattern: 'learnings\.yaml'
+        message: "name the file with the recorded failures and fixes"
+      - pattern: 'push: true'
+        message: "the build skill pushes after the checks, which needs a registry login"
+  # Claude Code and secrets: extensions, what stays behind, and references instead of credentials.
+  - glob: content/modules/ROOT/pages/developer/claude-code.adoc
+    require:
+      - pattern: '^harnesses:'
+        message: "show the harness entry in the manifest"
+      - pattern: '^== .*(not carried over|does not carry over)'
+        message: "say what is not carried over"
+      - pattern: '`\$\\?\{SANDCAST_SECRET_'
+        message: "show the placeholder for a secret"
+      - pattern: '12 characters'
+        message: "say which short values the scan misses"
+      - pattern: '`claude-code-subscription`'
+        message: "name the profile for the subscription login"
+  # Update tools and rebuild: what each update needs, all platforms, and the way back to the sandbox.
+  - glob: content/modules/ROOT/pages/developer/update-tools.adoc
+    require:
+      - pattern: '^sandcast lock --bump --platform (linux/amd64,linux/arm64|linux/arm64,linux/amd64)'
+        message: "show lock --bump with all platforms in one command"
+      - pattern: '^sandcast lock --platform (linux/amd64,linux/arm64|linux/arm64,linux/amd64)'
+        message: "lock a changed version for all platforms in one command"
+      - pattern: '^base_image: .*@sha256:'
+        message: "show a base image that is pinned to its digest"
+      - pattern: 'profiles import.*--update'
+        message: "import the changed profiles with --update"
+      - pattern: '^\|.*`>=1\.25`|`>=1\.25`'
+        message: "say that a version range does not work"
+      - pattern: '--no-cache-layers'
+        message: "name the option that skips the layer cache"
+  # Build in CI: runner with podman 5, a push only from the main branch, and what a runner does not have.
+  - glob: content/modules/ROOT/pages/platform/ci.adoc
+    require:
+      - pattern: '--push=false'
+        message: "a pull request must not push, whatever the manifest says"
+      - pattern: 'podman push'
+        message: "push under a tag for the commit"
+      - pattern: 'ubuntu-26\.04|ubuntu-latest'
+        message: "use a runner with podman 5"
+      - pattern: '~/\.gitconfig|home directory'
+        message: "say that the job has none of the files from a home directory"
+      - pattern: '--password-stdin'
+        message: "keep the registry token off the command line"
+      - pattern: '^permissions:'
+        message: "limit the permissions of the workflow"
+    forbid:
+      - pattern: 'ubuntu-24\.04'
+        message: "this runner has podman 4.9, which cannot build the images"
+      - pattern: 'build --verify --push$'
+        message: "this command pushes from every run, also for pull requests"
+    # The commands in the workflow listing, because the text names them too.
+    require_order: ['^ +run: sandcast build --verify --push=false', '^ +podman push']
+  # Build for another architecture: the three ways, the notice, and the two tags that move.
+  - glob: content/modules/ROOT/pages/platform/other-architectures.adoc
+    require:
+      - pattern: '^sandcast build --platform linux/amd64'
+        message: "show a build with --platform linux/amd64"
+      - pattern: 'CONTAINER_CONNECTION|CONTAINER_HOST'
+        message: "show how to select a remote podman host"
+      - pattern: '^notice: emulation: rust: '
+        message: "quote the emulation notice"
+      - pattern: '^sandcast lock --platform (linux/amd64,linux/arm64|linux/arm64,linux/amd64)'
+        message: "lock both platforms in one command"
+      - pattern: '^podman machine inspect .*Rosetta'
+        message: "show how to look at the Rosetta setting"
+      - pattern: '^podman pull --platform '
+        message: "show how to get the base image for the own architecture back"
+      - pattern: '^\s*podman tag '
+        message: "give the images for both platforms different tags"
+      - pattern: '^podman image inspect --format .*Architecture'
+        message: "check the architecture of the finished image"
+    forbid:
+      - pattern: 'by default for .?applehv'
+        message: "the Rosetta default changed between podman releases"
+      - pattern: '^CONTAINER_CONNECTION=\S+ sandcast lock'
+        message: "with --platform, sandcast lock asks no container engine"
+  # Manage provider profiles: lint, flags, import and its conflicts, scopes, removal.
+  - glob: content/modules/ROOT/pages/platform/profiles.adoc
+    require:
+      - pattern: '^sandcast profiles lint \.sandcast/profiles/'
+        message: "show how to lint a project profile"
+      - pattern: '^sandcast profiles import .*--dry-run'
+        message: "show the preview of an import"
+      - pattern: '^sandcast profiles import .*--suffix'
+        message: "show the import with suffixed ids"
+      - pattern: '^sandcast profiles import .*--scope platform'
+        message: "show the import for the whole gateway"
+      - pattern: '\bflagged\b'
+        message: "explain a flagged profile"
+      - pattern: '^openshell profile delete'
+        message: "show how to delete a profile"
+    forbid:
+      - pattern: 'profile import --from \.sandcast'
+        message: "openshell reads index.yaml in this directory as a profile and fails"
+  # Fix a failed build: entries by message, in the order of the steps.
+  - glob: content/modules/ROOT/pages/developer/fix-builds.adoc
+    require:
+      - pattern: 'unsupported mise lockfile format version'
+        message: "quote the message about a lockfile in another format"
+      - pattern: 'build\.log'
+        message: "name the build log"
+      - pattern: '^podman run .*sandcast-debug'
+        message: "show how to open the debug image"
+      - pattern: '^sandcast: credential-shaped values'
+        message: "quote the message of the credential scan"
+      - pattern: '^=== .*session PATH'
+        message: "have an entry for a tool that is not on the session PATH"
+      - pattern: '^=== .*the lockfile does not cover'
+        message: "have an entry for a lockfile that does not cover the platform"
+      - pattern: '^=== .*another sandcast build is running'
+        message: "have an entry for a second build"
+      - pattern: '^\|.*overmount home'
+        message: "have an entry for a path below /sandbox"
+    forbid:
+      - pattern: '(ghp_|sk-ant-|github_pat_)[A-Za-z0-9]'
+        message: "no token-shaped text on the page"
+    require_order: ['^== Where to look', '^== .*[Ll]ock', '^== .*plan', '^== .*pass 1', '^== .*[Cc]redential', '^== .*[Cc]heck', '^== .*no action']
+  # Fix import errors and network denials: messages, the order of the checks, and the logs.
+  - glob: content/modules/ROOT/pages/platform/network-denials.adoc
+    require:
+      - pattern: 'provider profile lint failed with'
+        message: "quote the message of the lint in a build"
+      - pattern: '^openshell policy get .*--full'
+        message: "show the effective policy"
+      - pattern: '^openshell sandbox provider list '
+        message: "check which providers are attached"
+      - pattern: '^openshell logs .*--source sandbox'
+        message: "show the command that lists the denials"
+      - pattern: '`--level warn`'
+        message: "say that this filter hides the denials"
+      - pattern: '`policy_denied`'
+        message: "explain the error policy_denied"
+      - pattern: '`credential_endpoint_mismatch`'
+        message: "explain the error credential_endpoint_mismatch"
+      - pattern: 'OPENSHELL_SANDBOX_POLICY'
+        message: "name the variable that replaces the policy of the image"
+    forbid:
+      - pattern: '^openshell logs .*--level warn'
+        message: "this filter hides the denials"
+    require_order: ['^== .*lint', '^== .*import', '^openshell sandbox provider list ', '^openshell policy get .*--full', '^openshell logs ']
+  # Commands: one section per command, the exit codes, and what a script must know.
+  - glob: content/modules/ROOT/pages/reference/commands.adoc
+    require:
+      - pattern: '^=== `sandcast init`'
+        message: "have a section for sandcast init"
+      - pattern: '^=== `sandcast manifest set-shell`'
+        message: "have a section for sandcast manifest set-shell"
+      - pattern: '^=== `sandcast base-images list`'
+        message: "have a section for sandcast base-images list"
+      - pattern: '^=== `sandcast components match`'
+        message: "have a section for sandcast components match"
+      - pattern: '^=== `sandcast lock`'
+        message: "have a section for sandcast lock"
+      - pattern: '^=== `sandcast probe`'
+        message: "have a section for sandcast probe"
+      - pattern: '^=== `sandcast plan`'
+        message: "have a section for sandcast plan"
+      - pattern: '^=== `sandcast build`'
+        message: "have a section for sandcast build"
+      - pattern: '^=== `sandcast verify`'
+        message: "have a section for sandcast verify"
+      - pattern: '^=== `sandcast profiles export`'
+        message: "have a section for sandcast profiles export"
+      - pattern: '^=== `sandcast harness discover`'
+        message: "have a section for sandcast harness discover"
+      - pattern: '^=== `sandcast skills check`'
+        message: "have a section for sandcast skills check"
+      - pattern: '^=== `sandcast fragments write`'
+        message: "have a section for sandcast fragments write"
+      - pattern: '^=== `sandcast promote`'
+        message: "have a section for sandcast promote"
+      - pattern: '^=== `sandcast learnings add`'
+        message: "have a section for sandcast learnings add"
+      - pattern: '^=== `sandcast version`'
+        message: "have a section for sandcast version"
+      - pattern: '^\|`130`'
+        message: "list the exit code for an interrupted command"
+      - pattern: '^\|`--no-cache-layers`'
+        message: "list the flags of build in a table"
+    require_order: ['^== Global flags', '^== Exit codes', '^== .*JSON', '^== .*scripts', '^=== `sandcast init`', '^=== `sandcast build`', '^=== `sandcast version`']
+  # Manifest: one section with a stable anchor per object, and the rules that surprise a reader.
+  - glob: content/modules/ROOT/pages/reference/manifest.adoc
+    require:
+      - pattern: '^\|`schema_version`'
+        message: "list the field schema_version"
+      - pattern: '^\|`base_image`'
+        message: "list the field base_image"
+      - pattern: '^\|`allowed_domains_file`'
+        message: "list the field allowed_domains_file"
+      - pattern: '^\|`dotfiles`'
+        message: "list the field dotfiles"
+      - pattern: '^\|`harnesses`'
+        message: "list the field harnesses"
+      - pattern: '^\|`mcp_servers`'
+        message: "list the field mcp_servers"
+      - pattern: '^\|`optional`'
+        message: "list the field optional"
+      - pattern: '^\[#components\]$'
+        message: "give the section for components a stable anchor"
+      - pattern: '^\[#mcp-servers\]$'
+        message: "give the section for mcp_servers a stable anchor"
+      - pattern: '^\[#targets\]$'
+        message: "give the section for targets a stable anchor"
+      - pattern: '^\* `iproute2`'
+        message: "list what sandcast adds by itself"
+    forbid:
+      - pattern: '">=3\.12"'
+        message: "ranges do not work for tools from mise"
+    require_order: ['^== Complete example', '^== Top level', '^== .*components', '^== .*targets']
+  # Image contents: where things are in the built image, and how the two targets differ.
+  - glob: content/modules/ROOT/pages/reference/image.adoc
+    require:
+      - pattern: '^\|`/etc/openshell/policy\.yaml`'
+        message: "list the policy file in the table of directories"
+      - pattern: '^\|`/opt/mise`'
+        message: "list the directory of the mise tools"
+      - pattern: '^\|`io\.sandcast\.profiles-index`'
+        message: "list the label with the profile ids"
+      - pattern: '^openshell sandbox create .*--env SANDCAST_NO_SHELL_SWITCH='
+        message: "show how to set the variable that keeps bash"
+      - pattern: '`\.sandcast/build/container/allowed-domains\.txt`'
+        message: "name the domain list of the container target"
+      - pattern: '^\|`70-harness`'
+        message: "list the layers with their section names"
+    require_order: ['^== Final user', '^== Directories', '^== Layers', '^== Shells', '^== Session environment', '^== Cleared variables', '^== Policy', '^== Labels', '^== .*targets']
+  # Components, fragments and recipes: all fields, the shipped components, the file formats, and the registry.
+  - glob: content/modules/ROOT/pages/reference/components.adoc
+    require:
+      - pattern: '^\|`installer\.mise\.tool`'
+        message: "list the installer fields"
+      - pattern: '^\|`emulation_unsafe`'
+        message: "list the field emulation_unsafe"
+      - pattern: '^\|`promoted_from`'
+        message: "list the field promoted_from"
+      - pattern: '^\|`iproute2`'
+        message: "list the shipped component iproute2"
+      - pattern: '^\|`zsh`'
+        message: "list the shipped component zsh"
+      - pattern: '^# sandcast-fragment: key='
+        message: "show the header line of a fragment"
+      - pattern: 'SANDCAST_COMPONENT_REGISTRY_URL'
+        message: "name the variable for an own registry"
+      - pattern: 'not published'
+        message: "say that the default registry is not published"
+    require_order: ['^== Component file', '^== .*definitions', '^== Shipped components', '^== Fragment file', '^== Recipe file', '^== Learnings file', '^== Remote registry']
+  # Files, cache and variables: every place sandcast reads or writes, and every variable that has an effect.
+  - glob: content/modules/ROOT/pages/reference/files.adoc
+    require:
+      - pattern: '^\|`\.sandcast/\.gitignore`'
+        message: "list .sandcast/.gitignore and say that it is committed"
+      - pattern: '^\|`learnings\.yaml`|^\|`\.sandcast/learnings\.yaml`'
+        message: "list learnings.yaml"
+      - pattern: '^\|`\.lock`'
+        message: "list the lock file of the build directory"
+      - pattern: '^\|`allowed-domains\.txt`'
+        message: "list the domain list of the container target"
+      - pattern: '^\|`probe/facts-v5/'
+        message: "name the versioned directory of the probe results"
+      - pattern: '^\|`probe/checks-v5/'
+        message: "name the versioned directory of the check results"
+      - pattern: '^\|`SANDCAST_CACHE_DIR`'
+        message: "list SANDCAST_CACHE_DIR"
+      - pattern: '^\|`SANDCAST_CONFIG_DIR`'
+        message: "list SANDCAST_CONFIG_DIR"
+      - pattern: '^\|`SANDCAST_COMPONENT_REGISTRY_URL`'
+        message: "list SANDCAST_COMPONENT_REGISTRY_URL"
+      - pattern: '^\|`OPENSHELL_GATEWAY`'
+        message: "list OPENSHELL_GATEWAY, which sandcast reads itself"
+      - pattern: '^\|`MISE_OFFLINE`'
+        message: "list the MISE_* variables that sandcast lock passes on"
+      - pattern: '^\|`SANDCAST_NO_SHELL_SWITCH`'
+        message: "list the variable that is read inside the image"
+    require_order: ['^== .*`\.sandcast`', '^== Build directory', '^== Configuration directory', '^== Cache directory', '^== Files outside', '^== Environment variables']
+  # Developer overview: situation and payoff from the Why card, then the path in order.
+  - glob: content/modules/ROOT/pages/developer/index.adoc
+    require:
+      - pattern: 'why:problem@'
+        message: "cite the Problem slot of the Why card"
+      - pattern: 'why:outcome@'
+        message: "cite the Outcome slot of the Why card"
+      - pattern: 'xref:developer/install\.adoc'
+        message: "link to the installation, the first action"
+      - pattern: 'xref:developer/capture\.adoc'
+        message: "link to the capture"
+      - pattern: 'xref:developer/run-sandbox\.adoc'
+        message: "link to the page that starts a sandbox"
+  # Platform overview: use case 3 of the Why card, then what to provide.
+  - glob: content/modules/ROOT/pages/platform/index.adoc
+    require:
+      - pattern: 'why:use-cases@'
+        message: "cite the Use cases slot of the Why card"
+      - pattern: 'xref:platform/gateway\.adoc'
+        message: "link to the gateway page, the first action"
+      - pattern: 'xref:platform/profiles\.adoc'
+        message: "link to the provider profiles"
+      - pattern: 'xref:platform/ci\.adoc'
+        message: "link to the CI page"
+  # Status and known limits: the baseline, what was tested, and the known problems with their issues.
+  - glob: content/modules/ROOT/pages/reference/status.adoc
+    require:
+      - pattern: '^include::ROOT:partial\$baseline-note\.adoc\[\]'
+        message: "include the baseline note"
+      - pattern: 'not published'
+        message: "say that the component registry is not published"
+    forbid:
+      - pattern: '/pull/\d'
+        message: "pull requests are out of scope for this guide"
+    require_order: ['^== What this guide describes', '^== What was tested', '^== Known problems', '^=== Locking', '^=== Building and pushing', '^=== .*sandbox', '^=== Profiles and gateway', '^=== Credentials', '^=== Reproducibility']
+  # Start page: the Why card, one entry line per persona, the diagram, status after value, the baseline note.
+  - glob: content/modules/ROOT/pages/index.adoc
+    require:
+      - pattern: 'why:problem@'
+        message: "cite the Problem slot of the Why card"
+      - pattern: 'why:outcome@'
+        message: "cite the Outcome slot of the Why card"
+      - pattern: 'why:use-cases@'
+        message: "cite the Use cases slot of the Why card"
+      - pattern: 'xref:developer/index\.adoc'
+        message: "link to the entry page of the developer"
+      - pattern: 'xref:platform/index\.adoc'
+        message: "link to the entry page of the platform engineer"
+      - pattern: 'image::capture-to-sandbox\.svg'
+        message: "embed the capture-to-sandbox diagram"
+      - pattern: 'xref:reference/status\.adoc'
+        message: "link to the status page"
+      - pattern: 'include::(ROOT:)?partial\$baseline-note\.adoc\[\]'
+        message: "end with the baseline note"
+    require_order: ['^\*Start here if you are a developer', '^\*Start here if you are a platform engineer', '^image::capture-to-sandbox\.svg', '^== Status and limits', '^== Where to go next', '^include::(ROOT:)?partial\$baseline-note\.adoc\[\]']

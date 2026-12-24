@@ -1,0 +1,112 @@
+= Developer overview
+
+// Sources:
+// why:problem@068f30d0
+// why:outcome@4b5fc80b
+// openshell:docs/about/overview.mdx:11
+// openshell:docs/how-it-works/gateways/overview.mdx:11-19
+// openshell:docs/how-it-works/workspaces.mdx:11-14,28-32,49-68
+// openshell:docs/how-it-works/providers/overview.mdx:26-32,149-150
+// openshell:docs/how-it-works/policies/network-rules.mdx:64-70
+// openshell:docs/how-it-works/sandboxes/overview.mdx:201-216
+// openshell:deploy/docker/Dockerfile.gateway:18
+// openshell:tasks/scripts/release.py:295-316
+// sandcast:README.md:3-5,11-15,22-25
+// sandcast:CHANGELOG.md:15
+// sandcast:skills/capture/SKILL.md:9-20
+// sandcast:internal/capture/match.go:95-196
+// sandcast:internal/plan/delta.go:43-173
+// sandcast:internal/plan/plan.go:848-862,1036-1052
+// sandcast:components/opencode.yaml:1-12
+// sandcast:profiles/upstream/v0.1.13/claude-code.yaml:20-55
+// sandcast:internal/build/resolve.go:39-76
+// sandcast:internal/profile/adapt.go:92-112
+// sandcast:internal/fsutil/layout.go:12-23
+// sandcast:internal/pipeline/platform.go:36-50,86-113
+// sandcast:internal/pipeline/profiles.go:262-361
+// mise:docs/dev-tools/index.md:7-9
+// mise:docs/dev-tools/mise-lock.md:8-11
+
+You want to run a coding agent in a sandbox, so that it cannot reach everything on your machine.
+But the generic sandbox image does not have your languages, your tools, or your shell.
+A tool that you add yourself also has no network access until somebody writes a rule for it.
+In this section you build an image with your project's tools and your own shell setup, together with the network rules that fit exactly this image.
+A handful of files in your repository describe the image, so you and your CI can build it again without an agent.
+
+*Start with xref:developer/install.adoc[Install sandcast].*
+
+== What does the work
+
+The sandbox comes from OpenShell, an open-source runtime that runs AI agents in isolated environments, the sandboxes, and limits which files, credentials, and servers they can reach.
+sandcast is a command-line program that builds the container image for it.
+It starts from an existing image, the base image, and installs the tools of your project that this image lacks.
+It also writes the _provider profiles_ that its definitions of these tools name.
+A profile names servers and the programs in your image that can connect to them.
+If a tool needs the network and its definition names no profile, as for the coding agent OpenCode, somebody adds a fitting one to the definition.
+A profile has no effect by itself.
+It is first imported into OpenShell, and an entry created from it, the _provider_, is then attached to the sandbox.
+The provider can also store a credential.
+
+If you wrote all this by hand, you would also have to look up the real path of each program in the finished image, because OpenShell recognizes programs by it.
+sandcast does that in every build.
+
+xref:how-it-works.adoc[How sandcast works] follows a project from the first file to the finished image.
+xref:network-access.adoc[OpenShell and network access] explains why a connection is allowed or denied.
+
+== The path to your first sandbox
+
+. *xref:developer/install.adoc[Install sandcast].*
+Afterwards you have the `sandcast` command and the two tools it needs.
+podman builds the images, and mise, which installs development tools and selects their versions for each project, records the exact versions.
+
+. *Build your image*, in one of two ways:
++
+* xref:developer/capture.adoc[Capture your first project] if you use Claude Code, the coding agent that runs the sandcast skills.
+It proposes tools from your project files and your machine, asks you to confirm them, and writes the description of the image.
+* xref:developer/without-agent.adoc[Build without an agent] if you want to write this description yourself, or to see what each command does.
+
++
+Either way you then have an image in which every tool has been checked, and the files that describe it are in your project.
+You do not need OpenShell up to this point.
+
+. *xref:developer/run-sandbox.adoc[Start a sandbox].*
+For this step you need a _gateway_, which is the OpenShell service that creates and manages the sandboxes.
+You also need the `openshell` CLI with this gateway registered, and an Anthropic API key.
+At the end Claude Code works on your project in a sandbox, with access to the services you chose, and you know how to bring its changes back.
+
+[NOTE]
+====
+The build without an agent was run for this guide.
+The capture and all steps with a gateway or a sandbox were checked against the source, but not run.
+See xref:reference/status.adoc[Status and known limits].
+====
+
+== What you need from a platform engineer
+
+Ask for these things early, because the answers affect how you build the image:
+
+* *A gateway* that you can log in to.
+Ask also for the platform of the machines that run the sandboxes, `linux/amd64` or `linux/arm64`, because sandcast otherwise builds for the platform of your own machine.
+* *A workspace* for your project, which is a separate area on the gateway.
+With the Workspace Admin role you can import the profiles and create the providers yourself.
+Without it, somebody who has the role does both for you, and you create the sandboxes.
+* *A registry* to which you can push the image and from which the gateway can pull it.
+
+This guide does not install a gateway.
+Before you rely on a gateway on your own machine, check that it can start sandboxes.
+The gateway image and the Homebrew formula of the OpenShell release in this guide contain no driver for podman or Docker, and this guide knows no tested way to get one, see xref:platform/gateway.adoc#local-gateways-need-a-separate-driver[Local gateways need a separate driver].
+With a working gateway on your own machine, you can normally create the workspace yourself and often need no registry, see xref:platform/gateway.adoc[Prepare the gateway and deliver images].
+
+== Pages for later
+
+When you want your own setup in the sandbox::
+xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles] gets your prompt, aliases, and git settings into the image in a form that works there.
+xref:developer/claude-code.adoc[Claude Code and secrets] adds your MCP servers, plugins, and skills, and keeps credentials out of the image.
+
+When you need other tools or versions::
+xref:developer/unknown-tools.adoc[Add a tool sandcast does not know] shows three ways to describe such a tool, so that later builds install it like any other.
+xref:developer/update-tools.adoc[Update tools and rebuild] gets you newer versions of locked tools, which a rebuild alone does not.
+
+When something fails::
+xref:developer/fix-builds.adoc[Fix a failed build] lists the messages of the build with their causes and fixes.
+xref:platform/network-denials.adoc[Fix import errors and network denials] does the same for a program in the sandbox that cannot connect.

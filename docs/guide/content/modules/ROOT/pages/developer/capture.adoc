@@ -1,0 +1,332 @@
+= Capture your first project
+
+// Sources:
+// sandcast:skills/capture/SKILL.md:9-22,24-35,37-73,75-128,132-155,157-245,287-302,304-362,364-384
+// sandcast:internal/cli/skills.go:46-53
+// sandcast:internal/harness/claudecode/component.go:21
+// sandcast:internal/harness/claudecode/discover.go:297-340
+// sandcast:internal/harness/claudecode/scaffold.go:48-62,133-170,404-424
+// sandcast:internal/capture/match.go:95-196
+// sandcast:internal/capture/pins.go:59-80
+// sandcast:internal/cli/capture.go:22-104
+// sandcast:internal/manifest/dotfiles.go:14-23
+// sandcast:base-images.yaml:13-19
+// sandcast:internal/cli/init.go:36-73,83-90
+// sandcast:internal/manifest/manifest.go:50-66,116-133,466-492,609-642
+// sandcast:internal/cli/manifest.go:34-80,103-155
+// sandcast:internal/redact/redact.go:18-48
+// sandcast:internal/fsutil/layout.go:12-23,203-226
+// sandcast:internal/plan/select.go:44-120
+// sandcast:components/go.yaml:4-10
+// sandcast:internal/cli/lock.go:27-57,81-110
+// sandcast:internal/cli/plan.go:44-122
+// sandcast:internal/cli/build.go:69-103,133-139
+// sandcast:internal/pipeline/build.go:71-121
+// sandcast:internal/build/push.go:16-64
+// sandcast:skills/build/SKILL.md:209-222
+// sandcast:README.md:106-121
+
+In this tutorial, Claude Code asks you a few questions about your project, and sandcast builds an image from your answers.
+At the end you have an image that contains your tools, your shell configuration, and Claude Code.
+You do not need an OpenShell gateway yet.
+
+[NOTE]
+====
+The capture itself was not run for this guide.
+The questions below come from the instructions in the skill.
+An agent runs them, so the wording and the order can differ on your screen.
+The build command with `--push=false` was checked in the source code and not run.
+====
+
+== What the capture does
+
+The capture is the `/sandcast-capture` skill.
+It records what your project needs in the manifest, `.sandcast/manifest.yaml`, and does not build anything.
+Two parts work together:
+
+* The `sandcast` binary finds the facts, such as matching components and pinned versions, and validates the manifest.
+It refuses a shell configuration in which it recognizes a credential.
+* The agent follows the instructions of the skill: ask before deciding, clean up the shell configuration, and change only the manifest and the lockfile, apart from extensions that you agree to copy into the project.
+No command enforces this, so read the manifest before you build.
+
+The capture does not bring along your Claude Code login, permissions, or hooks; see xref:developer/claude-code.adoc[Claude Code and secrets].
+
+== Prepare the project
+
+You need podman, mise, Claude Code, and the installed skills from xref:developer/install.adoc[Install sandcast].
+
+The answers on this page fit `greeter`, a small Go program.
+Use a project of your own, or create the three files from xref:developer/without-agent.adoc[Build without an agent] in a directory `greeter`.
+
+. Start Claude Code in the project directory:
++
+[source,bash]
+----
+cd ~/greeter
+claude
+----
+
+. Enter the name of the skill:
++
+----
+/sandcast-capture
+----
+
+== Answer the questions
+
+The skill has seven steps.
+If you are unsure about an answer, take the one recommended here, because you can change it later in the manifest.
+
+=== Step 1: Version check
+
+The skill compares its version with the `sandcast` binary and asks nothing.
+If they do not match, it stops and tells you which of the two to update.
+
+=== Step 2: Agent and extensions
+
+The first question is which coding agents the image should include.
+Choose Claude Code, the one agent that sandcast can configure at the moment.
+
+The skill then lists the MCP servers, plugins, and skills that it finds in your Claude Code configuration.
+Select none of them for your first image.
+Some need a credential at runtime or a copy in your project, and you can add them later.
+Without a selection, nothing is written in this step.
+
+=== Step 3: Image and components
+
+If the project has no manifest yet, the skill asks for the basic settings:
+
+[cols="2,3"]
+|===
+|Question |Answer for `greeter`
+
+|Name
+|`greeter`, the name of the directory
+
+|Target
+|`openshell`, the default
+
+|Base image
+|`nvidia-community-base`, the default
+
+|Where will the image run?
+|On a remote gateway
+
+|Image name
+|`quay.io/<user>/greeter`, with your registry account for `<user>`
+
+|Platform
+|The one of your own machine: `linux/arm64` on a Mac with Apple silicon, `linux/amd64` on most others
+|===
+
+These answers fit even if you have no gateway yet, because they only set an image name that every gateway can use later.
+You do not need the registry account until you push the image, and until then any name works for `<user>`.
+If your gateway runs on another platform, xref:developer/run-sandbox.adoc[Start a sandbox] shows how to switch.
+For a local gateway that shares the container storage of your machine, answer that the image runs locally, and use the name `localhost/greeter` here and in the commands below.
+
+With these answers, the skill runs `sandcast init`, which writes a manifest without components.
+
+Next you see the proposed components, each with the evidence for it:
+
+* Keep `go`, which is proposed because of `go.mod`, and accept version 1.27.5 from that file.
+* Keep `claude-code`, which belongs to the agent you chose, and the components that are always proposed, such as `git`.
+* Of the tools found on your `PATH`, keep the ones that you want to use in the sandbox.
+
+You can ignore the list of other available components.
+The agent remembers your choice and writes it in step 6.
+
+=== Step 4: Shell configuration
+
+The skill reads your `.zshrc` or `.bashrc` and proposes a copy for the image.
+It removes what would not work or does not belong there, such as plugin managers, Homebrew paths, and lines that set credentials.
+Everything that a plugin manager loads is lost too, including Oh My Zsh themes.
+Your own aliases, functions, and prompt settings stay.
+If they call a tool that sandcast knows, the skill adds it to the image, and it asks you about other tools.
+
+Read the proposed text and the list of removed lines, ask for corrections, and then accept it.
+The skill stores the text in the manifest with `sandcast manifest set-shell`.
+xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles] explains the rules.
+
+If your login shell is another one, such as fish, the skill asks whether to skip this step or to write a small zsh or bash configuration with you.
+
+=== Step 5: Dotfiles
+
+The skill offers other configuration files that it finds in your home directory, for example `~/.gitconfig`.
+Select none for `greeter`.
+The manifest would store only their paths, so a build on another machine would use the files there, or none.
+
+=== Step 6: Manifest
+
+The agent now writes the components, Claude Code, and the other choices to the manifest.
+It then runs `sandcast manifest validate`, corrects its own mistakes, and asks you about errors that need a decision.
+
+=== Step 7: Lockfile
+
+The skill offers to run `sandcast lock`, which records the exact tool versions in `.sandcast/mise.lock`.
+Accept.
+
+At the end, the agent summarizes what is in the manifest and what it removed from your shell configuration.
+It suggests `/sandcast-build` as the next step.
+Leave Claude Code instead and use the `sandcast` commands below: with these answers the manifest contains `push: true`, so the skill would also push the image after the checks, and the build would fail at that point without a registry login.
+
+== Review the manifest
+
+Open `.sandcast/manifest.yaml`.
+With the answers above, on a Mac with Apple silicon, it looks similar to this example, which was written by hand and is not the output of a capture:
+
+[source,yaml]
+----
+schema_version: 1
+name: greeter
+base_image: nvidia-community-base
+platform: linux/arm64
+components:
+  - key: ca-certificates
+  - key: curl
+  - key: git
+  - key: go
+    version: 1.27.5
+  - key: iproute2
+  - key: nftables
+harnesses:
+  - name: claude-code
+shell:
+  program: zsh
+  rc: |
+    HISTSIZE=1000
+    alias ll='ls -l'
+    if [[ "$TERM" != "dumb" ]]; then
+      eval "$(starship init zsh)"
+    fi
+    if fzf --zsh &>/dev/null; then
+      source <(fzf --zsh)
+    elif [ -f /usr/share/doc/fzf/examples/key-bindings.zsh ]; then
+      source /usr/share/doc/fzf/examples/key-bindings.zsh
+      [ -f /usr/share/doc/fzf/examples/completion.zsh ] && source /usr/share/doc/fzf/examples/completion.zsh
+    fi
+  components:
+    - fzf
+    - starship
+targets:
+  openshell:
+    image: quay.io/<user>/greeter
+    push: true
+----
+
+The `shell` part depends on your own configuration.
+Here it sets the history size and an alias, and it loads starship and fzf with the conditions that the skill adds around them.
+`shell.components` lists the tools that this configuration needs.
+
+`claude-code` and `zsh` are not under `components`, because sandcast adds them for the entries `harnesses` and `shell`.
+`platform` may be missing in yours, because your own platform is the default.
+
+=== Check the evidence
+
+To see why a component was proposed, ask the binary directly.
+With `--no-host`, it looks only at the project:
+
+[source,bash]
+----
+sandcast components match --no-host
+----
+
+----
+COMPONENT        SOURCE   VERSION  PINNED  EVIDENCE
+...
+git              always   -        -       always included
+go               project  -        1.27.5  go.mod
+...
+----
+
+`EVIDENCE` names the file behind the proposal, and `PINNED` shows the version that this file asks for.
+The skill proposes only a complete version such as `1.27.5`.
+For a range such as `1.26`, it leaves the version out unless you choose one, and the first `sandcast lock` takes the latest release.
+
+=== Correct the result
+
+Edit the manifest directly, for example to remove a component or to change the image name.
+The exception is the text under `rc`: ask the agent to change it, so that it goes through `sandcast manifest set-shell` again.
+That command drops comments that you added to the file.
+
+Check: the manifest is valid.
+
+[source,bash]
+----
+sandcast manifest validate
+----
+// expect: contains ".sandcast/manifest.yaml: valid"
+
+=== Run the capture again
+
+For larger changes, or if you stopped a capture midway, run `/sandcast-capture` again and go through all steps.
+The skill keeps the existing entries unless you remove them, but step 4 replaces the stored shell configuration.
+It proposes all detected components again, including those that are already in the manifest.
+
+== Build the image
+
+Run these commands in the project directory.
+xref:developer/without-agent.adoc[Build without an agent] explains their output in detail.
+
+. Lock the tool versions.
+If the capture has already done this, the command keeps them.
++
+Check: the tools are locked, and no line starts with `failed:`.
++
+[source,bash]
+----
+sandcast lock
+----
+// expect: contains "tool(s) locked" and not-contains "failed:"
+
+. Preview what the build adds to the base image.
+The first run downloads the base image and can stay at the `probing` line for a while.
++
+Check: sandcast writes the plan, and no line starts with `unresolved:`.
++
+[source,bash]
+----
+sandcast plan
+----
+// expect: contains "wrote .sandcast/build/openshell/plan.yaml" and not-contains "unresolved:"
++
+If a component is unresolved, see xref:developer/unknown-tools.adoc[Add a tool sandcast does not know].
+
+. Build the image and test every component in it.
+`--push=false` keeps the image on your machine, although the manifest contains `push: true`.
++
+Check: the last line reports `0 failed`.
++
+[source,bash]
+----
+sandcast build --verify --push=false
+----
+// expect: exit 0 and contains " 0 failed"
++
+If the build or a check fails, see xref:developer/fix-builds.adoc[Fix a failed build].
+
+. Try the image with podman.
++
+Check: you see the versions of Go and Claude Code.
++
+[source,bash]
+----
+podman run --rm quay.io/<user>/greeter:latest bash -lc 'go version && claude --version'
+----
+// expect: contains "go version go1.27.5" and contains "(Claude Code)"
+
+== Commit the result
+
+If the project is a git repository, commit the manifest and the lockfile, so that others can build the image without a capture:
+
+[source,bash]
+----
+git add .sandcast/manifest.yaml .sandcast/mise.lock .sandcast/.gitignore
+git commit -m "Add sandcast manifest"
+----
+
+`.sandcast/.gitignore` keeps the generated `.sandcast/build/` directory out of git.
+The lockfile covers only the platform that you locked; xref:developer/without-agent.adoc[Build without an agent] shows how to lock a second one.
+If the capture copied skills or plugins into the project, commit those directories too.
+
+Your image is ready.
+Continue with xref:developer/run-sandbox.adoc[Start a sandbox] to use it in OpenShell.

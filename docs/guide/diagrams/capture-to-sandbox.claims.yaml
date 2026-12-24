@@ -1,0 +1,115 @@
+diagram: capture-to-sandbox
+claims:
+  - id: inputs
+    kind: label
+    elements: [inputs]
+    text: The capture looks at the project files, the tools installed on the host and the host shell configuration.
+    sources: ["sandcast:README.md:11", "sandcast:skills/capture/SKILL.md:3"]
+  - id: capture
+    kind: label
+    elements: [capture]
+    text: The capture is the skill /sandcast-capture.
+    sources: ["sandcast:README.md:11"]
+  - id: claude-code
+    kind: contains
+    elements: [f_claude, f_claude_t, capture]
+    text: The capture skill runs inside Claude Code. It is the only step in the diagram that does.
+    sources: ["sandcast:README.md:11", "sandcast:README.md:13"]
+  - id: inputs-to-capture
+    kind: connects
+    elements: [a_inputs]
+    text: The capture reads the project files, the host tools and the shell configuration.
+    sources: ["sandcast:README.md:11"]
+  - id: capture-writes-manifest
+    kind: connects
+    elements: [a_writes]
+    text: The capture writes .sandcast/manifest.yaml after the user has confirmed the list.
+    sources: ["sandcast:README.md:11", "sandcast:skills/capture/SKILL.md:9"]
+  - id: committed-files
+    kind: contains
+    elements: [f_files, f_files_t, manifest, lockfile]
+    text: The manifest and the lockfile are in .sandcast/ and are committed.
+    sources: ["sandcast:README.md:110-113", "sandcast:internal/fsutil/layout.go:13-15"]
+  - id: manifest
+    kind: label
+    elements: [manifest]
+    text: The manifest is the file manifest.yaml.
+    sources: ["sandcast:README.md:112", "sandcast:internal/fsutil/layout.go:14"]
+  - id: lockfile
+    kind: label
+    elements: [lockfile]
+    text: The lockfile is the file mise.lock.
+    sources: ["sandcast:README.md:113", "sandcast:internal/fsutil/layout.go:15"]
+  - id: lock
+    kind: connects
+    elements: [a_lock, t_lock, t_mise]
+    text: sandcast lock runs the host mise for the mise tools of the manifest and writes the lockfile.
+    sources: ["sandcast:README.md:54-58", "sandcast:internal/mise/lockcmd.go:138-151"]
+  - id: build-reads-files
+    kind: connects
+    elements: [a_read]
+    text: The build works from the committed manifest and lockfile.
+    sources: ["sandcast:README.md:15", "sandcast:README.md:123"]
+  - id: build
+    kind: label
+    elements: [build]
+    text: sandcast build installs only what the base image lacks.
+    sources: ["sandcast:README.md:13"]
+  - id: build-engine
+    kind: label
+    elements: [t_podman]
+    text: The build uses podman by default (docker is the fallback) and needs no agent.
+    sources: ["sandcast:README.md:13", "sandcast:README.md:41", "sandcast:internal/engine/detect.go:36-65"]
+  - id: build-writes-image
+    kind: connects
+    elements: [a_image]
+    text: The build produces the image in two passes.
+    sources: ["sandcast:internal/build/build.go:120-128", "sandcast:internal/build/stage.go:13-31", "sandcast:internal/build/final.go:15-38"]
+  - id: image
+    kind: label
+    elements: [image]
+    text: The sandbox image holds the tools the manifest asks for.
+    sources: ["sandcast:README.md:3-5", "sandcast:README.md:13"]
+  - id: build-writes-profiles
+    kind: connects
+    elements: [a_profiles]
+    text: The build writes the adapted provider profiles.
+    sources: ["sandcast:README.md:13", "sandcast:internal/build/adapt.go:39-50"]
+  - id: profiles
+    kind: label
+    elements: [profiles]
+    text: The OpenShell provider profiles that the component definitions name, with the binaries rewritten to the paths inside this image.
+    sources: ["sandcast:README.md:13", "sandcast:internal/plan/plan.go:1036-1052", "sandcast:internal/profile/adapt.go:98-104"]
+  - id: image-to-gateway
+    kind: connects
+    elements: [a_pull, t_image]
+    text: The gateway gets the image from a registry, or from the storage of the build engine when a local gateway shares it.
+    sources: ["openshell:docs/how-it-works/sandboxes/overview.mdx:201-216", "sandcast:README.md:80"]
+  - id: import-profiles
+    kind: connects
+    elements: [a_import, t_import]
+    text: sandcast profiles import sends the profiles to the gateway through the openshell CLI.
+    sources: ["sandcast:README.md:72-76", "sandcast:internal/gateway/openshell.go:262-267", "sandcast:internal/pipeline/profiles.go:342-350"]
+  - id: openshell
+    kind: contains
+    elements: [f_openshell, f_openshell_t, gateway, sandbox]
+    text: The gateway is the control plane of OpenShell and a sandbox is its data plane. The frame names the product, not a host.
+    sources: ["openshell:docs/how-it-works/gateways/overview.mdx:11-15", "openshell:docs/how-it-works/sandboxes/overview.mdx:11"]
+  - id: gateway
+    kind: label
+    elements: [gateway]
+    text: The gateway provisions and creates sandboxes.
+    sources: ["openshell:docs/how-it-works/gateways/overview.mdx:13-15"]
+  - id: gateway-starts-sandbox
+    kind: connects
+    elements: [a_start]
+    text: The gateway, not sandcast, creates the sandbox, through its compute driver.
+    sources: ["openshell:docs/how-it-works/gateways/overview.mdx:15", "openshell:docs/how-it-works/gateways/overview.mdx:25"]
+  - id: sandbox
+    kind: label
+    elements: [sandbox]
+    text: A sandbox is the environment where an AI agent runs.
+    sources: ["openshell:docs/how-it-works/sandboxes/overview.mdx:11"]
+  - id: legend
+    kind: legend
+    elements: [lg_you, lg_you_t, lg_sandcast, lg_sandcast_t, lg_network, lg_network_t, lg_admin, lg_admin_t]

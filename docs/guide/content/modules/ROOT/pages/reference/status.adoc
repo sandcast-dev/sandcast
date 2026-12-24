@@ -1,0 +1,439 @@
+= Status and known limits
+
+// Sources:
+// sandcast:CHANGELOG.md:6-17,97-109,212
+// sandcast:.github/workflows/ci.yml:41-77
+// sandcast:.github/workflows/mise-latest.yml:1-12,37-59
+// sandcast:docs/guides/build.md:223,238-249,455-470
+// sandcast:internal/skills/check.go:55-94
+// sandcast:base-images.yaml:13-16
+// sandcast:components/node.yaml:10-18
+// sandcast:components/pnpm.yaml:13-14
+// sandcast:components/rust.yaml:30-32
+// sandcast:profiles/overlay/npm.yaml:29-38
+// sandcast:profiles/overlay/claude-code-subscription.yaml:11-34
+// sandcast:internal/version/version.go:9-21
+// sandcast:internal/cli/lock.go:34-57,114-129
+// sandcast:internal/cli/manifest.go:17-24,102-116
+// sandcast:go.mod:1
+// sandcast:internal/cli/plan.go:83-94
+// sandcast:internal/cli/build.go:236-238,255-269
+// sandcast:internal/cli/components.go:139-149
+// sandcast:internal/engine/detect.go:36-65
+// sandcast:internal/engine/exec.go:181-193,246-270
+// sandcast:internal/build/sections.go:45-63
+// sandcast:internal/pipeline/build.go:68-121
+// sandcast:internal/pipeline/platform.go:36-50,86-113
+// sandcast:internal/pipeline/validate.go:15-77
+// sandcast:internal/pipeline/harness.go:30-47
+// sandcast:internal/pipeline/pipeline.go:397-422,462-465
+// sandcast:internal/pipeline/profiles.go:311-341,425-444
+// sandcast:internal/probe/probe.go:224-267
+// sandcast:internal/plan/user.go:17-37
+// sandcast:internal/plan/delta.go:43-134
+// sandcast:internal/plan/links.go:12-19
+// sandcast:internal/plan/plan.go:205-227,326-490,692-780,999-1034
+// sandcast:internal/plan/encode.go:94-140
+// sandcast:internal/plan/relocation.go:224
+// sandcast:internal/plan/fragments.go:29-75
+// sandcast:internal/archive/archive.go:38-65,75-91
+// sandcast:internal/build/redactpass.go:31-52
+// sandcast:internal/build/context.go:17-37
+// sandcast:internal/build/links.go:252-335
+// sandcast:internal/build/adapt.go:50-60
+// sandcast:internal/build/push.go:16-41
+// sandcast:internal/build/promote.go:85-107,219-242
+// sandcast:internal/build/resolve.go:42-76,171-215
+// sandcast:internal/profile/lint.go:399-453
+// sandcast:internal/redact/redact.go:46-48
+// sandcast:internal/harness/claudecode/scaffold.go:108-116
+// openshell:docs/about/support-matrix.mdx:13-43,50-58,129-134
+// openshell:docs/extensibility/drivers.mdx:26-35
+// openshell:deploy/docker/Dockerfile.gateway:18
+// openshell:tasks/scripts/release.py:295-316
+// openshell:docs/how-it-works/policies/network-rules.mdx:57-74,395-418
+// openshell:docs/how-it-works/policies/schema.mdx:70-88,163-167,265-274
+// openshell:docs/how-it-works/providers/profiles.mdx:1216-1218
+// openshell:docs/how-it-works/sandboxes/overview.mdx:1095-1103
+// openshell:crates/openshell-gateway/src/launcher.rs:128-130
+// openshell:crates/openshell-supervisor-network/src/l7/relay.rs:1444-1458
+// openshell:crates/openshell-sandbox/src/boundary_exec.rs:142-221
+// openshell:crates/openshell-cli/src/main.rs:87-120
+// openshell:crates/openshell-server/src/grpc/provider.rs:794-826,4298-4316
+// openshell:crates/openshell-server/src/grpc/policy.rs:3627-3652
+// mise:src/toolset/tool_request.rs:104-120
+// url:https://github.com/sandcast-dev/sandcast/issues
+// url:https://github.com/sandcast-dev/sandcast/issues/9
+// url:https://github.com/sandcast-dev/sandcast/issues/29
+// url:https://github.com/sandcast-dev/sandcast/issues/30
+// url:https://github.com/sandcast-dev/sandcast/issues/31
+
+If something does not work, look under <<known-problems>> first.
+<<tested>> shows which steps of this guide were run and which were only read in the source code.
+
+[#versions]
+== What this guide describes
+
+include::ROOT:partial$baseline-note.adoc[]
+
+Where the files in the `docs/` directory of sandcast differ from its code, this guide follows the code.
+
+sandcast::
+Its link:{sandcast-blob}/CHANGELOG.md[changelog] calls the first release "published as a pre-release for real-world use".
+This guide describes a later commit, whose changes the changelog lists as unreleased.
+xref:developer/install.adoc#build-sandcast-from-source[Build sandcast from source] explains why the release binaries do not fit.
+Claude Code is the only agent for the capture and build skills.
+
+OpenShell::
+Its link:{openshell-blob}/docs/about/support-matrix.mdx[support matrix] describes stable releases, such as the one in this guide, as intended for "Production use within this support matrix".
+Interfaces marked Experimental "may change or be removed in a patch release".
+Fixes go only to the newest patch of the latest and the previous minor release.
+For macOS, the matrix lists Docker Desktop on Apple silicon.
+
+[#tested]
+== What was tested
+
+The commands were run on an arm64 Mac with podman 6.2.1, mise 2026.12.6, and sandcast built from the commit above.
+Some smaller trials, for example with a registry file and with a plan for another platform, were run with an earlier commit, and the changes since then were checked in the source code.
+No step was run against an OpenShell gateway, and no image reached a registry.
+The builds were run without the option `--push=false`, which was checked only in the source code.
+Two failures with `--push` were run: a failed check, after which sandcast did not push, and a push to a closed port.
+Linux as the host and docker as the engine were not tested either.
+
+[cols="2,3,3"]
+|===
+|Page |Run for this guide |Checked only against the source
+
+|xref:developer/install.adoc[Install sandcast]
+|Build, version checks, installation of the skills, first lockfile
+|Installation on Linux, `podman machine init` and `start`, the complete command that installs mise
+
+|xref:developer/capture.adoc[Capture your first project]
+|Nothing
+|The interactive capture and the build after it
+
+|xref:developer/without-agent.adoc[Build without an agent]
+|The complete example, for both targets
+|The command that shows the current phase of a build
+
+|xref:developer/run-sandbox.adoc[Start a sandbox]
+|Nothing
+|All steps
+
+|xref:developer/shell-and-dotfiles.adoc[Bring your shell and dotfiles]
+|Shell configuration, dotfiles, builds with checks
+|Cleanup by the capture
+
+|xref:developer/claude-code.adoc[Claude Code and secrets]
+|Checks of the manifest and the build, with made-up servers and credentials
+|Installation of plugins, login to a registry, push, steps with `openshell`
+
+|xref:developer/unknown-tools.adoc[Add a tool sandcast does not know]
+|Component, fragment, promotion, builds with checks
+|The `/sandcast-build` skill
+
+|xref:developer/update-tools.adoc[Update tools and rebuild]
+|`sandcast lock` with changed versions and platforms
+|Rebuild with new versions, options that skip a cache
+
+|xref:developer/fix-builds.adoc[Fix a failed build]
+|Most messages, from builds that were made to fail, including a failed push
+|Failures of pass 2, messages about `/sandbox` after pass 1, files that the build refuses, a push that another build has overtaken, interrupts, timeouts, older podman releases
+
+|xref:platform/gateway.adoc[Prepare the gateway and deliver images]
+|Nothing
+|All steps
+
+|xref:platform/base-images.adoc[Provide a base image]
+|Registry file, list of base images, `sandcast init`
+|Probe, plan, and build with an image of your own
+
+|xref:platform/profiles.adoc[Manage provider profiles]
+|Build of the example profile, `profiles lint`, `profiles export`
+|Commands that need a gateway, login with a Claude subscription
+
+|xref:platform/ci.adoc[Build in CI]
+|Syntax check of the workflow with `actionlint`
+|The workflow in GitHub Actions, the import
+
+|xref:platform/other-architectures.adoc[Build for another architecture]
+|`sandcast lock` for both platforms, effect of a plan on the base image
+|Builds with emulation, with Rosetta, and on a remote host
+
+|xref:platform/network-denials.adoc[Fix import errors and network denials]
+|Messages from the lint
+|All other messages and commands
+|===
+
+The overview and reference pages describe the source code, and parts of them were also tried without a gateway.
+
+sandcast has tests of its own.
+Its link:{sandcast-blob}/.github/workflows/ci.yml[CI] runs integration tests on Ubuntu with podman 5 and the mise release that sandcast expects.
+A weekly run uses the newest mise release instead.
+Its tests with a gateway last ran against an older OpenShell release, because the gateway image of the release in this guide contains no compute driver.
+
+[#known-problems]
+== Known problems
+
+The last column says how the problem is known:
+
+Run:: It was seen in a run for this guide.
+Source:: It was derived from source code, documentation, or an issue, and was not seen, or not completely seen, in a run.
+
+The issues were open on {baseline-date} unless the table says otherwise.
+Where no issue is named, this guide knows of none.
+To search for others, see the https://github.com/sandcast-dev/sandcast/issues[issue list of sandcast].
+
+=== Locking
+
+[cols="5,5,1"]
+|===
+|Problem |What to do |Basis
+
+|`sandcast plan` and `sandcast build` stop if the lockfile covers only another platform.
+After `sandcast lock` for one platform, a new or changed tool also has no entry for the other one, without a message.
+|xref:developer/update-tools.adoc#lock-all-platforms-in-one-command[Lock all platforms in one command].
+|Run
+
+|A version range such as `>=1.25` passes `sandcast manifest validate`, but `sandcast lock` fails for tools from mise.
+The advice of `sandcast plan` to lock again does not help.
+|xref:developer/update-tools.adoc#change-a-fixed-version[Use an exact version or a prefix].
+|Run
+|===
+
+=== Building and pushing
+
+[cols="5,5,1"]
+|===
+|Problem |What to do |Basis
+
+|`sandcast manifest validate` accepts some manifests that `plan` or `build` refuses, for example with a value under 12 characters or `env:NAME` as the token in an MCP entry.
+|Run `sandcast plan` too.
+xref:reference/manifest.adoc#checks[Who checks a rule] explains which command finds what.
+|Run
+
+|A mistyped subcommand, such as `sandcast manifest vaildate`, prints the help text and exits with 0, so a CI step passes.
+|xref:platform/ci.adoc#exit-codes[Check the output of a new CI step once].
+|Run
+
+|A plan or build for another platform moves the local tag of the base image to that platform, even if the plan fails.
+|xref:platform/other-architectures.adoc#base-image-tag[Pull the image for your own platform again].
+|Run
+
+|Rust is known to fail in builds with QEMU emulation ({sandcast-repo}/issues/9[sandcast#9], closed).
+sandcast prints a notice and continues.
+|xref:platform/other-architectures.adoc#choose-where-to-build[Build on a machine with the right architecture].
+|Source
+
+|sandcast does not check the version of podman, and a release before 5 fails only during the build.
+|xref:developer/install.adoc#check-podman[Check podman] before the first build.
+|Source
+
+|The build stops after pass 1 if files in the sandbox directory could still replace a tool of the manifest, for example because a `PATH` directory of the base image is a link into `/sandbox`.
+|xref:developer/fix-builds.adoc#messages-about-sandbox-after-pass-1[Look up the message], and correct the fragment or use another base image.
+|Source
+
+|If the base image of an OpenShell image runs as root and has no user `sandbox`, sandcast creates this user with uid 1000 and deletes another account that has this uid.
+sandcast does the same if the user of the base image has only a numeric ID, but podman normally prevents this case.
+No notice says so, but the plan shows `sandbox (created)` as the final user.
+|xref:platform/base-images.adoc#images-that-run-as-root-or-as-a-numeric-user[Add your user to `/etc/passwd` and select it with `USER`] in the base image.
+|Source
+
+|A build for a second platform takes over the image tag of the first one, on your machine and, after a push, in the registry.
+|xref:platform/other-architectures.adoc#build-for-both-platforms[Give each image a tag of its own].
+|Source
+
+|If the image is not on your machine, `sandcast verify` can pull and check an older one that you pushed under the same name, without a message.
+|Build the image first, or use `sandcast build --verify --push=false`, see xref:developer/fix-builds.adoc[Fix a failed build].
+|Source
+
+|On macOS, a program such as `podman build` can go on running if sandcast itself is killed, for example with `kill -9`.
+|Stop sandcast with Ctrl-C.
+Look for a program that is left with `ps -axo pid,ppid,command`: its parent process is 1.
+|Source
+
+|`sandcast skills check` fails for an outdated copy of the skills in the project, and the command that it suggests updates only the copy in the home directory.
+|Run `sandcast skills install --scope project`, see xref:developer/install.adoc#install-the-skills[Install the skills].
+|Source
+
+|`go install` does not work for sandcast, because the module path in its code is not the path of its repository.
+|xref:developer/install.adoc#build-sandcast-from-source[Build sandcast with `make build`].
+|Source
+
+|`sandcast components refresh` fails, because the default component registry is not published.
+|Use the shipped components, or xref:reference/components.adoc#remote-registry[host a registry of your own].
+|Run
+|===
+
+=== Tools in the sandbox
+
+[cols="5,5,1"]
+|===
+|Problem |What to do |Basis
+
+|A link in the base image that leads into `/sandbox` stays if it belongs to no component of your manifest, for example `python3` in the default base image.
+A session can then run a file from the sandbox directory, which can come from your project.
+|xref:platform/base-images.adoc#tools-below-sandbox[Add a component] for every tool that you rely on.
+|Source
+
+|Some programs use files from your project themselves, whatever the image sets.
+uv, for example, takes the Python interpreter from the `.venv` directory of a project.
+The documentation of sandcast also names `uvx`, Java, and Lua.
+|This guide knows no workaround.
+Do not use these programs in a project that you do not trust.
+|Run for uv, otherwise Source
+
+|Variables of the base image that sandcast clears are empty instead of unset for a main process that is not a shell, such as `claude`.
+|Start the program from a shell in the sandbox, where these variables are unset, see xref:reference/image.adoc#cleared-variables[Cleared variables].
+|Source
+
+|Variables that a fragment sets with `ENV`, except `PATH`, are missing in sessions of `openshell sandbox exec`.
+|xref:developer/unknown-tools.adoc#promote-a-fragment[Promote the fragment] and build again, unless the value contains `$`, which the promotion refuses.
+Or xref:reference/image.adoc#session-environment[set the variable with `--env`].
+|Source
+
+|A running sandbox keeps the tools of its image, so an update of Claude Code needs a new image too ({sandcast-repo}/issues/31[sandcast#31]).
+|Build a new image and xref:developer/run-sandbox.adoc#after-a-new-build[create a new sandbox].
+|Source
+|===
+
+=== Profiles and gateway
+
+[cols="5,5,1"]
+|===
+|Problem |What to do |Basis
+
+|The gateway image and the Homebrew formula of the OpenShell release in this guide do not contain the drivers for Docker, Podman, and virtual machines.
+A local gateway cannot start sandboxes without its driver.
+|Use a gateway on Kubernetes, which does not need them.
+For a local gateway, this guide knows no tested way to get a driver.
+The changelog of sandcast says that the repository of the drivers "publishes no driver binaries".
+xref:platform/gateway.adoc#local-gateways-need-a-separate-driver[Local gateways need a separate driver] has the background.
+|Source
+
+|Packages with a scope, such as `@types/node`, cannot be downloaded from the npm registry ({sandcast-repo}/issues/30[sandcast#30]).
+This affects `npm`, `pnpm`, and `npx`, also when `npx` starts an MCP server.
+The message contains `request-target contains an encoded '/' (%2F)`.
+|<<npm-scopes,Extend the `npm` profile>>.
+|Source
+
+|If a profile exists for the whole gateway, `sandcast profiles import` reports it as existing in the workspace, and `--update` fails.
+|xref:platform/profiles.adoc#platform-copy[Import with a suffix, or import the single file].
+|Source
+
+|`sandcast profiles import --update` can change the network access of running sandboxes that use these profiles.
+If one of them has another image, its programs can lose their access.
+|Use xref:platform/gateway.adoc#create-a-workspace-for-each-project[one workspace for each project], and after an update xref:developer/run-sandbox.adoc#after-a-new-build[create the sandboxes again].
+|Source
+
+|`sandcast profiles import --gateway` ignores the name if `OPENSHELL_GATEWAY_ENDPOINT` is set, without a message.
+|xref:platform/gateway.adoc#select-the-gateway-and-the-workspace[Unset the variable] before the import.
+|Source
+
+|The warning about a `localhost/` image and a remote gateway is missing in several cases.
+|xref:platform/gateway.adoc#when-the-localhost-warning-stays-silent[Compare your setup with the list], or use a registry.
+|Source
+
+|The `sandbox create:` command at the end of a build attaches no provider, so the sandbox has no network access through your profiles.
+|xref:developer/run-sandbox.adoc#create-the-sandbox[Create the sandbox with its providers].
+|Source
+
+|`sandcast profiles lint` does not warn if an endpoint with a `protocol` has no `enforcement: enforce`, and OpenShell then only logs forbidden requests.
+Lint does not report the profiles that the build has flagged either.
+|xref:platform/profiles.adoc#write-a-project-profile[Set `enforcement`], and xref:platform/profiles.adoc#if-a-profile-is-flagged[look for flagged profiles] before each import.
+|Source
+
+|For a tool that is a script, the profile contains the path of the script, but OpenShell compares the interpreter.
+The tool gets no access, and the profile is not flagged.
+|xref:platform/profiles.adoc#special-cases[Add the path of the interpreter] to the component.
+|Source
+
+|OpenShell can delete a profile of the whole gateway although providers still use it, and their sandboxes lose the access.
+|xref:platform/profiles.adoc#remove-profiles[Look for these providers] first.
+|Source
+|===
+
+[#npm-scopes]
+==== Packages with a scope from npm
+
+OpenShell refuses the encoded slash in the address of such a package unless the endpoint allows it.
+Copy the link:{sandcast-blob}/profiles/overlay/npm.yaml[shipped profile] to `.sandcast/profiles/npm.yaml`, keep its `id`, and replace `endpoints`:
+
+[source,yaml]
+----
+endpoints:
+  - host: registry.npmjs.org
+    port: 443
+    protocol: rest
+    enforcement: enforce
+    access: read-only
+    allow_encoded_slash: true
+----
+
+Then build the image and xref:platform/profiles.adoc#import[import the profiles], with `--update` if the gateway already has them.
+`read-only` blocks all requests that write, for example to publish a package, and also the request for the security audit, so use `npm install --no-audit`.
+These settings come from the link:{openshell-blob}/docs/how-it-works/policies/network-rules.mdx#allow-npm-installs[OpenShell documentation].
+The profile passes `sandcast profiles lint`, but it was not tested in a sandbox.
+
+=== Credentials
+
+[cols="5,5,1"]
+|===
+|Problem |What to do |Basis
+
+|The credential scan misses some values, for example short passwords and a password after `curl -u`.
+|Read xref:developer/claude-code.adoc#what-the-checks-miss[What the checks miss], and look through your files yourself.
+|Run
+
+|An archive that sandcast cannot check completely, for example an encrypted zip file in a skill, goes into the image if the scan finds nothing in the readable part.
+Only a notice that starts with `unscanned-archive` says so.
+For a packed file in a format that sandcast does not recognize, such as `.deb`, there is no notice.
+|Look for this notice in the output of the build, and pack the files again as zip without a password or as `tar.gz`.
+|Run
+
+|sandcast replaces a credential that it recognizes in a dotfile with a placeholder, without a notice, and the setting no longer works.
+|xref:developer/shell-and-dotfiles.adoc#add-the-files[Remove credentials from dotfiles], and search the plan for `SANDCAST_SECRET_`.
+|Run
+
+|For an MCP server with a command that needs a credential, or with a credential in its URL, sandcast generates no profile that declares the variable.
+|xref:developer/claude-code.adoc#cases-without-a-recipe[Leave such a server out of the image].
+|Source
+
+|With a Claude subscription, the login token is in the sandbox, and OpenShell does not replace it with a placeholder.
+|xref:developer/claude-code.adoc#log-in-with-an-api-key[Use an API key], or accept this and xref:platform/profiles.adoc#use-the-profile-for-a-claude-subscription[use the profile for subscriptions].
+|Source
+
+|Tools from mise, such as `claude`, belong to the sandbox user, and only the file rules of the policy prevent their replacement.
+Without this protection, another program could take the place of `claude` and use its credential ({sandcast-repo}/issues/29[sandcast#29]).
+The protection is missing if a policy makes `/opt/mise` writable, or if OpenShell cannot apply the file rules and starts the sandbox without them (`best_effort`).
+|Keep `/opt/mise` read-only if you xref:network-access.adoc#what-replaces-the-policy-of-the-image[replace the policy of the image].
+|Source
+|===
+
+=== Reproducibility
+
+Two builds from the same files get the same versions of the tools from mise, but the images can differ in these parts:
+
+[cols="5,5,1"]
+|===
+|Problem |What to do |Basis
+
+|The default base image has the moving tag `latest`.
+|xref:platform/base-images.adoc#pin-the-image-to-a-digest[Pin the image to a digest].
+|Source
+
+|System packages have the version that the package manager offers at that moment.
+|Expect differences, or use a base image that contains the packages.
+|Source
+
+|Dotfiles from the home directory come from the machine that builds.
+A missing file is skipped with a notice.
+|xref:developer/shell-and-dotfiles.adoc#build-on-another-machine-or-in-ci[Keep copies in the project].
+|Run
+
+|Claude Code plugins have no fixed version.
+|Expect differences.
+|Source
+|===
+
+xref:how-it-works.adoc#what-a-rebuild-reproduces[What a rebuild reproduces] explains the background.
