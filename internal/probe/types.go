@@ -45,16 +45,26 @@ type Facts struct {
 	// referencing $PATH (R-05).
 	HomeRCResetsPath []string `json:"home_rc_resets_path,omitempty" yaml:"home_rc_resets_path,omitempty"`
 	// Path lists the directories of the base image's PATH as the probe
-	// container saw it, in order, without empty or duplicate entries. The
+	// container saw it, in order, without duplicates. An empty entry is
+	// recorded as ".", the working directory it stands for. The
 	// session environment re-exports the ones beyond the OpenShell default
 	// PATH (I-1).
 	Path []string `json:"path,omitempty" yaml:"path,omitempty"`
 	// Env lists the base image's exported variables other than PATH whose
 	// value has at least one absolute colon-separated entry, and the names of
-	// LoaderPathEnv and StartupEnv with any value, sorted by name. The plan
+	// SearchPaths and StartupEnv with any value, sorted by name. The plan
 	// cleans the ones that resolve in the overmount home for the OpenShell
 	// target (#18).
 	Env []EnvVar `json:"env,omitempty" yaml:"env,omitempty"`
+	// ResolvesLinks is true when the image has a readlink(1). Without it the
+	// targets of links are unknown, so the plan cannot tell which of them
+	// lead into the overmount home.
+	ResolvesLinks bool `json:"resolves_links" yaml:"resolves_links"`
+	// OvermountHome is the overmount home the facts were probed for
+	// (Options.OvermountHome), and ResolvedHome the path it resolves to in the
+	// image. They differ when the home or a directory above it is a link.
+	OvermountHome string `json:"overmount_home,omitempty" yaml:"overmount_home,omitempty"`
+	ResolvedHome  string `json:"resolved_home,omitempty" yaml:"resolved_home,omitempty"`
 	// ProbedAt is the RFC 3339 time of the probe run. It is kept out of YAML
 	// so that plans stay byte-identical.
 	ProbedAt string `json:"probed_at" yaml:"-"`
@@ -67,12 +77,34 @@ type EnvVar struct {
 }
 
 // BinHits are the PATH hits of one binary of a component. Real holds the
-// resolved target of each hit (readlink -f), "" where it could not be
+// target of each hit with every link followed, "" where it could not be
 // resolved; it is nil or as long as Paths.
 type BinHits struct {
 	Name  string   `json:"name" yaml:"name"`
 	Paths []string `json:"paths,omitempty" yaml:"paths,omitempty"`
 	Real  []string `json:"real,omitempty" yaml:"real,omitempty"`
+	// Via holds, per path, the steps on the way to its target besides the
+	// path itself: links, and directories that ".." leaves again. It is nil
+	// when there is none.
+	Via [][]string `json:"via,omitempty" yaml:"via,omitempty"`
+	// Dangling are the links on PATH, in PATH order, that are no hit because
+	// their target is missing or no executable file.
+	Dangling []Link `json:"dangling,omitempty" yaml:"dangling,omitempty"`
+	// Session are the hits and dangling links in the directories of
+	// DefaultSessionPath that the image PATH lacks.
+	Session []Link `json:"session,omitempty" yaml:"session,omitempty"`
+}
+
+// Link is a file or link in a PATH directory and the path it leads to, ""
+// when that is unknown.
+type Link struct {
+	Path   string `json:"path" yaml:"path"`
+	Target string `json:"target" yaml:"target"`
+	// Via are the steps on the way to the target, as in BinHits.
+	Via []string `json:"via,omitempty" yaml:"via,omitempty"`
+	// Dangling is set in BinHits.Session for a link without an executable
+	// target.
+	Dangling bool `json:"dangling,omitempty" yaml:"dangling,omitempty"`
 }
 
 // Request is one component check to run in an image.
@@ -84,6 +116,9 @@ type Request struct {
 	// Bins are the binaries of the component, the first one primary: the
 	// probe reports the path of the first and the PATH hits of each.
 	Bins []string
+	// Provides are further names the component provides, for which only the
+	// PATH hits are reported, after those of Bins.
+	Provides []string
 	// Selector is the effective version selector.
 	Selector string
 	// ExpectExit is the expected exit code of Command.
@@ -102,6 +137,7 @@ func RequestFor(c *component.Component, selectorOverride string) Request {
 		Key:            c.Key,
 		Command:        c.Check.Command,
 		Bins:           slices.Clone(c.Bins()),
+		Provides:       c.ExtraBins(),
 		Selector:       selector,
 		ExpectExit:     c.Check.Expect.Exit,
 		StdoutContains: c.Check.Expect.StdoutContains,
@@ -139,8 +175,8 @@ type CheckResult struct {
 	// anything: its first PATH hit, a shell builtin or an alias.
 	Path string `json:"path" yaml:"path"`
 	// Bins lists the PATH hits and their resolved targets of every binary of
-	// the component, the first one primary (T060). Bins[0] is the only source of the
-	// primary binary's hits.
+	// the component, the first one primary, and then of its other provided
+	// names (T060). Bins[0] is the only source of the primary binary's hits.
 	Bins []BinHits `json:"bins,omitempty" yaml:"bins,omitempty"`
 	// Version is the version parsed from Output.
 	Version string `json:"version" yaml:"version"`

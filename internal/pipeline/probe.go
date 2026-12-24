@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/rhuss/sandcast/internal/component"
+	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/plan"
 	"github.com/rhuss/sandcast/internal/probe"
 )
@@ -65,15 +66,10 @@ func ProbeBase(ctx context.Context, env Env, opts ProbeOptions) (*Probed, error)
 		}
 	}
 
-	var reqs []probe.Request
-	for _, w := range out.Wanted {
-		if w.Def != nil {
-			reqs = append(reqs, probe.RequestFor(w.Def, w.Ref.Version))
-		}
-	}
 	env.logf("probing %s for %s (pulling the image if needed)", out.Base.Reference, platform.Value)
-	result, err := probe.Probe(ctx, env.Engine, out.Base.Reference, platform.Value, reqs,
-		probe.Options{NoCache: opts.NoCache, Cache: &probe.Cache{Dir: env.CacheDir}})
+	result, err := probe.Probe(ctx, env.Engine, out.Base.Reference, platform.Value, out.requests(),
+		probe.Options{NoCache: opts.NoCache, Cache: &probe.Cache{Dir: env.CacheDir},
+			OvermountHome: plan.OvermountPrefix(&plan.Plan{Target: out.Target, BaseImage: out.Base})})
 	if err != nil {
 		name := out.Base.Input
 		if out.Base.RegistryEntry != nil {
@@ -95,6 +91,26 @@ func ProbeBase(ctx context.Context, env Env, opts ProbeOptions) (*Probed, error)
 	out.Base.Digest = result.Facts.Digest
 	out.Result = result
 	return out, nil
+}
+
+// requests returns the checks of the wanted components. For the OpenShell
+// target, one that no tier defines is probed as well, with the binaries its
+// manifest entry declares: the plan uses the result only to find links into
+// the overmount home (spec 004 FR-018), which no other target has.
+func (p *Probed) requests() []probe.Request {
+	var reqs []probe.Request
+	for _, w := range p.Wanted {
+		switch {
+		case w.Def != nil:
+			reqs = append(reqs, probe.RequestFor(w.Def, w.Ref.Version))
+		case p.Target == manifest.TargetOpenShell:
+			bins := plan.DeclaredBins(w.Ref)
+			reqs = append(reqs, probe.RequestFor(&component.Component{
+				Key: w.Key, Provides: bins, Check: component.Check{Command: plan.DefaultCheck(bins...)},
+			}, ""))
+		}
+	}
+	return reqs
 }
 
 // selectComponents resolves the target, the base image (unless a reference

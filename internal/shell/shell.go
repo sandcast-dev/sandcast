@@ -306,3 +306,77 @@ _jsafe() {
 	printf '%s' "$_r"
 }
 `
+
+// FollowLinks defines _follow, which prints the path its argument, an
+// absolute path, leads to, with every link in it followed, also when the
+// target or a directory on the way does not exist. It needs readlink(1), but
+// not its option -f, which fails for a missing directory. It returns 1
+// without a path when a link cannot be read or a loop does not end.
+//
+// _sethome names the overmount home. From then on _follow stops at the first
+// step that lies in it and prints that place, because the mounted workspace
+// decides where the way goes from there. _inhome tests a printed path. Both
+// know the home by its name and by the path it resolves to, which differ
+// when the home or a directory above it is a link.
+//
+// With _steps=1, _follow prints instead the path of every link it meets
+// after the first one, and every directory below a link's target that ".."
+// leaves again, each as a JSON string and a comma, for a caller that does not
+// know the home yet. This needs _jsafe.
+//
+// _hit tells whether a path in a PATH directory is something a lookup has to
+// judge: an executable file, or a link without an executable target, for
+// which it sets _dl.
+//
+// The functions use the globals _fo, _fr, _fn, _fc, _fd, _ft, _fhome and
+// _frhome, so callers run _follow in $(...).
+const FollowLinks = `_steps= _fhome= _frhome=
+_follow() {
+	_fo= _fr=$1 _fn=0 _fd=
+	while [ -n "$_fr" ]; do
+		case $_fr in /*) _fr=${_fr#/}; continue ;; esac
+		if [ -n "$_fhome" ]; then
+			case $_fo/$_fr/ in "$_fhome"/* | "$_frhome"/*) _fo=$_fo/$_fr; break ;; esac
+		fi
+		case $_fr in
+		*/*) _fc=${_fr%%/*} _fr=${_fr#*/} ;;
+		*) _fc=$_fr _fr= ;;
+		esac
+		case $_fc in
+		.) continue ;;
+		..)
+			if [ -n "$_steps" ] && [ -n "$_fd" ]; then printf '"%s",' "$(_jsafe "$_fo")"; fi
+			_fo=${_fo%/*} _fd=
+			continue
+			;;
+		esac
+		if [ -L "$_fo/$_fc" ]; then
+			_fn=$((_fn + 1))
+			[ "$_fn" -le 40 ] || return 1
+			if [ -n "$_steps" ] && [ "$_fn" -gt 1 ]; then printf '"%s",' "$(_jsafe "$_fo/$_fc")"; fi
+			_ft=$(readlink "$_fo/$_fc" 2>/dev/null) || return 1
+			[ -n "$_ft" ] || return 1
+			case $_ft in /*) _fo= ;; esac
+			_fr=$_ft${_fr:+/$_fr} _fd=
+		else
+			_fo=$_fo/$_fc _fd=${_fn#0}
+		fi
+	done
+	[ -n "$_steps" ] || printf '%s' "${_fo:-/}"
+}
+_sethome() {
+	_fhome=
+	_frhome=$(_follow "$1") || _frhome=$1
+	_fhome=$1
+}
+_inhome() {
+	case $1 in "$_fhome" | "$_fhome"/* | "$_frhome" | "$_frhome"/*) return 0 ;; esac
+	return 1
+}
+_hit() {
+	_dl=
+	if [ -f "$1" ] && [ -x "$1" ]; then return 0; fi
+	[ -L "$1" ] || return 1
+	_dl=1
+}
+`

@@ -1,0 +1,16 @@
+# 10-system-packages: system packages via apt-get
+USER root
+RUN mkdir -p /var/lib/apt/lists/partial \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      curl~8.5 \
+      git \
+      zsh \
+ && for p in curl~8.5 git; do \
+      DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --reinstall "$p" \
+      || echo "sandcast: could not reinstall $p" >&2; \
+    done \
+ && ( PATH=/usr/bin:/usr/sbin:/sbin; for b in curl git; do \
+      command -v "$b" >/dev/null || { echo "sandcast: $b is missing after the installation of its package" >&2; exit 1; }; \
+    done ) \
+ && rm -rf /var/lib/apt/lists/*

@@ -20,16 +20,20 @@ import (
 func (r *run) scan(ctx context.Context, skip ...string) error {
 	problems, err := r.redactor.pass(ctx, r.Dir, skip...)
 	for _, p := range problems {
-		n := p.Notice()
-		if slices.Contains(r.res.Notices, n) {
-			continue
-		}
-		r.res.Notices = append(r.res.Notices, n)
-		if r.Notify != nil {
-			r.Notify(n)
-		}
+		r.notice(p.Notice())
 	}
 	return err
+}
+
+// notice adds n to the notices of the build, once, and passes it on.
+func (r *run) notice(n string) {
+	if slices.Contains(r.res.Notices, n) {
+		return
+	}
+	r.res.Notices = append(r.res.Notices, n)
+	if r.Notify != nil {
+		r.Notify(n)
+	}
 }
 
 // prepareContext writes the Containerfile of pass 1 and everything it copies

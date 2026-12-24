@@ -1,0 +1,13 @@
+# 10-system-packages: system packages via apk
+USER root
+RUN apk add --no-cache \
+      curl~8.5 \
+      git \
+      zsh \
+ && for p in curl git; do \
+      apk fix --no-cache --reinstall "$p" \
+      || echo "sandcast: could not reinstall $p" >&2; \
+    done \
+ && ( PATH=/usr/bin:/usr/sbin:/sbin; for b in curl git; do \
+      command -v "$b" >/dev/null || { echo "sandcast: $b is missing after the installation of its package" >&2; exit 1; }; \
+    done )

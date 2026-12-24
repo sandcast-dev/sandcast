@@ -13,6 +13,8 @@ Changing a pin below requires an entry in this file.
 ### Known limitations
 
 - `make test-gateway` does not start a v0.1.13 gateway: since v0.1.13 the gateway image contains only `openshell-gateway`, and the compute drivers live in the `ai-openshell/desktop` repository, which publishes no driver binaries. The gateway container exits with "compute driver binary openshell-driver-podman not found". The import and sandbox checks last ran against v0.1.3; for v0.1.13 they need a gateway image with a podman driver, set with `OPENSHELL_GATEWAY_IMAGE`. The harness now stops as soon as the container exits, shows its log and removes what it created.
+- A cleared base image variable is empty, not unset, for a process that does not read the session script, such as the OpenShell default agent. The build guide lists the tools known to treat the two differently.
+- Lua, Java, uv projects and `uvx` look into the working directory or the home by themselves, whatever the image sets, and a link into the overmount home that belongs to no component stays. See the known limitations in the build guide.
 
 ### New projects with a current host mise ([#32](https://github.com/sandcast-dev/sandcast/issues/32))
 
@@ -22,6 +24,10 @@ Changing a pin below requires an entry in this file.
 
 - `sandcast build --verify` with a requested push (`--push` or `push: true`) verifies first and pushes only when every check has passed. Before, the image was pushed and then verified. When verify fails or cannot run, the build exits 1, the report says `pushed: false`, and the image stays in local storage.
 - The default platform of `lock`, `probe`, `plan` and `build` is the architecture of the machine the container engine runs on, no longer the one of the sandcast binary. The two differ with a remote engine connection of another architecture. A lockfile that covers only the old default then makes `plan` and `build` exit 2; the message names the `sandcast lock --platform <platform>` command that adds the platform. A platform in the manifest or on the command line wins as before.
+- OpenShell target: a component whose binary is found through a link from the base image into the overmount home counts as missing for every installer kind. It is provisioned again, or it is now unresolved, and `sandcast build` then exits 2 unless the component is optional. A mise component of this kind without a lock entry asks for `sandcast lock`. Before, it counted as present and the mounted workspace provided the binary.
+- OpenShell target: the build fails when a binary of a component still leads into the overmount home after the installation, or when the primary binary of a component that the workspace would hide is not on the `PATH`. A `PATH` directory in front of the binary that is a link into the home, and a `UV_PYTHON_INSTALL_DIR` that leads there, fail it too, and so does a stored fragment that sets either variable to a place in the workspace, which includes a relative or empty `PATH` entry.
+- OpenShell target: an optional component that is linked into the overmount home and that nothing can install stays unresolved, and the build removes its links and fails when the workspace would still provide the tool. When a link cannot be removed safely, the component blocks the build although it is optional.
+- Every OpenShell image sets `UV_PYTHON_INSTALL_DIR=/opt/sandcast/uv/python`, read-write in the image policy. A component or harness value under the overmount home fails the plan.
 
 ### Build log, push and verify
 
@@ -56,6 +62,20 @@ Changing a pin below requires an entry in this file.
 - Every host command that sandcast starts is stopped the same way on Ctrl-C or SIGTERM: a termination signal, a grace period, then a kill. git and tool version queries were killed at once before. On Linux, a command also gets a termination signal when sandcast itself is killed, so that a build stops; one that ignores the signal keeps running. macOS has no such mechanism; the build guide shows how to find and stop a leftover command.
 - An engine command that succeeded but left a process behind that holds its output open no longer fails.
 - The probe cache is cleaned whenever a probe stores a result: directories of older cache formats, entries written more than 30 days ago and leftover temporary files are removed.
+
+### Workspace path
+
+- The build removes the links of a component's binaries that lead into the overmount home in the new Containerfile section `05-links`, before anything is installed, and records each in `build.log`. The plan lists them as `image.removed_links`, and the names it checks afterwards as `components[].path_bins` ([#22](https://github.com/sandcast-dev/sandcast/issues/22)).
+- The rule covers links whose target is missing, links that only pass through the home and end outside it, names that only `provides` holds, components that exist only as a stored fragment, and the `PATH` of a session that starts with the bare fallback.
+- What the base image has at `/usr/local/bin/mise` is removed before mise is downloaded, so the download no longer writes through a link. This applies to both targets.
+- For the OpenShell target, `$PATH` in the `PATH` value of a component or harness is replaced by the `PATH` of the base image. Before, the image got the text `$PATH`.
+- An empty entry in the `PATH` of a base image stands for the working directory and is left out of the image `PATH` like a relative one.
+- A system package whose binary was hidden or linked is reinstalled, because the package can be current while its file is missing.
+- The plan judges links by the `PATH` that a component or harness sets, follows a link that leaves the home again with `..`, and recognizes the path that a home below a link resolves to.
+- An explicit `UV_PYTHON_INSTALL_DIR=/opt/sandcast/uv/python` of a component or harness gets the same directory and policy entry as the default.
+- uv looks for its managed Python interpreters in `/opt/sandcast/uv/python` instead of the workspace, so an interpreter planted by a project is not used ([#23](https://github.com/sandcast-dev/sandcast/issues/23)). An interpreter installed in a session is lost when the sandbox is recreated.
+- `CLASSPATH`, `PERLLIB`, `GEM_PATH`, `GUILE_LOAD_PATH`, `GUILE_LOAD_COMPILED_PATH`, `LUA_PATH`, `LUA_CPATH` and the versioned Lua variables lose their empty and relative entries like the other search path variables. Entries that stand for a default path stay ([#24](https://github.com/sandcast-dev/sandcast/issues/24)).
+- The probe cache format is 5, so the first probe of each base image starts a container again.
 
 ### OpenShell v0.1.13 profile schema and lint
 

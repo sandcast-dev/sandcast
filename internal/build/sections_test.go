@@ -214,8 +214,8 @@ func TestShellSectionBakesSpawnHooks(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, bash, "export SHELL=")
 	assert.NotContains(t, bash, "SANDCAST_NO_SHELL_SWITCH", "a bash image has nothing to switch")
-	assert.NotContains(t, bash, "COPY shell/sandcast-env.sh", "no session environment without mise, image env or extra PATH directories")
-	assert.NotContains(t, bash, envLine)
+	assert.Contains(t, bash, "COPY shell/sandcast-env.sh", "every OpenShell image has the session environment")
+	assert.Equal(t, 3, strings.Count(bash, envLine), "the launcher, the login hook and the bashrc hook source it")
 
 	p := shellKindPlan(t, "zsh")
 	p.Target = "container"

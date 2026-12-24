@@ -19,6 +19,7 @@ func (r *run) buildStage(ctx context.Context) error {
 		return err
 	}
 	r.stage = stage
+	r.logRemovedLinks()
 	r.Log.Phase(PhasePass1, stage)
 	if err := r.Engine.Build(ctx, engine.BuildSpec{
 		ContextDir: r.Dir, Containerfile: r.res.Containerfile, Tags: []string{stage},

@@ -18,9 +18,9 @@ func TestCacheLayout(t *testing.T) {
 	require.NoError(t, c.StoreFacts(testDigest, "linux/arm/v7", Facts{}))
 
 	hex := strings.TrimPrefix(testDigest, "sha256:")
-	assert.FileExists(t, filepath.Join(c.Dir, "probe", "facts-v4", hex+"_linux-arm64.json"))
-	assert.FileExists(t, filepath.Join(c.Dir, "probe", "facts-v4", hex+"_linux-arm-v7.json"))
-	assert.FileExists(t, filepath.Join(c.Dir, "probe", "checks-v4", hex+"_linux-arm64", "go-0123456789ab.json"))
+	assert.FileExists(t, filepath.Join(c.Dir, "probe", "facts-v5", hex+"_linux-arm64.json"))
+	assert.FileExists(t, filepath.Join(c.Dir, "probe", "facts-v5", hex+"_linux-arm-v7.json"))
+	assert.FileExists(t, filepath.Join(c.Dir, "probe", "checks-v5", hex+"_linux-arm64", "go-0123456789ab.json"))
 
 	f, ok := c.LookupFacts(testDigest, "linux/arm64")
 	require.True(t, ok)
@@ -60,15 +60,7 @@ func TestCacheFormatVersion(t *testing.T) {
 	r, ok := c.LookupCheck(testDigest, "linux/arm64", "go", hash)
 	require.True(t, ok)
 	assert.Equal(t, bins, r.Bins)
-	assert.Equal(t, 4, FormatVersion)
-	// An entry of an earlier binary with a paths field stays readable.
-	path, err := c.checkPath(testDigest, "linux/arm64", "go", hash)
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(path, []byte(`{"component_key":"go","check_hash":"`+hash+`","status":"present","path":"/usr/bin/go",`+
-		`"paths":["/usr/bin/go"],"bins":[{"name":"go","paths":["/usr/bin/go"],"real":["/usr/lib/go/bin/go"]},{"name":"gofmt"}]}`), 0o644))
-	r, ok = c.LookupCheck(testDigest, "linux/arm64", "go", hash)
-	require.True(t, ok)
-	assert.Equal(t, bins, r.Bins)
+	assert.Equal(t, 5, FormatVersion)
 }
 
 func TestCacheMisses(t *testing.T) {

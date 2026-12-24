@@ -50,7 +50,7 @@ func TestResolveScriptRuns(t *testing.T) {
 	cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin"}
 	out, err := cmd.Output()
 	require.NoError(t, err)
-	res, err := ParseResolutions(out)
+	res, _, err := ParseResolutions(out)
 	require.NoError(t, err)
 	require.Len(t, res, 2)
 	real, err := filepath.EvalSymlinks(tool)
@@ -75,7 +75,7 @@ func TestResolveScriptWithoutCoreutils(t *testing.T) {
 	cmd.Env = []string{"PATH=" + dir}
 	out, err := cmd.Output()
 	require.NoError(t, err)
-	res, err := ParseResolutions(out)
+	res, _, err := ParseResolutions(out)
 	require.NoError(t, err, "output %q", out)
 	require.Len(t, res, 1)
 	assert.Equal(t, filepath.Join(dir, "tool"), res[0].Path)
@@ -97,16 +97,16 @@ func (e *deadlineEngine) Run(ctx context.Context, spec engine.RunSpec) ([]byte, 
 
 func TestResolveIsBounded(t *testing.T) {
 	eng := &deadlineEngine{Fake: fakeEngine()}
-	_, err := Resolve(context.Background(), eng, "img", "", &plan.Plan{})
+	_, _, err := Resolve(context.Background(), eng, "img", "", &plan.Plan{})
 	require.NoError(t, err)
 	assert.Greater(t, eng.deadline, time.Duration(0), "the resolution container has a deadline")
 	assert.LessOrEqual(t, eng.deadline, engine.HelperTimeout)
 }
 
 func TestParseResolutionsRejectsGarbage(t *testing.T) {
-	_, err := ParseResolutions([]byte("{not json\n"))
+	_, _, err := ParseResolutions([]byte("{not json\n"))
 	require.Error(t, err)
-	res, err := ParseResolutions([]byte("noise\n" + `{"component":"x","bin":"x","path":"/x","method":"command-v"}` + "\n"))
+	res, _, err := ParseResolutions([]byte("noise\n" + `{"component":"x","bin":"x","path":"/x","method":"command-v"}` + "\n"))
 	require.NoError(t, err)
 	assert.Len(t, res, 1)
 }

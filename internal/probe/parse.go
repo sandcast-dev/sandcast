@@ -18,14 +18,15 @@ const (
 	lineHomeRC = "homerc"
 	linePath   = "path"
 	lineEnv    = "env"
+	lineLinks  = "links"
+	lineHome   = "home"
 	lineCheck  = "check"
 	factsLines = 4
 )
 
 // rawCheck is one check line of the probe output. Timeout is set when the
 // check was stopped at the time limit, by timeout(1) or the script's
-// watchdog. The script also prints "paths", the hits of the first binary,
-// which bins holds as well, so the parser ignores them.
+// watchdog.
 type rawCheck struct {
 	Key     string    `json:"key"`
 	Exit    int       `json:"exit"`
@@ -54,14 +55,24 @@ type pathLine struct {
 	Dirs []string `json:"dirs"`
 }
 
+type linksLine struct {
+	Resolves bool `json:"resolves"`
+}
+
+type homeLine struct {
+	Path   string `json:"path"`
+	Target string `json:"target"`
+}
+
 type envLine struct {
 	Vars []EnvVar `json:"vars"`
 }
 
 // Parse reads the output of a probe script. facts is nil when the output has
 // no facts lines (a partial probe); when one facts line is present, the os,
-// pkgmgr, user and shells lines must be. The homerc, path and env lines are optional. Lines that do not start with "{" are ignored, unknown line types
-// too. A malformed JSON line, a duplicate line or an output without any probe
+// pkgmgr, user and shells lines must be. The homerc, path, links, home and
+// env lines are optional. Lines that do not start with "{" are ignored, unknown
+// line types too. A malformed JSON line, a duplicate line or an output without any probe
 // line is an error.
 func Parse(stdout []byte) (*Facts, []rawCheck, error) {
 	var (
@@ -109,6 +120,14 @@ func Parse(stdout []byte) (*Facts, []rawCheck, error) {
 			if len(facts.Path) == 0 {
 				facts.Path = nil
 			}
+		case lineLinks:
+			var ll linksLine
+			err = json.Unmarshal(line, &ll)
+			facts.ResolvesLinks = ll.Resolves
+		case lineHome:
+			var hl homeLine
+			err = json.Unmarshal(line, &hl)
+			facts.OvermountHome, facts.ResolvedHome = hl.Path, hl.Target
 		case lineEnv:
 			var el envLine
 			err = json.Unmarshal(line, &el)
@@ -135,7 +154,7 @@ func Parse(stdout []byte) (*Facts, []rawCheck, error) {
 		return nil, nil, errNoProbeLines
 	}
 	required := len(seen)
-	for _, optional := range []string{lineHomeRC, linePath, lineEnv} {
+	for _, optional := range []string{lineHomeRC, linePath, lineLinks, lineHome, lineEnv} {
 		if seen[optional] {
 			required--
 		}
@@ -182,6 +201,13 @@ func parseCheck(line []byte, keys map[string]bool) (rawCheck, error) {
 		if len(b.Real) != len(b.Paths) || len(b.Real) == 0 {
 			b.Real = nil
 		}
+		if len(b.Via) != len(b.Paths) || !slices.ContainsFunc(b.Via, func(v []string) bool { return len(v) > 0 }) {
+			b.Via = nil
+		}
+		for i, v := range b.Via {
+			b.Via[i] = orNil(v)
+		}
+		b.Dangling, b.Session = linksOf(b.Dangling), linksOf(b.Session)
 		bins = append(bins, b)
 	}
 	c.Bins = bins
@@ -214,4 +240,22 @@ func dedupe(in []string) []string {
 		}
 	}
 	return out
+}
+
+// linksOf gives an empty list and empty Via lists the value nil.
+func linksOf(links []Link) []Link {
+	if len(links) == 0 {
+		return nil
+	}
+	for i := range links {
+		links[i].Via = orNil(links[i].Via)
+	}
+	return links
+}
+
+func orNil(list []string) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	return list
 }

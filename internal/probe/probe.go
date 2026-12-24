@@ -27,6 +27,9 @@ type Options struct {
 	Now func() time.Time
 	// Offline skips the pull and uses the local image.
 	Offline bool
+	// OvermountHome is the overmount home of the image, "" for a target
+	// without one. The facts record the path it resolves to.
+	OvermountHome string
 }
 
 // Probe pulls ref for platform, reads its digest and returns the image facts
@@ -81,6 +84,11 @@ func Probe(ctx context.Context, eng engine.Engine, ref, platform string, reqs []
 	}
 
 	facts, cached := cache.LookupFacts(digest, platform)
+	// Facts recorded without a home, or for another one, do not say where this
+	// one leads.
+	if cached && opts.OvermountHome != "" && facts.OvermountHome != opts.OvermountHome {
+		facts, cached = nil, false
+	}
 	res.FactsFromCache = cached
 	var todo []Request
 	for _, r := range reqs {
@@ -95,13 +103,14 @@ func Probe(ctx context.Context, eng engine.Engine, ref, platform string, reqs []
 	stored := false
 	if !cached || len(todo) > 0 {
 		res.ContainerStarted = true
-		probed, checks, _, err := runProbe(ctx, eng, ref, platform, todo, runOptions{facts: !cached, requireAll: true})
+		probed, checks, _, err := runProbe(ctx, eng, ref, platform, todo, runOptions{facts: !cached, overmountHome: opts.OvermountHome, requireAll: true})
 		if err != nil {
 			return nil, err
 		}
 		if !cached {
 			facts = probed
 			facts.Reference, facts.Digest, facts.Platform = ref, digest, platform
+			facts.OvermountHome = opts.OvermountHome
 			facts.ProbedAt = now().UTC().Format(time.RFC3339)
 			storeErr = cache.StoreFacts(digest, platform, *facts)
 			stored = storeErr == nil
@@ -203,8 +212,8 @@ func normalize(reqs []Request) ([]Request, error) {
 			return nil, fmt.Errorf("probe: component %s has no check command", r.Key)
 		case strings.ContainsRune(r.Command, 0):
 			return nil, fmt.Errorf("probe: check of component %s contains a NUL byte", r.Key)
-		case slices.ContainsFunc(r.Bins, func(b string) bool { return !binname.Valid(b) }):
-			return nil, fmt.Errorf("probe: component %s has an invalid binary name in %q", r.Key, r.Bins)
+		case slices.ContainsFunc(slices.Concat(r.Bins, r.Provides), func(b string) bool { return !binname.Valid(b) }):
+			return nil, fmt.Errorf("probe: component %s has an invalid binary name in %q", r.Key, slices.Concat(r.Bins, r.Provides))
 		case !hashPattern.MatchString(r.Hash):
 			return nil, fmt.Errorf("probe: component %s has an invalid check hash %q", r.Key, r.Hash)
 		}
@@ -271,6 +280,8 @@ func samePlatform(a, b string) bool {
 type runOptions struct {
 	// facts adds the facts sections; their lines are then required.
 	facts bool
+	// overmountHome is the home the facts sections resolve.
+	overmountHome string
 	// requireAll makes a request without a check line an error.
 	requireAll bool
 }
@@ -301,7 +312,7 @@ func runProbe(ctx context.Context, eng engine.Engine, ref, platform string, reqs
 		Image:      ref,
 		Platform:   platform,
 		Entrypoint: "/bin/sh",
-		Script:     Script(reqs, ScriptOptions{Facts: o.facts}),
+		Script:     Script(reqs, ScriptOptions{Facts: o.facts, OvermountHome: o.overmountHome}),
 	}, deadline)
 	expired := errors.Is(runErr, engine.ErrRunTimeout)
 	if expired {

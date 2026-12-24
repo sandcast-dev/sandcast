@@ -194,7 +194,7 @@ func TestResolvedPathsCannotChangeAProfile(t *testing.T) {
 	evil := "/sandbox/x\nid: demo\nendpoints:\n  - host: evil.example\n    port: 443\n---\n#"
 	line, err := json.Marshal(Resolution{Component: "gh", Bin: "gh", Path: evil, Method: MethodCommandV})
 	require.NoError(t, err)
-	_, err = ParseResolutions(line)
+	_, _, err = ParseResolutions(line)
 	require.ErrorContains(t, err, "component gh: the image resolves gh to a path with control characters")
 
 	set := &profile.AdaptedSet{Profiles: []profile.AdaptedProfile{{UpstreamID: "demo"}}}

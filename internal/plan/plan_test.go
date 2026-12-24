@@ -94,6 +94,7 @@ func testProbe(wanted []Wanted) *probe.Result {
 			User:             probe.User{Name: "sandbox", UID: 1000, GID: 1000, Group: "sandbox", Home: "/sandbox", Shell: "/bin/bash"},
 			Shells:           []string{"/bin/bash", "/bin/sh"},
 			HomeRCResetsPath: []string{".bashrc"},
+			ResolvesLinks:    true,
 			ProbedAt:         "2026-10-08T12:00:00Z",
 		},
 		Checks: checks,
@@ -194,7 +195,7 @@ func TestBuildContent(t *testing.T) {
 	assert.Equal(t, []string{"go", "gofmt"}, p.Component("go").Bins)
 	assert.Equal(t, "1.25", p.Component("go").Check.Version)
 
-	assert.Equal(t, []Unresolved{{Key: "unknown-tool", Reason: "no component definition in any tier and no stored fragment", Optional: true}}, p.Unresolved)
+	assert.Equal(t, []Unresolved{{Key: "unknown-tool", Reason: "no component definition in any tier and no stored fragment", Optional: true, PathBins: []string{"unknown-tool"}}}, p.Unresolved)
 	assert.Empty(t, p.Blocking())
 
 	ids := []string{}
@@ -212,8 +213,8 @@ func TestBuildContent(t *testing.T) {
 	assert.Equal(t, ZshRCPath, p.Shell.RCPath)
 	// The relocation env sets ZDOTDIR image-wide for the zsh shell (R3),
 	// merged with the component env and sorted by name.
-	assert.Equal(t, []EnvVar{{Name: "GOPATH", Value: "/opt/go"}, {Name: "ZDOTDIR", Value: ZDotDir}}, p.Image.Env)
-	assert.Equal(t, []Dir{{Path: "/opt/go", Owner: "user"}}, p.Image.Dirs)
+	assert.Equal(t, []EnvVar{{Name: "GOPATH", Value: "/opt/go"}, {Name: UVPythonDirVar, Value: UVPythonDir}, {Name: "ZDOTDIR", Value: ZDotDir}}, p.Image.Env)
+	assert.Equal(t, []Dir{{Path: "/opt/go", Owner: "user"}, {Path: UVPythonDir, Owner: "user"}}, p.Image.Dirs)
 	assert.False(t, p.FinalUser.Created)
 }
 
@@ -1005,7 +1006,7 @@ func TestBuildMergesHarnessNeeds(t *testing.T) {
 	}}
 	p, err := Build(in)
 	require.NoError(t, err)
-	assert.Equal(t, []EnvVar{{Name: "CLAUDE_CONFIG_DIR", Value: "/opt/sandcast/claude-code"}, {Name: "GOPATH", Value: "/opt/go"}, {Name: "ZDOTDIR", Value: ZDotDir}}, p.Image.Env, "component env wins on a clash; relocation ZDOTDIR is added")
+	assert.Equal(t, []EnvVar{{Name: "CLAUDE_CONFIG_DIR", Value: "/opt/sandcast/claude-code"}, {Name: "GOPATH", Value: "/opt/go"}, {Name: UVPythonDirVar, Value: UVPythonDir}, {Name: "ZDOTDIR", Value: ZDotDir}}, p.Image.Env, "component env wins on a clash; relocation ZDOTDIR is added")
 	assert.Contains(t, p.Image.Dirs, Dir{Path: "/opt/sandcast/claude-code", Owner: "user"})
 	assert.Contains(t, p.Policy, "/opt/sandcast/claude-code")
 	require.Len(t, p.Harnesses, 1)
@@ -1292,7 +1293,8 @@ func TestBuildClearsBaseEnvUnderOvermount(t *testing.T) {
 	p, err := Build(in)
 	require.NoError(t, err)
 	env := envMap(p.Image.Env)
-	assert.Equal(t, []string{"UV_PYTHON_INSTALL_DIR", "VIRTUAL_ENV"}, p.Image.Cleared)
+	assert.Equal(t, []string{"VIRTUAL_ENV"}, p.Image.Cleared)
+	assert.Equal(t, UVPythonDir, env[UVPythonDirVar], "replaced, not cleared (spec 004 FR-020)")
 	for _, name := range p.Image.Cleared {
 		v, ok := env[name]
 		assert.True(t, ok, name)
@@ -1311,7 +1313,7 @@ func TestBuildClearsBaseEnvUnderOvermount(t *testing.T) {
 	assert.NotContains(t, notices, "HOME=/sandbox")
 
 	script := SessionEnvScriptFor(p)
-	assert.Contains(t, script, "\tunset UV_PYTHON_INSTALL_DIR VIRTUAL_ENV\n")
+	assert.Contains(t, script, "\tunset VIRTUAL_ENV\n")
 	assert.NotContains(t, script, "export VIRTUAL_ENV")
 	assert.Contains(t, script, "export PYTHONPATH='/usr/lib/extra'")
 
@@ -1352,7 +1354,7 @@ func TestBuildClearsBaseEnvEdges(t *testing.T) {
 		{Name: "CACHE_URL", Value: "file:///sandbox/.cache"},
 		{Name: "LD_LIBRARY_PATH_X", Value: "/opt/lib;/sandbox/lib"},
 		{Name: "PERL5LIB", Value: "/opt/perl;lib"},
-		{Name: "CLASSPATH", Value: "/sandbox/lib:src"},
+		{Name: "SRC_LIST", Value: "/sandbox/lib:src"},
 		{Name: "MANPATH", Value: ":/sandbox/.local/share/man:/opt/man"},
 		{Name: "NODE_PATH", Value: "/usr/lib/node_modules:"},
 		{Name: "OTHER_LIST", Value: "src:/opt/x"},
@@ -1373,7 +1375,7 @@ func TestBuildClearsBaseEnvEdges(t *testing.T) {
 	assert.NotContains(t, env, "MIRROR", "a URL outside the home is left as it is")
 	assert.NotContains(t, env, "LD_LIBRARY_PATH_X", "only LD_LIBRARY_PATH splits on ';'")
 	assert.NotContains(t, env, "PERL5LIB", "PERL5LIB has one absolute entry: only LD_LIBRARY_PATH splits on ';'")
-	assert.Equal(t, "src", env["CLASSPATH"], "only loader search paths drop relative entries")
+	assert.Equal(t, "src", env["SRC_LIST"], "only loader search paths drop relative entries")
 	assert.Equal(t, ":/opt/man", env["MANPATH"], "an empty MANPATH entry stands for the system default")
 	assert.Equal(t, "/usr/lib/node_modules", env["NODE_PATH"], "a loader path drops its empty entry without any entry under the home")
 	assert.NotContains(t, env, "OTHER_LIST", "another variable without an entry under the home is left as it is")
@@ -1433,6 +1435,12 @@ func TestSetImagePath(t *testing.T) {
 	assert.Len(t, notices, 1)
 	assert.Equal(t, []string{"/sandbox/.local/bin"}, hidden)
 	assert.Equal(t, []EnvVar{{Name: "PATH", Value: "/usr/bin:/bin"}}, setup.Env)
+	// With nothing to leave out, only $PATH is replaced, as ENV quotes it.
+	setup = ImageSetup{Env: []EnvVar{{Name: "PATH", Value: "/opt/tool/bin:$PATH"}}}
+	notices, hidden = set(&setup, []string{"/usr/bin", "/bin"}, "/sandbox")
+	assert.Empty(t, notices)
+	assert.Empty(t, hidden)
+	assert.Equal(t, []EnvVar{{Name: "PATH", Value: "/opt/tool/bin:/usr/bin:/bin"}}, setup.Env)
 	// A clean component PATH on a dirty base stays as it is: it never
 	// included the base image's entries.
 	setup = ImageSetup{Env: []EnvVar{{Name: "PATH", Value: "/opt/tool/bin:/usr/bin:/bin"}}}

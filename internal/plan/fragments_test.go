@@ -15,15 +15,23 @@ var testUser = FinalUser{Name: "sandbox", UID: 1000, GID: 1000, Group: "sandbox"
 func TestPackageFragments(t *testing.T) {
 	for _, pm := range []string{"apt-get", "dnf", "yum", "apk"} {
 		t.Run(pm, func(t *testing.T) {
-			got, err := PackageFragment(pm, []string{"zsh", "git", "zsh", "ca-certificates"})
+			got, err := PackageFragment(pm, []string{"zsh", "git", "zsh", "ca-certificates"}, PackageRepair{})
 			require.NoError(t, err)
 			testutil.Golden(t, "testdata/fragments/packages-"+pm+".golden", []byte(got))
+			got, err = PackageFragment(pm, []string{"zsh", "git", "curl~8.5"}, PackageRepair{
+				Packages: []string{"git", "curl~8.5"}, Bins: []string{"git", "curl"}, Path: []string{"/usr/bin", "/opt/my tools"}})
+			require.NoError(t, err)
+			testutil.Golden(t, "testdata/fragments/packages-"+pm+"-repair.golden", []byte(got))
 		})
 	}
-	empty, err := PackageFragment("apt-get", nil)
+	empty, err := PackageFragment("apt-get", nil, PackageRepair{})
 	require.NoError(t, err)
 	assert.Empty(t, empty)
-	_, err = PackageFragment("brew", []string{"x"})
+	_, err = PackageFragment("apt-get", []string{"git"}, PackageRepair{Packages: []string{"git; id"}})
+	assert.ErrorContains(t, err, "is not a valid package name")
+	_, err = PackageFragment("apt-get", []string{"git"}, PackageRepair{Packages: []string{"git"}, Bins: []string{"git; id"}})
+	assert.ErrorContains(t, err, "is not a valid binary name")
+	_, err = PackageFragment("brew", []string{"x"}, PackageRepair{})
 	assert.Error(t, err)
 }
 
@@ -63,11 +71,11 @@ func TestScriptFragment(t *testing.T) {
 // script cannot add Containerfile instructions outside its RUN line.
 func TestPackageFragmentRefusesInvalidNames(t *testing.T) {
 	for _, name := range []string{"curl;id", "curl\nRUN id", "curl git", "--allow-unauthenticated", "a>1", "$(id)"} {
-		_, err := PackageFragment("apt-get", []string{"git", name})
+		_, err := PackageFragment("apt-get", []string{"git", name}, PackageRepair{})
 		require.Error(t, err, "%q", name)
 		assert.Contains(t, err.Error(), "not a valid package name")
 	}
-	_, err := PackageFragment("apt-get", []string{"curl=8.5.0-2ubuntu10", "libc6:amd64", "g++"})
+	_, err := PackageFragment("apt-get", []string{"curl=8.5.0-2ubuntu10", "libc6:amd64", "g++"}, PackageRepair{})
 	require.NoError(t, err)
 }
 
