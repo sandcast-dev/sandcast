@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -261,12 +262,7 @@ func miseTools(p *plan.Plan) []string {
 	if _, err := toml.Decode(p.Mise.TOML, &cfg); err != nil {
 		return nil
 	}
-	tools := make([]string, 0, len(cfg.Tools))
-	for t := range cfg.Tools {
-		tools = append(tools, t)
-	}
-	sort.Strings(tools)
-	return tools
+	return slices.Sorted(maps.Keys(cfg.Tools))
 }
 
 // miseProjectCheck wraps a component check: it creates the directory dir with

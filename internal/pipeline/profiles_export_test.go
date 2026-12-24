@@ -13,11 +13,12 @@ import (
 
 	"github.com/rhuss/sandcast/internal/build"
 	"github.com/rhuss/sandcast/internal/engine"
+	"github.com/rhuss/sandcast/internal/engine/enginetest"
 )
 
 // imageServing returns a fake engine whose export run prints the files of
 // src the way the export script prints /usr/share/sandcast/profiles.
-func imageServing(t *testing.T, src string) *engine.Fake {
+func imageServing(t *testing.T, src string) *enginetest.Fake {
 	t.Helper()
 	var out strings.Builder
 	for _, name := range dirNames(t, src) {
@@ -29,8 +30,8 @@ func imageServing(t *testing.T, src string) *engine.Fake {
 }
 
 // imageOutput returns a fake engine whose runs print out.
-func imageOutput(out string) *engine.Fake {
-	return &engine.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) {
+func imageOutput(out string) *enginetest.Fake {
+	return &enginetest.Fake{RunFunc: func(engine.RunSpec) ([]byte, []byte, error) {
 		return []byte(out), nil, nil
 	}}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/rhuss/sandcast/internal/engine"
+	"github.com/rhuss/sandcast/internal/engine/enginetest"
 	"github.com/rhuss/sandcast/internal/manifest"
 	"github.com/rhuss/sandcast/internal/plan"
 )
@@ -83,7 +84,7 @@ func TestResolveScriptWithoutCoreutils(t *testing.T) {
 
 // deadlineEngine records whether runs carry a deadline.
 type deadlineEngine struct {
-	*engine.Fake
+	*enginetest.Fake
 	deadline time.Duration
 }
 

@@ -51,7 +51,7 @@ func TestCacheFormatVersion(t *testing.T) {
 	env := []EnvVar{{Name: "VIRTUAL_ENV", Value: "/sandbox/.venv"}}
 	bins := []BinHits{{Name: "go", Paths: []string{"/usr/bin/go"}, Real: []string{"/usr/lib/go/bin/go"}}, {Name: "gofmt"}}
 	require.NoError(t, c.StoreFacts(testDigest, "linux/arm64", Facts{PackageManager: "apt-get", HomeRCResetsPath: []string{".bashrc"}, Env: env}))
-	require.NoError(t, c.StoreCheck(testDigest, "linux/arm64", CheckResult{ComponentKey: "go", CheckHash: hash, Status: StatusPresent, Paths: []string{"/usr/bin/go"}, Bins: bins}))
+	require.NoError(t, c.StoreCheck(testDigest, "linux/arm64", CheckResult{ComponentKey: "go", CheckHash: hash, Status: StatusPresent, Bins: bins}))
 	f, ok := c.LookupFacts(testDigest, "linux/arm64")
 	require.True(t, ok)
 	assert.Equal(t, "apt-get", f.PackageManager)
@@ -59,9 +59,16 @@ func TestCacheFormatVersion(t *testing.T) {
 	assert.Equal(t, env, f.Env)
 	r, ok := c.LookupCheck(testDigest, "linux/arm64", "go", hash)
 	require.True(t, ok)
-	assert.Equal(t, []string{"/usr/bin/go"}, r.Paths)
 	assert.Equal(t, bins, r.Bins)
 	assert.Equal(t, 4, FormatVersion)
+	// An entry of an earlier binary with a paths field stays readable.
+	path, err := c.checkPath(testDigest, "linux/arm64", "go", hash)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, []byte(`{"component_key":"go","check_hash":"`+hash+`","status":"present","path":"/usr/bin/go",`+
+		`"paths":["/usr/bin/go"],"bins":[{"name":"go","paths":["/usr/bin/go"],"real":["/usr/lib/go/bin/go"]},{"name":"gofmt"}]}`), 0o644))
+	r, ok = c.LookupCheck(testDigest, "linux/arm64", "go", hash)
+	require.True(t, ok)
+	assert.Equal(t, bins, r.Bins)
 }
 
 func TestCacheMisses(t *testing.T) {

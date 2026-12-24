@@ -14,7 +14,7 @@ File: `.sandcast/manifest.yaml`. Schema: [contracts/manifest.schema.yaml](contra
 | `name` | string | yes | kebab-case, 1 to 63 chars; source of the image label and default image name. |
 | `base_image` | string | yes | Registry entry name or an image reference. A reference outside the registry yields a notice (FR-010). |
 | `engine` | enum `podman`, `docker` | no | Overrides auto-detection; the command-line flag overrides this (FR-005). |
-| `platform` | string `linux/<arch>` | no | Target platform; the command-line flag overrides this; default host platform (FR-026a). |
+| `platform` | string `linux/<arch>` | no | Target platform; the command-line flag overrides this; default: the architecture of the container engine's host (FR-026a, amended by FR-015 of spec 004). |
 | `components` | list of ComponentRef | yes | Keys unique; each must resolve in a tier. |
 | `harnesses` | list of HarnessRef | no | Each must name a known adapter. |
 | `shell` | Shell | no | Curated shell configuration. |

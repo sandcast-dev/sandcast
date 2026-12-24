@@ -135,14 +135,12 @@ type CheckResult struct {
 	ComponentKey string `json:"component_key" yaml:"component_key"`
 	CheckHash    string `json:"check_hash" yaml:"check_hash"`
 	Status       Status `json:"status" yaml:"status"`
-	// Path is the location of the component's first binary, if found.
+	// Path is what command -v finds for the component's first binary, if
+	// anything: its first PATH hit, a shell builtin or an alias.
 	Path string `json:"path" yaml:"path"`
-	// Paths lists every PATH hit of the component's first binary, in PATH
-	// order (R-02). Path is Paths[0] unless command -v found a builtin or
-	// alias.
-	Paths []string `json:"paths,omitempty" yaml:"paths,omitempty"`
 	// Bins lists the PATH hits and their resolved targets of every binary of
-	// the component, the first one primary (T060).
+	// the component, the first one primary (T060). Bins[0] is the only source of the
+	// primary binary's hits.
 	Bins []BinHits `json:"bins,omitempty" yaml:"bins,omitempty"`
 	// Version is the version parsed from Output.
 	Version string `json:"version" yaml:"version"`
@@ -189,9 +187,6 @@ func evaluateRaw(req Request, raw rawCheck) CheckResult {
 			fmt.Sprintf("timeout: the check did not finish within %s", CheckTimeout))
 	} else {
 		r = Evaluate(req, raw.Exit, raw.Path, raw.Out)
-	}
-	if len(raw.Paths) > 0 {
-		r.Paths = raw.Paths
 	}
 	if len(raw.Bins) > 0 {
 		r.Bins = raw.Bins

@@ -107,11 +107,10 @@ type RelocationNotice struct {
 	To string `yaml:"to,omitempty" json:"to,omitempty"`
 }
 
-// Hidden reports whether the workspace rule found every copy of the tool
-// under the overmount home: the tool counts as missing and its hits are the
-// ignored paths. plan.Build reports such a tool as re-provisioned when its
-// installer, or a stored fragment, provisions it, and as hidden when
-// nothing can.
+// Hidden reports whether every PATH hit of one of the tool's binaries is
+// hidden: the tool counts as missing and its hits are the ignored paths.
+// plan.Build reports such a tool as re-provisioned when its installer, or a
+// stored fragment, provisions it, and as hidden when nothing can.
 func (e DeltaEntry) Hidden() bool {
 	return e.Status == string(probe.StatusMissing) && len(e.IgnoredPaths) > 0
 }
@@ -221,9 +220,9 @@ type DeltaEntry struct {
 	// LockedVersion is the version mise.lock locks for the target platform
 	// (mise components with a lock entry only).
 	LockedVersion string `yaml:"locked_version,omitempty" json:"locked_version,omitempty"`
-	// IgnoredPaths are binary paths the workspace rule discarded because
-	// they lie under the overmount home. With Status missing they are every
-	// hit of the tool (Hidden), which plan.Build reports as re-provisioned.
+	// IgnoredPaths are the hidden PATH hits: the ones that lie under the
+	// overmount home. With Status missing they are every
+	// hit of a binary (Hidden), which plan.Build reports as re-provisioned.
 	IgnoredPaths []string `yaml:"ignored_paths,omitempty" json:"ignored_paths,omitempty"`
 	Action       string   `yaml:"action" json:"action"`
 	// Notices explain decisions that depart from a plain present or

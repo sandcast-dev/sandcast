@@ -55,7 +55,7 @@ func TestParse(t *testing.T) {
 				`{"type":"check","key":"go","exit":0,"path":"","paths":[],"out":""}` + "\n",
 			facts: func() *Facts { f := *debian; f.HomeRCResetsPath = []string{".bashrc"}; return &f }(),
 			checks: []rawCheck{
-				{Key: "python", Path: "/sandbox/.uv/bin/python3", Paths: []string{"/sandbox/.uv/bin/python3", "/usr/bin/python3"}, Out: "Python 3.14.3"},
+				{Key: "python", Path: "/sandbox/.uv/bin/python3", Out: "Python 3.14.3"},
 				{Key: "go"},
 			},
 		},
@@ -86,7 +86,7 @@ func TestParse(t *testing.T) {
 				`"bins":[{"name":"python","paths":["/usr/local/bin/python"],"real":["/sandbox/.uv/python/bin/python3.14"]},` +
 				`{"name":"pip","paths":["/usr/bin/pip","/opt/pip"],"real":["/usr/bin/pip"]},{"name":"uv","paths":[],"real":[]},{"name":"","paths":["/x"]}],"out":""}`,
 			checks: []rawCheck{{
-				Key: "python", Path: "/usr/local/bin/python", Paths: []string{"/usr/local/bin/python"},
+				Key: "python", Path: "/usr/local/bin/python",
 				Bins: []BinHits{
 					{Name: "python", Paths: []string{"/usr/local/bin/python"}, Real: []string{"/sandbox/.uv/python/bin/python3.14"}},
 					{Name: "pip", Paths: []string{"/usr/bin/pip", "/opt/pip"}},
@@ -137,8 +137,7 @@ func TestParse(t *testing.T) {
 	}
 }
 
-// TestEvaluateRawKeepsHits checks that a check line's PATH hits and the
-// per-binary hits with their resolved targets reach the CheckResult, which
+// TestEvaluateRawKeepsHits checks that a check line's per-binary hits with their resolved targets reach the CheckResult, which
 // the workspace rule judges, for a finished and a timed-out check.
 func TestEvaluateRawKeepsHits(t *testing.T) {
 	bins := []BinHits{
@@ -147,13 +146,11 @@ func TestEvaluateRawKeepsHits(t *testing.T) {
 	}
 	r := req("python", "")
 	for _, timeout := range []bool{false, true} {
-		got := evaluateRaw(r, rawCheck{Key: "python", Path: "/usr/local/bin/python", Paths: []string{"/usr/local/bin/python"}, Bins: bins, Out: "Python 3.14.3", Timeout: timeout})
-		assert.Equal(t, []string{"/usr/local/bin/python"}, got.Paths, "timeout %v", timeout)
+		got := evaluateRaw(r, rawCheck{Key: "python", Path: "/usr/local/bin/python", Bins: bins, Out: "Python 3.14.3", Timeout: timeout})
 		assert.Equal(t, bins, got.Bins, "timeout %v", timeout)
 	}
 	// A binary without hits stays in Bins, so the workspace rule sees it.
 	got := evaluateRaw(r, rawCheck{Key: "python", Exit: 127, Bins: []BinHits{{Name: "python"}}})
 	assert.Equal(t, StatusMissing, got.Status)
-	assert.Nil(t, got.Paths)
 	assert.Equal(t, []BinHits{{Name: "python"}}, got.Bins)
 }

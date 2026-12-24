@@ -3,13 +3,16 @@ package profile
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/rhuss/sandcast/internal/fsutil"
+	"github.com/rhuss/sandcast/internal/safetext"
 	"github.com/rhuss/sandcast/internal/version"
 )
 
@@ -75,11 +78,7 @@ func Adapt(set Set, binaries map[string][]string, opts AdaptOptions) (*AdaptedSe
 	}
 	suffix := opts.Suffix || scope == ScopePlatform
 
-	ids := make([]string, 0, len(binaries))
-	for id := range binaries {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	ids := slices.Sorted(maps.Keys(binaries))
 
 	out := &AdaptedSet{
 		Index: Index{
@@ -197,6 +196,11 @@ func (ap *AdaptedProfile) header() string {
 	}
 	if ap.Flagged {
 		lines = append(lines, "# Flagged:      "+ap.FlagReason)
+	}
+	// A line end in a value, for example in the reason that an existing image
+	// carries, must not end the comment.
+	for i := range lines {
+		lines[i] = safetext.Escape(lines[i])
 	}
 	return strings.Join(lines, "\n") + "\n\n"
 }

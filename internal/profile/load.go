@@ -3,8 +3,10 @@ package profile
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -198,7 +200,7 @@ func rejectNullAt(value any, remaining, location, want string) error {
 				}
 			}
 		case map[string]any:
-			for _, k := range sortedKeys(v) {
+			for _, k := range slices.Sorted(maps.Keys(v)) {
 				if err := rejectNullAt(v[k], rest, fmt.Sprintf("%s[%q]", location, k), want); err != nil {
 					return err
 				}

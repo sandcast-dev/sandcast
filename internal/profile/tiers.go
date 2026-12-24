@@ -3,8 +3,9 @@ package profile
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
-	"sort"
+	"slices"
 
 	"github.com/rhuss/sandcast/internal/fsutil"
 	"github.com/rhuss/sandcast/internal/version"
@@ -48,12 +49,7 @@ type Set map[string]Entry
 
 // IDs returns the profile ids of the set, sorted.
 func (s Set) IDs() []string {
-	ids := make([]string, 0, len(s))
-	for id := range s {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	return ids
+	return slices.Sorted(maps.Keys(s))
 }
 
 // Entries returns the entries of the set sorted by id.

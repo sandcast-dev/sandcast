@@ -3,6 +3,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/rhuss/sandcast/internal/probe"
 	"github.com/rhuss/sandcast/internal/profile"
 	"github.com/rhuss/sandcast/internal/registry"
+	"github.com/rhuss/sandcast/internal/safetext"
 	"github.com/rhuss/sandcast/internal/shell"
 	"github.com/rhuss/sandcast/internal/version"
 )
@@ -202,8 +204,13 @@ type Inputs struct {
 
 // LockError reports lockfile gaps for the selected platform; plan exits 2.
 type LockError struct {
-	Platform string
-	Errors   []mise.ToolError
+	// MisePlatform is the mise platform name.
+	MisePlatform string
+	Errors       []mise.ToolError
+	// Platform is the build platform and PlatformOrigin where it came from
+	// ("engine host", "sandcast binary") when nobody chose it. The pipeline
+	// sets them.
+	Platform, PlatformOrigin string
 }
 
 func (e *LockError) Error() string {
@@ -211,7 +218,12 @@ func (e *LockError) Error() string {
 	for _, te := range e.Errors {
 		parts = append(parts, te.Error())
 	}
-	return fmt.Sprintf("the lockfile does not cover %s:\n  %s", e.Platform, strings.Join(parts, "\n  "))
+	text := fmt.Sprintf("the lockfile does not cover %s:\n  %s", e.MisePlatform, strings.Join(parts, "\n  "))
+	if e.PlatformOrigin != "" {
+		text += fmt.Sprintf("\nthe platform %s was taken from the %s, because neither --platform nor the manifest names one; run \"sandcast lock --platform %s\" to add it to the lockfile",
+			e.Platform, e.PlatformOrigin, e.Platform)
+	}
+	return text
 }
 
 // ReferenceError reports a component that references an unknown profile id.
@@ -533,6 +545,13 @@ func Build(in Inputs) (*Plan, error) {
 	sort.Slice(p.ProbeDelta, func(i, j int) bool { return p.ProbeDelta[i].ComponentKey < p.ProbeDelta[j].ComponentKey })
 	sort.Slice(p.Components, func(i, j int) bool { return p.Components[i].Key < p.Components[j].Key })
 	sort.Slice(p.Unresolved, func(i, j int) bool { return p.Unresolved[i].Key < p.Unresolved[j].Key })
+	// Notices without a kind and reasons can quote the base image too.
+	for i, n := range p.Notices {
+		p.Notices[i] = safetext.Escape(n)
+	}
+	for i := range p.Unresolved {
+		p.Unresolved[i].Reason = safetext.Escape(p.Unresolved[i].Reason)
+	}
 	return p, nil
 }
 
@@ -831,7 +850,7 @@ func imageSetupOf(installed []*component.Component) ImageSetup {
 		}
 	}
 	setup.Env = sortedEnv(env)
-	for _, k := range sortedKeys(dirs) {
+	for _, k := range slices.Sorted(maps.Keys(dirs)) {
 		setup.Dirs = append(setup.Dirs, Dir{Path: k, Owner: dirs[k]})
 	}
 	return setup
@@ -863,7 +882,7 @@ func mergeHarnessNeeds(setup *ImageSetup, harnesses []Harness) {
 	}
 	setup.Env = sortedEnv(env)
 	setup.Dirs = []Dir{}
-	for _, k := range sortedKeys(dirs) {
+	for _, k := range slices.Sorted(maps.Keys(dirs)) {
 		setup.Dirs = append(setup.Dirs, Dir{Path: k, Owner: dirs[k]})
 	}
 }
@@ -882,19 +901,10 @@ func envMap(env []EnvVar) map[string]string {
 // env merge (components, harnesses, relocation) ends with it.
 func sortedEnv(m map[string]string) []EnvVar {
 	out := make([]EnvVar, 0, len(m))
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		out = append(out, EnvVar{Name: k, Value: m[k]})
 	}
 	return out
-}
-
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // checkPlatformEntries fails for mise components whose lock entry exists
@@ -916,7 +926,7 @@ func checkPlatformEntries(lock *mise.Lockfile, wanted []Wanted, platform string)
 	if len(gaps) == 0 {
 		return nil
 	}
-	return &LockError{Platform: platform, Errors: lock.Check(gaps, platform)}
+	return &LockError{MisePlatform: platform, Errors: lock.Check(gaps, platform)}
 }
 
 func checkLock(lock *mise.Lockfile, tools []mise.Tool, platform string) error {
@@ -926,10 +936,10 @@ func checkLock(lock *mise.Lockfile, tools []mise.Tool, platform string) error {
 			errs = append(errs, mise.ToolError{Key: t.Key, Tool: t.Tool, Platform: platform,
 				Reason: fmt.Sprintf("no %s; run \"sandcast lock\"", LockPathRel)})
 		}
-		return &LockError{Platform: platform, Errors: errs}
+		return &LockError{MisePlatform: platform, Errors: errs}
 	}
 	if errs := lock.Check(tools, platform); len(errs) > 0 {
-		return &LockError{Platform: platform, Errors: errs}
+		return &LockError{MisePlatform: platform, Errors: errs}
 	}
 	return nil
 }
@@ -945,11 +955,10 @@ func profilesOf(installed []*component.Component, set profile.Set) ([]Profile, e
 		}
 	}
 	out := make([]Profile, 0, len(ids))
-	for id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
 		e := set[id]
 		out = append(out, Profile{ID: id, Tier: string(e.Tier), SourceFile: e.SourceFile, AdaptedID: id})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
 }
 

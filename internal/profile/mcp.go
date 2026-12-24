@@ -2,6 +2,7 @@ package profile
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
 	"net/url"
 	"path"
@@ -114,7 +115,7 @@ func mcpProfile(s manifest.MCPServer, id, host string, port uint32, agentBinarie
 		Binaries:    slices.Clone(agentBinaries),
 	}
 	var envVars []string
-	for _, k := range manifest.SortedKeys(s.Env) {
+	for _, k := range slices.Sorted(maps.Keys(s.Env)) {
 		if v, ok := MCPCredentialVar(k, s.Env[k]); ok && !slices.Contains(envVars, v) {
 			envVars = append(envVars, v)
 		}

@@ -80,7 +80,7 @@ targets:
     image: localhost/sandcast-it-gateway
 `)
 	removeImages(t, "podman", "localhost/sandcast-it-gateway:latest")
-	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform()).code)
+	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform(t)).code)
 	require.Zero(t, sandcast(t, dir, nil, "build", "--verify").code)
 
 	require.Zero(t, sandcast(t, dir, env, "profiles", "import", "--scope", "workspace").code)
@@ -124,7 +124,7 @@ targets:
     image: localhost/sandcast-it-harness
 `)
 	removeImages(t, "podman", "localhost/sandcast-it-harness:latest")
-	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform()).code)
+	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform(t)).code)
 	require.Zero(t, sandcast(t, dir, nil, "build", "--verify").code)
 	require.Zero(t, sandcast(t, dir, env, "profiles", "import").code)
 	out, err := openshell(t, env, "profile", "list")
@@ -250,7 +250,7 @@ func TestGatewaySession(t *testing.T) {
 	img := "localhost/sandcast-it-gateway-session:latest"
 	dir := project(t, sessionManifest("sc-gw-session", "localhost/sandcast-it-gateway-session"))
 	removeImages(t, "podman", img)
-	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform()).code)
+	require.Zero(t, sandcast(t, dir, nil, "lock", "--platform", hostPlatform(t)).code)
 	require.Zero(t, sandcast(t, dir, nil, "build", "--verify").code)
 
 	name := "sc-gw-session"

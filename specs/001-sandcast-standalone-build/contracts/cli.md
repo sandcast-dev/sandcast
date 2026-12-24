@@ -24,7 +24,7 @@ Binary name `sandcast`. Every command accepts `--project <dir>` (default: neares
 
 `sandcast plan` and `sandcast build` fail with exit 2 and no partial output when the manifest schema version is unsupported, when the lockfile lacks the selected platform, or when the plan has conflicts.
 
-Platform precedence (FR-026a): `--platform` flag, then manifest `platform`, then the host's `GOOS/GOARCH` mapped to `linux/<arch>`.
+Platform precedence (FR-026a): `--platform` flag, then manifest `platform`, then `linux/<arch>` of the container engine's host (amended by FR-015 of spec 004; the platform of the sandcast binary when the engine does not answer).
 
 ## Phase 2: capture and harness
 

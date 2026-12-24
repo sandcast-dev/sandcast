@@ -116,7 +116,7 @@ func TestLoginLauncherDropsLogin(t *testing.T) {
 		{[]string{"-lc", "echo LC; exit 7"}, nil},
 	} {
 		cmd := exec.Command(sh, append([]string{launcher}, tc.args...)...)
-		cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Dir(bash) + ":/usr/bin:/bin", "TERM=dumb"}
+		cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Dir(bash) + ":/usr/bin:/bin", "TERM=dumb", "LC_ALL=C"}
 		out, err := cmd.CombinedOutput()
 		assert.NotContains(t, string(out), "PWNED", "%v: no $HOME startup or logout file runs: %s", tc.args, out)
 		for _, w := range tc.want {
@@ -175,7 +175,7 @@ func TestLoginLauncherGuardForInteractiveOnly(t *testing.T) {
 	} {
 		cmd := exec.Command(sh, append([]string{launcher}, tc.args...)...)
 		// An inherited guard must be removed too.
-		cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Dir(bash) + ":/usr/bin:/bin", "TERM=dumb", "SANDCAST_SHELL_PID=999999"}
+		cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Dir(bash) + ":/usr/bin:/bin", "TERM=dumb", "LC_ALL=C", "SANDCAST_SHELL_PID=999999"}
 		if tc.stdin != "" {
 			cmd.Stdin = strings.NewReader(tc.stdin)
 		}
@@ -225,7 +225,7 @@ func TestLoginLauncherLoadsRCFile(t *testing.T) {
 	require.NoError(t, os.WriteFile(launcher, []byte(LoginLauncher(rc, "")), 0o755))
 
 	cmd := exec.Command(sh, launcher, "-i", "-c", "alias myll; echo CMD_RAN")
-	cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Dir(bash) + ":/usr/bin:/bin", "TERM=dumb"}
+	cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Dir(bash) + ":/usr/bin:/bin", "TERM=dumb", "LC_ALL=C"}
 	out, _ := cmd.CombinedOutput()
 	assert.Contains(t, string(out), "RCFILE_LOADED", "the baked rcfile is executed: %s", out)
 	assert.Contains(t, string(out), "myll='ls -l'", "the baked alias is active: %s", out)
@@ -283,7 +283,7 @@ func TestShLoginLauncherDropsLogin(t *testing.T) {
 		{[]string{"-c", "exit 7"}, ""},
 	} {
 		cmd := exec.Command(sh, append([]string{launcher}, tc.args...)...)
-		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "TERM=dumb"}
+		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "TERM=dumb", "LC_ALL=C"}
 		out, err := cmd.CombinedOutput()
 		assert.NotContains(t, string(out), "PWNED", "%v: no $HOME/.profile runs: %s", tc.args, out)
 		if tc.want == "" {
@@ -346,7 +346,7 @@ func TestLaunchersSourceSessionEnv(t *testing.T) {
 		launcher := filepath.Join(dir, name)
 		require.NoError(t, os.WriteFile(launcher, []byte(text), 0o755))
 		cmd := exec.Command(sh, launcher, "-c", `echo "MISE=[$MISE_DATA_DIR] PATH=[$PATH]"`)
-		cmd.Env = []string{"HOME=" + dir, "PATH=" + filepath.Dir(bash) + ":/usr/bin:/bin", "TERM=dumb"}
+		cmd.Env = []string{"HOME=" + dir, "PATH=" + filepath.Dir(bash) + ":/usr/bin:/bin", "TERM=dumb", "LC_ALL=C"}
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "%s: %s", name, out)
 		assert.Equal(t, "MISE=[/opt/mise] PATH=[/opt/mise/shims:"+filepath.Dir(bash)+":/usr/bin:/bin]\n", string(out), name)

@@ -38,7 +38,7 @@ Every command accepts these flags.
 
 ## Output conventions
 
-Human-readable output goes to stdout as aligned tables or `key: value` lines. Progress lines, notices and diagnostics go to stderr, for example `probe cache hit: no container started` or `notice: podman not found on PATH; using docker`.
+Human-readable output goes to stdout as aligned tables or `key: value` lines. Control characters in text from a base image, a build or a check are shown in an escaped form such as `\x1b`, except in the raw engine output of `--verbose`. Progress lines, notices and diagnostics go to stderr, for example `probe cache hit: no container started` or `notice: podman not found on PATH; using docker`.
 
 With `--json`, a command prints exactly one JSON document to stdout, with two-space indentation. Diagnostics still go to stderr. These commands support `--json`: `version`, `manifest validate`, `base-images list`, `components list`, `components show`, `components match`, `components refresh`, `lock`, `probe`, `plan`, `build`, `verify`, `profiles lint`, `profiles export`, `profiles import`, `harness list`, `harness discover`, `skills install`, `skills check` and `fragments list`. The commands that change files on request (`init`, `manifest set-shell`, `fragments write`, `promote`, `learnings add`) print one confirmation line and ignore `--json`.
 
@@ -48,7 +48,17 @@ Errors are printed as `sandcast: <message>` on stderr. A command that has alread
 
 Commands that work on one target take `--target openshell` or `--target container`. The default is `openshell` when the manifest declares it, otherwise `container`. A target the manifest does not declare exits 2.
 
-Commands that pull or build images take `--platform linux/amd64` or `--platform linux/arm64`. The platform is selected in this order: the `--platform` flag, the manifest field `platform`, then the host architecture as `linux/<arch>`. The plan records the value and its source (`flag`, `manifest` or `host`). The platform need not match the machine the container engine runs on; the [cross-architecture guide](guides/cross-arch.md) covers Rosetta, remote podman connections (`CONTAINER_CONNECTION`) and CI, and the `emulation` notice for components that fail under emulation.
+Commands that pull or build images take `--platform linux/amd64` or `--platform linux/arm64`. The platform is selected in this order: the `--platform` flag, the manifest field `platform`, then the default. The plan records the value and its source (`flag`, `manifest` or `host` for the default). The platform need not match the machine the container engine runs on; the [cross-architecture guide](guides/cross-arch.md) covers Rosetta, remote podman connections (`CONTAINER_CONNECTION`) and CI, and the `emulation` notice for components that fail under emulation.
+
+#### The default platform
+
+Without a flag and a manifest platform, `lock`, `probe`, `plan` and `build` use `linux/<arch>` of the machine the container engine runs containers on (`podman info` or `docker info`). For a remote connection that is the remote machine, so the image is built natively there. When the engine does not answer within 15 seconds, sandcast uses the architecture of its own binary and says so on stderr:
+
+```text
+the container engine did not report its architecture (<reason>); using linux/arm64 of the sandcast binary
+```
+
+`sandcast lock` works without an engine in the same way. When the lockfile lacks the default platform, `plan` and `build` exit 2; the message says where the platform came from and names the `sandcast lock --platform <platform>` command that adds it.
 
 ## Core build
 
@@ -67,7 +77,7 @@ sandcast init [flags]
 | `--target <openshell\|container>` | `openshell` | The target the skeleton declares. |
 | `--force` | off | Overwrite an existing manifest. |
 | `--image <name[:tag]>` | `localhost/<name>` | Target image. A tag is written to `targets.<target>.tag`; a digest is refused. |
-| `--platform <linux/amd64\|linux/arm64>` | unset (the host at plan time) | Writes the manifest's `platform`. |
+| `--platform <linux/amd64\|linux/arm64>` | unset (the engine host at plan time) | Writes the manifest's `platform`. |
 | `--push` | off | Writes `targets.<target>.push: true`, so every build pushes the image. |
 
 `init` works in `--project` or the current directory, never searches ancestors and never asks questions. The skeleton declares the image for the chosen target and an empty component list. An existing manifest without `--force` exits 2, and so does an unsupported `--platform` or an invalid `--image`.
@@ -199,7 +209,7 @@ sandcast lock [--platform <platform>]... [--bump]
 
 | Flag | Default | Meaning |
 |------|---------|---------|
-| `--platform <platform>` | the manifest `platform`, else the host | `linux/amd64` or `linux/arm64`. Repeat the flag or separate values with commas to lock several platforms. |
+| `--platform <platform>` | the manifest `platform`, else the [engine host's](#the-default-platform) | `linux/amd64` or `linux/arm64`. Repeat the flag or separate values with commas to lock several platforms. |
 | `--bump` | off | Re-resolve fuzzy versions such as `latest` or `1.25` to the newest matching release. Without it, versions already in the lockfile are kept. |
 
 `lock` runs `mise lock` in a temporary workspace that is isolated from your own mise configuration. When one tool cannot be locked (for example offline or without a matching release), the others are still locked, the failed ones are listed, and the command exits 1. A missing host mise or one older than 2026.9.16 exits 3.
@@ -219,7 +229,7 @@ sandcast probe [<ref>] [flags]
 
 | Flag | Default | Meaning |
 |------|---------|---------|
-| `--platform <platform>` | the manifest `platform`, else the host | Platform to pull and probe. |
+| `--platform <platform>` | the manifest `platform`, else the [engine host's](#the-default-platform) | Platform to pull and probe. |
 | `--target <openshell\|container>` | the default target | Target whose components are checked. |
 | `--no-cache` | off | Discard the cached results for this image digest and platform, and probe again. |
 
@@ -236,7 +246,7 @@ sandcast plan [flags]
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `--target <openshell\|container>` | the default target | Target to plan. |
-| `--platform <platform>` | the manifest `platform`, else the host | Target platform. |
+| `--platform <platform>` | the manifest `platform`, else the [engine host's](#the-default-platform) | Target platform. |
 | `--no-cache` | off | Discard the cached probe results for the base image digest and probe again. |
 | `--out <dir>` | `.sandcast/build/<target>` | Write the plan outputs into this directory instead. |
 
@@ -244,7 +254,8 @@ sandcast plan [flags]
 
 ```console
 $ sandcast plan
-probing ghcr.io/nvidia/openshell-community/sandboxes/base:latest for linux/arm64
+planning demo for the openshell target
+probing ghcr.io/nvidia/openshell-community/sandboxes/base:latest for linux/arm64 (pulling the image if needed)
 probe cache hit: no container started
 target:           openshell
 platform:         linux/arm64 (from host)
@@ -275,13 +286,13 @@ wrote .sandcast/build/openshell/plan.yaml
 
 With `--json`, the command prints the plan itself, with the same fields as `plan.yaml`.
 
-Each `probe_delta` entry of a mise component that `mise.lock` locks for the target platform carries `locked_version`, and entries the workspace rule changed carry `ignored_paths`. Notices with a kind have the form `<kind>: <component or image>: <message>`, follow the other notices sorted by kind and component, and appear as `notice:` lines:
+Each `probe_delta` entry of a mise component that `mise.lock` locks for the target platform carries `locked_version`, and entries the workspace rule changed carry the hidden `PATH` hits as `ignored_paths`. Notices with a kind have the form `<kind>: <component or image>: <message>`, follow the other notices sorted by kind and component, and appear as `notice:` lines:
 
 | Kind | Meaning |
 |------|---------|
 | `lockfile-shadow` | The base image has a different version than `mise.lock`; the locked version is installed. |
-| `unknown-version` | The base image's version could not be read, or came from a copy under the overmount home; the locked version is installed. |
-| `workspace-path` | OpenShell target: the first `PATH` hit of a binary (by its path or the file it resolves to) lies under the overmount home (`base_image.overmount_home`) while another copy decides, a base image `PATH` entry under the overmount home or not absolute (`.`, `bin`, `~/.local/bin`) is left out of the image `PATH` and the session `PATH`, or a base image variable that names a path under the overmount home (`VIRTUAL_ENV=/sandbox/.venv`) is cleared or keeps only its entries outside it. A binary hidden at every hit is reported as a relocation notice instead (`reprovisioned`, or `hidden` when nothing can install it). |
+| `unknown-version` | The base image's version could not be read, or came from a hidden hit (under the overmount home); the locked version is installed. |
+| `workspace-path` | OpenShell target: the first `PATH` hit of a binary is hidden (its path or the file it resolves to lies under the overmount home, `base_image.overmount_home`) while another copy decides; a link into the home from outside is not skipped at run time, and the notice says so; a base image `PATH` entry under the overmount home or not absolute (`.`, `bin`, `~/.local/bin`) is left out of the image `PATH` and the session `PATH`; or a base image variable that names a path under the overmount home (`VIRTUAL_ENV=/sandbox/.venv`) is cleared or keeps only its entries outside it. A binary hidden at every hit is reported as a relocation notice instead (`reprovisioned`, or `hidden` when nothing can install it). |
 | `home-rc-path` | Container target only: a home directory rc file of the base image resets `PATH`. In OpenShell images no shell reads a home rc file, so none is reported. |
 | `reference` | A target image is a Docker Hub reference without a namespace; the notice names the reference it resolves to (`docker.io/library/<name>`). |
 
@@ -300,15 +311,17 @@ sandcast build [flags]
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `--target <openshell\|container>` | the default target | Target to build. |
-| `--platform <platform>` | the manifest `platform`, else the host | Target platform. |
+| `--platform <platform>` | the manifest `platform`, else the [engine host's](#the-default-platform) | Target platform. |
 | `--verify` | off | Run every component check in the built image afterwards, plus the session checks for the OpenShell target (see [sandcast verify](#sandcast-verify)). |
-| `--push` | the target field `push` | Push the final image. An explicit `--push` or `--push=false` overrides the target field `push`. |
+| `--push` | the target field `push` | Push the final image. With `--verify`, the push starts only after every check has passed. An explicit `--push` or `--push=false` overrides the target field `push`. |
 | `--no-cache-layers` | off | Build pass 1 without the engine layer cache. |
 | `--keep-stage` | off | Keep the pass-1 image as `<image>:sandcast-stage`. |
 
 `build` runs the plan first, using the probe cache. It refuses to start with exit 2 when the plan has binary conflicts or blocking unresolved components; optional unresolved components are skipped with a message. Every plan notice is printed to stderr as `notice: ...` before the build starts, including each dotfile relocated and each component re-provisioned because of the OpenShell home overmount. Pass 1 builds the full image under a per-run stage tag, `<image>:sandcast-stage-<random>`, so a concurrent build of the same image name does not replace it between the passes. sandcast then resolves every component binary inside that image, writes the adapted profiles, and pass 2 adds them under `/usr/share/sandcast/profiles` together with the `io.sandcast.*` labels under the final tag. The [build guide](guides/build.md) describes each step.
 
-A failed build exits 1, leaves `Containerfile` and `build.log` in the build directory, and is never retried. Without `--verbose` it prints the last 25 lines of `build.log` to stderr. When pass 1 completed and a later step failed, the pass-1 image is kept as `<image>:sandcast-debug`. With `--verify`, a failed check also exits 1 after every result has been reported.
+A failed build exits 1, leaves `Containerfile` and `build.log` in the build directory, and is never retried. Without `--verbose` it prints the last 25 lines of `build.log` to stderr. When pass 1 completed and a later step failed, the pass-1 image is kept as `<image>:sandcast-debug`. With `--verify`, a failed check also exits 1 after every result has been reported. A requested push is then skipped, and so it is when verify cannot run: the report says `pushed: false`, and the image stays in local storage under its final tag for inspection. Without `--verify`, the push follows the credential scan of the build outputs.
+
+The phases before the build lock are announced on stderr (`planning ...`, `probing ...`, `building ...`). From then on, `build.log` names the current phase: see [following a build](guides/build.md#following-a-build).
 
 ```console
 $ sandcast build --verify
@@ -323,15 +336,20 @@ COMPONENT        RESULT  VERSION  OUTPUT
 verify localhost/demo:latest: 9 passed, 0 failed
 ```
 
-The JSON report has `image`, `image_ref` (the fully qualified reference, for example `docker.io/rhuss/demo:latest` for `rhuss/demo`), `sandbox_create` (`openshell sandbox create --from <image_ref>`, OpenShell target), `pushed` (always present), `digest` (the registry digest, when pushed), `stage_image`, `containerfile`, `build_log`, `profiles`, `flagged` (adapted ids of profiles without a resolved binary), `allowed_domains` (container target), `verify`, `resolutions` (component, binary, resolved path and method), `notices` and `error`. The console shows `image ref`, `pushed`, `digest` and a `sandbox create:` line. A push writes a `### sandcast push: <ref>` section with the engine's output to `build.log`; a failed push fails the build and the report says `pushed: false`.
+The JSON report has `image`, `image_ref` (the fully qualified reference, for example `docker.io/rhuss/demo:latest` for `rhuss/demo`), `sandbox_create` (`openshell sandbox create --from <image_ref>`, OpenShell target), `pushed` (always present), `digest` (the registry digest, when pushed), `stage_image`, `containerfile`, `build_log`, `profiles`, `flagged` (adapted ids of profiles without a resolved binary), `allowed_domains` (container target), `verify`, `resolutions` (component, binary, resolved path and method), `notices` and `error`. The console shows `image ref`, `pushed`, `digest` and a `sandbox create:` line. A push writes a `### sandcast push: <ref>` section to `build.log` while it runs, with every credential replaced by a placeholder, and to stderr with `--verbose`. A failed push fails the build; the error quotes up to five lines of the redacted output and the report says `pushed: false`.
 
-Besides the plan notices, `notices` carries notices that depend on the engine host or the gateway and never enter the plan file:
+Besides the plan notices, `notices` carries notices that depend on the engine host, the gateway or the build itself and never enter the plan file:
 
 | Kind | When |
 |------|------|
 | `emulation` | A component with `emulation_unsafe: true` is installed and the target platform's architecture differs from the engine host's (`podman info` or `docker info`). See the [cross-architecture guide](guides/cross-arch.md). `sandcast plan` prints it to stderr too. |
 | `gateway` | The `openshell` CLI is installed, its active gateway is remote and the OpenShell image is a `localhost/` reference. |
+| `unscanned-archive` | An archive in the build context could not be checked completely for credentials: it is encrypted, damaged, in an unsupported format or over a limit, it holds data outside its entries, or it contains version control metadata. It is copied unchanged. The notice is printed before pass 1 as well. See [the credential scan](guides/build.md#the-credential-scan). |
+| `yaml-as-text` | A YAML file, or YAML in an archive, is above a limit of the YAML parser, or follows the first 4 MiB of YAML in archives, and was scanned as text only, which does not find a secret on the line after its key. It is copied unchanged. The notice is printed before pass 1 as well. |
+| `build-log` | The push output could not be written to `build.log`, or the log was removed because a credential in it could not be replaced (`build_log` is empty then). The push itself is not affected, and the exit status stays the same. |
 | `docker-hub` | The image was pushed to `docker.io`: anonymous pulls from cluster nodes are rate limited, so give the gateway's sandbox service account a pull secret or use a registry the cluster already authenticates to. |
+
+While a build runs, a `slow-scan` notice on stderr names a file whose credential scan takes longer than 10 seconds. It is not part of the report.
 
 An engine host or gateway that cannot be queried produces no notice and never fails the build. `notices` repeats the plan notices (see [sandcast plan](#sandcast-plan)); the console prints each one as a `notice:` line before the verify report. With `--verify`, the verify report includes the session checks and their `condition`.
 
@@ -441,7 +459,7 @@ sandcast:            1f31df9-dirty
 openshell:           v0.1.13 (18fae6bd)
 mise:                v2026.10.4
 component registry:  v0.1.0
-skill bundle:        0.2.1
+skill bundle:        0.3.0
 manifest schema:     1
 plan schema:         1
 ```

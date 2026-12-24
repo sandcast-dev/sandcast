@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"regexp"
@@ -14,10 +15,9 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
-	"syscall"
-	"time"
 
 	"github.com/rhuss/sandcast/internal/imageref"
+	"github.com/rhuss/sandcast/internal/proc"
 )
 
 // Commander runs one engine command. The default implementation uses
@@ -28,22 +28,21 @@ type Commander interface {
 	Command(ctx context.Context, bin string, args []string, out io.Writer) (stdout, stderr []byte, err error)
 }
 
-// OSCommander runs commands with os/exec.
+// OSCommander runs commands on the host (internal/proc).
 type OSCommander struct{}
 
 // Command implements Commander.
 func (OSCommander) Command(ctx context.Context, bin string, args []string, out io.Writer) ([]byte, []byte, error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
-	gracefulCancel(cmd)
+	cmd := proc.Command(ctx, proc.Grace, bin, args...)
 	if out != nil {
 		cmd.Stdout = out
 		cmd.Stderr = out
-		return nil, nil, cmd.Run()
+		return nil, nil, proc.Run(cmd)
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err := proc.Run(cmd)
 	return stdout.Bytes(), stderr.Bytes(), err
 }
 
@@ -260,12 +259,7 @@ func runArgs(spec RunSpec, withInit bool) []string {
 	if spec.User != "" {
 		args = append(args, "--user", spec.User)
 	}
-	keys := make([]string, 0, len(spec.Env))
-	for k := range spec.Env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(spec.Env)) {
 		args = append(args, "--env", k+"="+spec.Env[k])
 	}
 	args = append(args, spec.Image)
@@ -297,12 +291,7 @@ func buildArgs(spec BuildSpec) []string {
 	for _, t := range spec.Tags {
 		args = append(args, "-t", t)
 	}
-	keys := make([]string, 0, len(spec.Labels))
-	for k := range spec.Labels {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(spec.Labels)) {
 		args = append(args, "--label", k+"="+spec.Labels[k])
 	}
 	if spec.NoCache {
@@ -359,13 +348,13 @@ func (e *Exec) Labels(ctx context.Context, ref string) (map[string]string, error
 // docker prints "digest: sha256:..." in its push output; without that line
 // the digest comes from the image's repository digests for the pushed
 // repository. The local image digest is no substitute: a registry may
-// store a recompressed manifest with a different digest.
+// store a recompressed manifest with a different digest. The error never
+// contains output, which may hold a credential: the caller redacts what it
+// takes from log.
 func (e *Exec) Push(ctx context.Context, ref string, log io.Writer) (string, error) {
 	if log == nil {
 		log = io.Discard
 	}
-	var output bytes.Buffer
-	out := io.MultiWriter(log, &output)
 	if e.Kind != Docker {
 		f, err := os.CreateTemp("", "sandcast-digest-*")
 		if err != nil {
@@ -374,8 +363,8 @@ func (e *Exec) Push(ctx context.Context, ref string, log io.Writer) (string, err
 		path := f.Name()
 		_ = f.Close()
 		defer func() { _ = os.Remove(path) }()
-		if _, _, err := e.exec(ctx, []string{"push", "--digestfile", path, ref}, out); err != nil {
-			return "", WithStderr(fmt.Errorf("%s push: %w", e.Bin, err), lastLines(output.Bytes(), 5))
+		if _, _, err := e.exec(ctx, []string{"push", "--digestfile", path, ref}, log); err != nil {
+			return "", fmt.Errorf("%s push: %w", e.Bin, err)
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -383,8 +372,9 @@ func (e *Exec) Push(ctx context.Context, ref string, log io.Writer) (string, err
 		}
 		return validDigest(strings.TrimSpace(string(data))), nil
 	}
-	if _, _, err := e.exec(ctx, []string{"push", ref}, out); err != nil {
-		return "", WithStderr(fmt.Errorf("%s push: %w", e.Bin, err), lastLines(output.Bytes(), 5))
+	var output bytes.Buffer
+	if _, _, err := e.exec(ctx, []string{"push", ref}, io.MultiWriter(log, &output)); err != nil {
+		return "", fmt.Errorf("%s push: %w", e.Bin, err)
 	}
 	if m := pushDigestRe.FindSubmatch(output.Bytes()); m != nil {
 		return string(m[1]), nil
@@ -447,19 +437,4 @@ func repoDigestFor(ref string, inspect []byte) string {
 	return ""
 }
 
-// lastLines returns the last n lines of out.
-func lastLines(out []byte, n int) []byte {
-	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return []byte(strings.Join(lines, "\n"))
-}
-
-// gracefulCancel makes a cancelled context stop the child with SIGTERM and
-// wait up to 15 seconds before killing it, so podman can remove its build
-// containers and openshell can finish a request.
-func gracefulCancel(cmd *exec.Cmd) {
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 15 * time.Second
-}
+var _ Engine = (*Exec)(nil)

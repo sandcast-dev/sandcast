@@ -54,7 +54,7 @@ func (a *App) initCommand() *cobra.Command {
 				}
 			}
 			if platform != "" {
-				if _, err := pipeline.SelectPlatform(platform, "", ""); err != nil {
+				if _, _, err := pipeline.SelectPlatform(platform, "", nil); err != nil {
 					return usageErr("--platform %q is not supported: use linux/amd64 or linux/arm64", platform)
 				}
 			}
@@ -86,7 +86,7 @@ func (a *App) initCommand() *cobra.Command {
 	f.StringVar(&target, "target", manifest.TargetOpenShell, "target: openshell or container")
 	f.BoolVar(&force, "force", false, "overwrite an existing manifest")
 	f.StringVar(&image, "image", "", "target image name[:tag] (default: localhost/<name>, which only a local gateway sharing this engine's storage can start)")
-	f.StringVar(&platform, "platform", "", "linux/amd64 or linux/arm64, written to the manifest (default: the host at plan time)")
+	f.StringVar(&platform, "platform", "", "linux/amd64 or linux/arm64, written to the manifest (default: the engine host at plan time)")
 	f.BoolVar(&push, "push", false, "push the image after every build (targets.<target>.push)")
 	return cmd
 }
