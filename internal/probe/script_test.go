@@ -430,8 +430,13 @@ func TestScriptWithoutReadlink(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			facts, checks, err := Parse([]byte(runShell(t, sh, script, "PATH="+f.bin)))
 			require.NoError(t, err)
-			assert.False(t, facts.ResolvesLinks)
-			assert.Equal(t, []BinHits{{Name: "sc-real", Paths: []string{real}, Real: []string{""}}, {Name: "sc-chain", Dangling: []Link{{Path: dangling}}}}, checks[0].Bins)
+			// The busybox shell of Debian and Ubuntu runs its own readlink
+			// whatever PATH holds, so an image with it never lacks one.
+			builtin := runShell(t, sh, "command -v readlink || :", "PATH="+f.bin) != ""
+			assert.Equal(t, builtin, facts.ResolvesLinks)
+			if !builtin {
+				assert.Equal(t, []BinHits{{Name: "sc-real", Paths: []string{real}, Real: []string{""}}, {Name: "sc-chain", Dangling: []Link{{Path: dangling}}}}, checks[0].Bins)
+			}
 
 			tools := t.TempDir()
 			readlink, err := exec.LookPath("readlink")
