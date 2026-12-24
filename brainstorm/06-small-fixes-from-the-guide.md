@@ -10,7 +10,8 @@ This document collects the small differences that this comparison found.
 Each of them costs a user some time: a recipe that fails in a later build, a check that passes although the next command refuses the manifest, or a documented option that does not work.
 None of them needs a design of its own, but together they are worth one round of work.
 
-Findings that the open pull requests [#33](https://github.com/sandcast-dev/sandcast/pull/33) and [#35](https://github.com/sandcast-dev/sandcast/pull/35) already fix are not listed.
+The findings were made at `a6b5a4d` and compared again with `7da2eb1`.
+What the pull requests [#33](https://github.com/sandcast-dev/sandcast/pull/33), [#34](https://github.com/sandcast-dev/sandcast/pull/34), and [#35](https://github.com/sandcast-dev/sandcast/pull/35) have fixed is not listed.
 
 ## Proposals
 
@@ -218,23 +219,9 @@ Where:
 
   > use ubuntu-24.04-arm for arm64
 
-Evidence: .github/workflows/ci.yml:42-43 says that sandcast needs podman 5; the runner has 4.9.3. The example at line 113 also pushes before the checks.
+Evidence: .github/workflows/ci.yml:42-43 says that sandcast needs podman 5; the runner has 4.9.3. At `7da2eb1` the line is 107.
 
 Proposed change: Recommend a runner with podman 5 or newer.
-
-#### `CONTAINER_CONNECTION` has no effect on `sandcast lock`, which uses no container engine. <!-- UF-27 -->
-
-Kind: doc-drift, re-verified at `a6b5a4d9837c`.
-
-Where:
-
-- [`docs/guides/cross-arch.md:66`](https://github.com/sandcast-dev/sandcast/blob/a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649/docs/guides/cross-arch.md#L66)
-
-  > CONTAINER_CONNECTION=amd64-builder sandcast lock
-
-Evidence: internal/cli/lock.go.
-
-Proposed change: Remove the variable from the `sandcast lock` line.
 
 #### The guide says that mise comes from its installer, but the build downloads the release binary from GitHub and checks its sha256. <!-- UF-28 -->
 
@@ -288,9 +275,9 @@ Where:
 
   > only when the user builds for a platform other than
 
-Evidence: skills/capture/SKILL.md:93-97.
+Evidence: skills/capture/SKILL.md:93-99. At `7da2eb1`, line 353 says "only when the image has to run on another architecture than the machine the container engine runs on", and step 1 still passes the option every time.
 
-Proposed change: Use one rule in both steps. The text in line 353 changes with pull request #33, but step 1 stays as it is.
+Proposed change: Use one rule in both steps. Pass `--platform` in step 1 only if the platform differs from the default.
 
 #### A pattern without a slash matches at any depth of the search, not only in the project root. <!-- UF-32 -->
 

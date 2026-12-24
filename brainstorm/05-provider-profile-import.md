@@ -14,6 +14,7 @@ On this way, several things can go wrong for a user who does everything right:
 
 The findings come from reading the code of both projects.
 None of them was reproduced on a gateway.
+All of them are still open at `7da2eb1`.
 
 ## Proposals
 

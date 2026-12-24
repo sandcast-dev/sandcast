@@ -13,6 +13,7 @@ Three findings show where a user can rely on this promise and be wrong.
 3. The error message for a failed component registry shows the password that the user put into the registry URL, for example in the log of a CI job.
 
 They affect everybody who takes over a shell configuration or dotfiles, and CI jobs with a private component registry.
+The scan also looks into archives at `7da2eb1`, but the three findings are still open there.
 The first finding continues the idea `deny-by-default-credentials` in the [idea inbox](idea-inbox.md): four review passes already showed that better heuristics alone do not converge.
 
 ## Proposals

@@ -11,8 +11,9 @@ findings:
   evidence: 'build.Run pushes; Verify is called only afterwards, at line 83. The same
     happens with `push: true` in the manifest. Derived from the source, not run against
     a registry.'
-  status: reverified
+  status: dropped
   reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  note: fixed at 7da2eb1, internal/pipeline/build.go:101-110
 - id: UF-2
   source: sandcast
   kind: bug
@@ -23,8 +24,9 @@ findings:
     true`.'
   evidence: 'The capture sets `push: true` for a registry reference (skills/capture/SKILL.md:96),
     and the build pushes before the checks (internal/pipeline/build.go:65-88).'
-  status: reverified
+  status: dropped
   reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  note: fixed at 7da2eb1, internal/pipeline/build.go:101-110
 - id: UF-3
   source: sandcast
   kind: doc-drift
@@ -202,8 +204,9 @@ findings:
   summary: The hint to delete the lockfile leads to the next format error with a recent
     mise.
   evidence: internal/mise/lock.go:105-107 accepts only format 3; see issue 32.
-  status: reverified
+  status: dropped
   reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  note: fixed at 7da2eb1, the hint works now, internal/mise/lockcmd.go:200-207
 - id: UF-17
   source: sandcast
   kind: doc-drift
@@ -214,8 +217,9 @@ findings:
     write a lockfile format that sandcast refuses.
   evidence: internal/mise/lock.go:105-107. mise 2026.11.10 already failed in a run,
     so the bound named in issue 32 is probably too high.
-  status: reverified
+  status: dropped
   reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  note: fixed at 7da2eb1, the README is right now, internal/mise/lockcmd.go:200-207
 - id: UF-18
   source: sandcast
   kind: naming-ux
@@ -284,8 +288,9 @@ findings:
     quote: facts/<digest-hex>_<os>-<arch>.json
   summary: The names of the cache directories are out of date.
   evidence: internal/probe/cache.go:22-33 writes `facts-v4` and `checks-v4`.
-  status: reverified
+  status: dropped
   reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
+  note: fixed at 7da2eb1, docs/configuration.md:412-413
 - id: UF-24
   source: sandcast
   kind: doc-drift
@@ -333,6 +338,8 @@ findings:
   status: handed-off
   reverified_commit: a6b5a4d9837c4e6f1ade7a0a86c5f872bc168649
   document: brainstorm/06-small-fixes-from-the-guide.md
+  note: 'outdated at 7da2eb1 and removed from the document: the variable now decides
+    the default platform of sandcast lock (internal/cli/lock.go:39-47)'
 - id: UF-28
   source: sandcast
   kind: doc-drift
