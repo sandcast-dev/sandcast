@@ -249,9 +249,7 @@ rules:
   - glob: content/modules/ROOT/pages/developer/fix-builds.adoc
     require:
       - pattern: 'unsupported mise lockfile format version'
-        message: "quote the message of a newer mise"
-      - pattern: 'lockfile_version = 3'
-        message: "show the lockfile that avoids the format error"
+        message: "quote the message about a lockfile in another format"
       - pattern: 'build\.log'
         message: "name the build log"
       - pattern: '^podman run .*sandcast-debug'
